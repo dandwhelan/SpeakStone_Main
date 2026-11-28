@@ -1,5 +1,23 @@
 # Changelog
 
+## 6.1.5 (2026-11-28)
+
+### Speech bar & settings
+- Added **Larger (TV default)** to the text size menu so TV / controller size can be re-selected after picking another size.
+- **Apply TV / Sofa Preset** and tutorial defaults now reset both bar size and text size cleanly.
+- Fixed long NPC names truncating after a short name on the speech bar.
+
+### Playback, books & quests
+- **Wait until combat ends** now properly holds autoplayed quest lines even when gossip narration is muted.
+- Finishing a book no longer clears quest lines queued behind it.
+- Turning to another page of a book in Dialogue UI jumps directly to that page instead of queueing it.
+- Books queued behind a quest line now share the queue counter, deduplication, and speech bar updates.
+- Fixed the F6 keybind from the quest log or Kaliel's Tracker details, and Quest Log Play playing the selected quest when both quest log and quest giver windows are open.
+- Word highlighting now works on descriptive passages wrapped in `<...>`, history Previous keeps the right portrait, and class tokens display in title case (e.g. "Warrior").
+- Legacy Harvester saved data is cleared once imported so submitted lines do not reappear on every login.
+
+Unofficial; not affiliated with Blizzard Entertainment. Voices are similar to the in-game characters.
+
 ## 6.1.4 (2026-11-25)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
