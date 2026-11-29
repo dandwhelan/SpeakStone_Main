@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.1.7 (2026-11-29)
+
+- **Guide brought up to date with every voice pack:** 670 more quest titles, 1,164 more NPC names, 140 more books with their words, and 3,646 more NPC greetings with their text.
+- **Gossip & Book Voices are now three parts that fit CurseForge's upload size:** some greetings moved from Part 1 to Part 2 and from Part 2 to Part 3. Install all three parts to keep every greeting and book.
+- Quest givers in the Guide are kept for quests whose giver was previously shown.
+
+Unofficial; not affiliated with Blizzard Entertainment. Voices are similar to the in-game characters.
+
 ## 6.1.6 (2026-11-29)
 
 - **Thank you!** Players have now sent in more than 11,000 new submissions of game text, and SpeakStone has 450 hours of voice lines. A one-time message after you log in says so.
