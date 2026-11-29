@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.1.6 (2026-11-29)
+
+- **Thank you!** Players have now sent in more than 11,000 new submissions of game text, and SpeakStone has 450 hours of voice lines. A one-time message after you log in says so.
+- **New voice pack: SpeakStone Gossip & Book Voices - Part 3.** If you are missing any Gossip & Book Voices part, the same one-time message tells you which. Install it from CurseForge (search SpeakStone).
+- **SpeakStone Worker app** (Windows and Linux, free from https://speakstone.beanw.co.uk): keeps your SpeakStone add-ons up to date, sends the text you capture and the lines you report for you, and can optionally lend your graphics card while your PC is idle to make new voice lines for everyone.
+- The message appears once, never on top of another SpeakStone window.
+- Retail only.
+
+Unofficial; not affiliated with Blizzard Entertainment. Voices are similar to the in-game characters.
+
 ## 6.1.5 (2026-11-28)
 
 ### Speech bar & settings

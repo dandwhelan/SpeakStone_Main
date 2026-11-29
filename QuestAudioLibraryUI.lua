@@ -339,7 +339,7 @@ addon.GuideZoneOf, addon.GuideGiverOf = ZoneOf, GiverOf
 local UNKNOWN = "Unsorted"
 
 local CONTINENT_ORDER = {
-    "Eastern Kingdoms", "Kalimdor", "Outland", "Northrend", "Pandaria", "Draenor", "Broken Isles", "Argus",
+    "Eastern Kingdoms", "Kalimdor", "Zephras Isle", "Outland", "Northrend", "Pandaria", "Draenor", "Broken Isles", "Argus",
     "Kul Tiras", "Zandalar", "The Shadowlands", "Dragon Isles", "Khaz Algar", "Quel'Thalas",
 }
 local CONTINENT_RANK = {}

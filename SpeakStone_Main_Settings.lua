@@ -85,6 +85,7 @@ local EXPECTED_PACK_FAMILIES = {
             "WrathoftheLichKing", "Cataclysm_Part1", "Cataclysm_Part2", "MistsofPandaria",
             "WarlordsofDraenor", "Legion", "BattleforAzeroth", "Shadowlands",
             "Dragonflight", "TheWarWithin", "Midnight", "Chatter_Part1", "Chatter_Part2",
+            "Chatter_Part3",
         },
     },
     {
@@ -215,6 +216,7 @@ function addon.ShowWhatsNew()
         end
         lines[#lines + 1] = " "
     end
+    lines[#lines + 1] = addon.Theme().dimCode .. "WoW Forever quest data: Data from ForeverDB.net (https://foreverdb.net).|r"
     lines[#lines + 1] = addon.Theme().dimCode .. "Unofficial; not affiliated with Blizzard Entertainment.|r"
     local text = content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     text:SetPoint("TOPLEFT", 4, -4)

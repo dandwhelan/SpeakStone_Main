@@ -1422,12 +1422,85 @@ StaticPopupDialogs["SPEAKSTONE_NEW_AUDIO_PACK_PROMPT"] = {
     preferredIndex = 3,
 }
 
--- Shown once ever: the flag is saved the first time the prompt appears.
-function PromptForAudioPacksIfMissing()
-    if not SpeakStone_MainDB then
-        return
-    end
+-- One-off news (owner, 2026-11-29), RETAIL ONLY (owner: Forever players don't need it): players missing a Gossip &
+-- Book Voices (Chatter) part are told which, and hear about the SpeakStone Worker app, downloaded from the SpeakStone
+-- site (owner: "direct people to the SpeakStone site"). Shown once ever (newsChatter3WorkerShown), never on the same
+-- login as another SpeakStone popup. Public wording: no AI / generated / clone.
+local WORKER_URL = "https://speakstone.beanw.co.uk"
+local CHATTER_PARTS = { "Chatter_Part1", "Chatter_Part2", "Chatter_Part3" }
 
+local function MissingChatterParts()
+    if addon.IS_FOREVER then return {} end
+    local missing = {}
+    for _, short in ipairs(CHATTER_PARTS) do
+        if not (addon.soundSources and addon.soundSources["SpeakStone_Pack_" .. short]) then
+            missing[#missing + 1] = "Part " .. short:match("%d+$")
+        end
+    end
+    return missing
+end
+addon.MissingChatterParts = MissingChatterParts
+
+-- Every item is a bullet (owner, 2026-11-29: the new-pack line had none).
+local WORKER_NEWS_TEXT = "- New: the free SpeakStone Worker app (Windows and Linux), from the SpeakStone website. "
+    .. "It keeps your SpeakStone add-ons up to date by itself.\n\n"
+    .. "- It sends the quest, gossip and book text you capture, and the lines you report, to the SpeakStone "
+    .. "website for you: no more copy and paste.\n\n"
+    .. "- Optional: lend your graphics card while your PC is idle to make batches of new voice lines for "
+    .. "everyone. Off unless you switch it on."
+
+function addon.BuildNewsText(missingChatter)
+    -- Owner's thank-you (2026-11-29), in public wording (voice lines, never "generated").
+    local text = "SpeakStone news\n\n"
+        .. "Thank you to every player who has sent in game text over the past couple of months: we have now reached "
+        .. "11,000 new submissions, which is really impressive. The more the community (you!) sends in, the better "
+        .. "the add-on gets for everybody. SpeakStone now has 450 hours of voice lines.\n\n"
+    if missingChatter and #missingChatter > 0 then
+        text = text .. "- New voice pack: SpeakStone Gossip & Book Voices - Part 3. You are missing Gossip & Book Voices "
+            .. table.concat(missingChatter, ", ") .. ". "
+            .. "Install from CurseForge (search SpeakStone) to hear more NPC greetings and books.\n\n"
+    end
+    return text .. WORKER_NEWS_TEXT
+end
+
+StaticPopupDialogs["SPEAKSTONE_NEWS_CHATTER3_WORKER"] = {
+    text = "%s\n\nPress Ctrl+C to copy the SpeakStone website link (the Worker download is there):",
+    button1 = OKAY,
+    hasEditBox = true,
+    editBoxWidth = 360,
+    OnShow = function(self)
+        local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
+        if editBox then
+            editBox:SetText(WORKER_URL)
+            editBox:HighlightText()
+            editBox:SetFocus()
+        end
+    end,
+    EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
+    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+local function ShowNewsOnce()
+    if addon.IS_FOREVER or SpeakStone_MainDB.newsChatter3WorkerShown then return false end
+    SpeakStone_MainDB.newsChatter3WorkerShown = true
+    local missing = MissingChatterParts()
+    if #missing > 0 then
+        print("|cff33ff99SpeakStone:|r New voice pack: Gossip & Book Voices - Part 3. Missing: "
+            .. table.concat(missing, ", ") .. ". " .. CURSEFORGE_URL)
+    end
+    print("|cff33ff99SpeakStone:|r SpeakStone Worker app (keeps the add-ons up to date, sends captured text): download it from " .. WORKER_URL)
+    StaticPopup_Show("SPEAKSTONE_NEWS_CHATTER3_WORKER", addon.BuildNewsText(missing))
+    return true
+end
+addon.ShowNewsOnce = ShowNewsOnce
+
+-- Shown once ever: the flag is saved the first time the prompt appears. Returns true when it showed a popup (or when
+-- there are no packs at all: the news names packs, so it waits until some are installed).
+local function PromptForAudioPacksCore()
     -- Case 1: No audio packs installed at all
     if not HasAnyAudioPack() then
         if not SpeakStone_MainDB.audioPackPromptShown then
@@ -1436,7 +1509,7 @@ function PromptForAudioPacksIfMissing()
             print("|cff33ff99SpeakStone:|r " .. CURSEFORGE_URL)
             StaticPopup_Show("SPEAKSTONE_AUDIO_PACK_PROMPT")
         end
-        return
+        return true
     end
 
     -- Case 2: Forever player is missing Audio Pack 3
@@ -1448,12 +1521,25 @@ function PromptForAudioPacksIfMissing()
                 print("|cff33ff99SpeakStone:|r " .. NEW_AUDIO_PACK_PROMPT_TEXT:gsub("\n\n", " "))
                 print("|cff33ff99SpeakStone:|r " .. FOREVER_PACK3_URL)
                 StaticPopup_Show("SPEAKSTONE_NEW_AUDIO_PACK_PROMPT")
+                return true
             end
         else
             SpeakStone_MainDB.audioPack3BooksPromptShown = true
         end
     end
+    return false
 end
+
+-- At most one SpeakStone popup per login; the news waits for a login with none.
+function PromptForAudioPacksIfMissing()
+    if not SpeakStone_MainDB then
+        return
+    end
+    if not PromptForAudioPacksCore() then
+        ShowNewsOnce()
+    end
+end
+addon.PromptForAudioPacksIfMissing = PromptForAudioPacksIfMissing   -- tests/lua/news_popup_test.lua
 
 -- Tell the speech frame (SpeechFrame.lua) about a clip. An error in there
 -- is reported but never stops playback itself.
