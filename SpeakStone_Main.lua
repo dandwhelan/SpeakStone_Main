@@ -366,6 +366,8 @@ local defaultSettings = {
     -- the one being read instead of cutting it off. The speech frame shows "1/2"
     -- and a Next button.
     queueQuestSpeech = true,
+    -- With Spoken installed (retail), lines play through Spoken's player and narrator (SpokenBridge.lua).
+    playThroughSpoken = true,
     -- Off by default: accepting a quest is the player's decision. Shift held
     -- while the quest opens skips it for that quest.
     autoAcceptQuests = false,
@@ -1692,6 +1694,10 @@ local function NotifySpeechFrame(event, soundData)
     if not addon.SpeechFrameNotify then
         return
     end
+    -- Spoken's narrator shows a line it plays (SpokenBridge.lua): the speech bar would be a second copy of it.
+    if event == "start" and soundData and soundData.viaSpoken then
+        return
+    end
     local ok, err = pcall(addon.SpeechFrameNotify, event, soundData)
     if not ok then
         geterrorhandler()(err)
@@ -1843,7 +1849,24 @@ local function DoPlaySound(soundData)
     end
 
     -- resumeFrom: set by ReplaySound for a Resume; a chunked clip starts at the chunk holding that time.
-    local player = addon.PlayClip(soundData.soundPath, audioChannel, soundData.resumeFrom)
+    -- With Spoken installed (retail), its player plays the line and says when it is over (SpokenBridge.lua); if it
+    -- will not take the line, it plays here as always.
+    local player
+    soundData.viaSpoken = nil
+    if addon.SpokenBridge then
+        local ok, bridged = pcall(addon.SpokenBridge.Play, soundData, soundData.resumeFrom, function()
+            FinishPlayback(soundData)
+        end)
+        if ok and bridged then
+            player = bridged
+            soundData.viaSpoken = true
+        elseif not ok then
+            DebugPrint("Spoken bridge error: " .. tostring(bridged))
+        end
+    end
+    if not player then
+        player = addon.PlayClip(soundData.soundPath, audioChannel, soundData.resumeFrom)
+    end
     soundData.resumeFrom = nil
     soundData.player = player
     soundData.isPlaying = player ~= nil
@@ -1874,9 +1897,12 @@ local function DoPlaySound(soundData)
     if not duration or duration <= 0 then
         duration = MAX_CLIP_SECONDS
     end
-    soundData.endTimer = C_Timer.NewTimer(math.max(duration - offset, 0) + 0.25, function()
-        FinishPlayback(soundData)
-    end)
+    -- A line Spoken plays may wait behind one of its own or through combat: its stopCallback ends it, not a timer.
+    if not soundData.viaSpoken then
+        soundData.endTimer = C_Timer.NewTimer(math.max(duration - offset, 0) + 0.25, function()
+            FinishPlayback(soundData)
+        end)
+    end
 
     DuckOtherSounds()
     NoteHeard(soundData)
@@ -2258,7 +2284,9 @@ end
 -- used to sit in the global namespace alongside it now lives on addon.
 -- forQuestID: the caller already knows the quest (Dialogue UI's play button),
 -- so the windows are not asked which one is showing.
-function PlayQuestAudio(textType, skipDelay, forQuestID)
+-- queueIt: a manual play that still waits behind a quest line already being read (the tracker's play
+-- buttons, ObjectiveTracker.lua), instead of cutting it off.
+function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
     -- Get quest ID from Quest Log if it's open, otherwise from quest giver
     local questID
     -- From the quest log or Kaliel's Tracker's details: their only passage is the description.
@@ -2321,7 +2349,7 @@ function PlayQuestAudio(textType, skipDelay, forQuestID)
         end
         -- Queue mode: a quest line already being read keeps going and this
         -- one waits behind it. Manual plays (skipDelay) still mean "now".
-        local queueing = SpeakStone_MainDB.queueQuestSpeech and not skipDelay and cur
+        local queueing = (queueIt or (SpeakStone_MainDB.queueQuestSpeech and not skipDelay)) and cur
             and cur.questID and cur.textType ~= "gossip" and (cur.isPlaying or cur.nextSoundTimer)
 
         -- Newer audio ships as Ogg Vorbis, which is a fraction of the

@@ -1,14 +1,15 @@
-## Interface: 110207, 120000, 120001, 120100, 120105
-## X-Interface: 110207, 120000, 120001, 120100, 120105
+## Interface: 110207, 120000, 120001, 120100, 120105, 120107
+## X-Interface: 110207, 120000, 120001, 120100, 120105, 120107
 ## Title: SpeakStone Narration
+## IconTexture: Interface\AddOns\SpeakStone_Main\cs_icon.tga
 ## Notes: Quests, books and gossip read aloud with voices similar to the in-game NPCs. Unofficial; not affiliated with Blizzard Entertainment.
 ## Author: Nerf, SpeakStone@beanw.co.uk
 ## X-Wago-ID: 4N2kQZ6L
 ## X-Curse-Project-ID: 1708764
-## Version: 6.1.7
+## Version: 6.1.8
 ## SavedVariables: SpeakStone_MainDB
 
-## OptionalDeps: SpeakStone_TWW_EN, SpeakStone_TWW_FR, !KalielsTracker
+## OptionalDeps: SpeakStone_TWW_EN, SpeakStone_TWW_FR, !KalielsTracker, Spoken
 
 # Libraries
 Libs\LibStub\LibStub.lua
@@ -26,6 +27,7 @@ DynamicGossipNPCs.lua
 GossipTexts.lua
 VoicedLines.lua
 SpeakStone_Main.lua
+SpokenBridge.lua
 Theme.lua
 Fonts.lua
 Inflate.lua
@@ -36,6 +38,7 @@ Subtitles.lua
 DialogueSync.lua
 DialogueUIVoice.lua
 KalielsTracker.lua
+ObjectiveTracker.lua
 SpeakerGaps.lua
 WorkerReceipt.lua
 Harvester.lua

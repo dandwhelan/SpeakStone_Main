@@ -820,6 +820,14 @@ function SpeakStone:CreateWindow()
             tooltip = "100% silences music and ambience while speaking.",
         })
 
+        -- Spoken (rusty-key/spoken-wow) installed on retail: SpokenBridge.lua hands lines to its player.
+        local rSpoken = MakeCheckPair(p, {
+            option = "playThroughSpoken",
+            label = "Play through Spoken's player",
+            tooltip = "Spoken is installed: SpeakStone's lines play in Spoken's narrator and queue, beside its own. Off: SpeakStone plays them itself.",
+        }, nil)
+        local showSpoken = function() return not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
+
         local autoOn = function() return SpeakStone_MainDB.autoPlayEnabled and true or false end
         local showDelay = function() return not SpeakStone_MainDB.muteGossip end
         local showDuck = function() return SpeakStone_MainDB.duckOtherSounds and true or false end
@@ -837,6 +845,7 @@ function SpeakStone:CreateWindow()
             { frame = rDelaySlider, when = showDelay },
             rDuckCheck,
             { frame = rDuckSlider, when = showDuck },
+            { frame = rSpoken, when = showSpoken },
         }
         tabRelayout[2] = function() return LayoutRows(rows, -4) end
     end
@@ -1109,9 +1118,12 @@ function SpeakStone:CreateWindow()
               tooltip = "Muted speaker beside Read Quest when a passage has no voice yet.",
               onChange = function() if addon.UpdateMissingVoiceIcons then addon.UpdateMissingVoiceIcons() end end })
         local rAdv3 = MakeCheckPair(p,
-            { option = "showKTTrackerButton", label = "Show Kaliel's Tracker play icons",
-              tooltip = "Small speaker beside each quest in Kaliel's Tracker.",
-              onChange = function() if addon.RefreshKTTracker then addon.RefreshKTTracker() end end },
+            { option = "showKTTrackerButton", label = "Show quest tracker play buttons",
+              tooltip = "Small play button on each quest in the objective tracker (the game's or Kaliel's Tracker). A click queues the quest after the line being read.",
+              onChange = function()
+                  if addon.RefreshKTTracker then addon.RefreshKTTracker() end
+                  if addon.RefreshObjectiveTracker then addon.RefreshObjectiveTracker() end
+              end },
             { option = "showDialogueReportFlag", label = "Show report flag on Dialogue UI",
               tooltip = "Faint warning flag in the top-right corner of Dialogue UI.",
               onChange = function() if addon.UpdateDialogueReportFlag then addon.UpdateDialogueReportFlag() end end })

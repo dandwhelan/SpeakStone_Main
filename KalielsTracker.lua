@@ -30,6 +30,7 @@ end
 
 local function Toggle(questID)
     if not questID then return end
+    if addon.TrackerPlayClick then return addon.TrackerPlayClick(questID) end   -- queues (ObjectiveTracker.lua)
     if IsPlaying(questID) then
         addon.StopCurrentSound()
     else

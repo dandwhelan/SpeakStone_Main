@@ -224,9 +224,9 @@ local function ValidSelfName(name)
         and name ~= UNKNOWNOBJECT and name ~= UNKNOWN and name ~= "Unknown"
 end
 
-local namePatterns, namePatternCount = nil, -1
+local nameList, nameListCount = nil, -1
 
-local function SelfNamePatterns()
+local function SelfNameList()
     if not SpeakStone_MainDB then return {} end
     local names = SpeakStone_MainDB.selfNames or {}
     SpeakStone_MainDB.selfNames = names
@@ -234,26 +234,56 @@ local function SelfNamePatterns()
     if ValidSelfName(me) then names[me] = true end
     local count = 0
     for _ in pairs(names) do count = count + 1 end
-    if count ~= namePatternCount then
+    if count ~= nameListCount then
         -- Longest first: a name that is a prefix of another must not eat
         -- the front of the longer one.
         local sorted = {}
-        for name in pairs(names) do sorted[#sorted + 1] = name end
-        table.sort(sorted, function(a, b) return #a > #b end)
-        namePatterns = {}
-        for _, name in ipairs(sorted) do
-            local ok, escaped = pcall(function() return (name:gsub("(%W)", "%%%1")) end)
-            if ok and escaped then namePatterns[#namePatterns + 1] = escaped end
+        for name in pairs(names) do
+            if ValidSelfName(name) then sorted[#sorted + 1] = name end
         end
-        namePatternCount = count
+        table.sort(sorted, function(a, b) return #a > #b end)
+        nameList = sorted
+        nameListCount = count
     end
-    return namePatterns
+    return nameList
+end
+
+local function IsWordByte(b)
+    if not b then return false end
+    return b >= 128 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+        or (b >= 48 and b <= 57) or b == 95
+end
+
+-- Replace whole-word occurrences of `name` with "$n" so a short character name
+-- like "Co" never turns "Come" or "Cooking" into "$nme" or "$noking".
+local function ReplaceWholeWord(text, name)
+    local nlen = #name
+    if nlen == 0 then return text end
+    local out, pos, last = nil, 1, 1
+    while true do
+        local s, e = text:find(name, pos, true)
+        if not s then break end
+        local before = s > 1 and text:byte(s - 1) or nil
+        local after = e < #text and text:byte(e + 1) or nil
+        if not IsWordByte(before) and not IsWordByte(after) then
+            out = out or {}
+            out[#out + 1] = text:sub(last, s - 1)
+            out[#out + 1] = "$n"
+            last = e + 1
+            pos = e + 1
+        else
+            pos = s + 1
+        end
+    end
+    if not out then return text end
+    out[#out + 1] = text:sub(last)
+    return table.concat(out)
 end
 
 local function Detokenize(text)
     if type(text) ~= "string" or text == "" or IsSecret(text) then return text end
-    for _, pattern in ipairs(SelfNamePatterns()) do
-        local ok, res = pcall(function() return (text:gsub(pattern, "$n")) end)
+    for _, name in ipairs(SelfNameList()) do
+        local ok, res = pcall(ReplaceWholeWord, text, name)
         if ok and res then text = res end
     end
     return text
