@@ -2984,6 +2984,88 @@ local function SkipToService(option)
 end
 addon.SkipToService = SkipToService
 
+-- The chat window stays drawn for the server's round trip between picking the
+-- service and the shop/bank opening, so it flashed up and vanished (owner
+-- 2026-12-04: "how do we hide it forever?"). While a service is being opened,
+-- every chat window (Blizzard's, Dialogue UI's, Immersion's) is kept at alpha 0;
+-- GOSSIP_CLOSED, or HIDE_SAFETY seconds with no reply, gives it back.
+local GOSSIP_WINDOWS = { "GossipFrame", "DUIQuestFrame", "ImmersionFrame" }
+local HIDE_SAFETY = 2
+local hidingGossip, hideToken = false, 0
+local alphaHooked = {}
+local savedAlpha = {}
+
+local function KeepHidden(frame)
+    if hidingGossip and frame.GetAlpha and frame:GetAlpha() ~= 0 then
+        frame:SetAlpha(0)
+    end
+end
+
+local function ShowGossipWindows()
+    if not hidingGossip then
+        return
+    end
+    hidingGossip = false
+    for _, name in ipairs(GOSSIP_WINDOWS) do
+        local frame = rawget(_G, name)
+        if frame and savedAlpha[name] then
+            pcall(frame.SetAlpha, frame, savedAlpha[name])
+        end
+        savedAlpha[name] = nil
+    end
+end
+addon.ShowGossipWindows = ShowGossipWindows
+
+local function HideGossipWindows()
+    for _, name in ipairs(GOSSIP_WINDOWS) do
+        local frame = rawget(_G, name)
+        if type(frame) == "table" and frame.SetAlpha then
+            if not hidingGossip then
+                savedAlpha[name] = frame:GetAlpha() or 1
+                if savedAlpha[name] == 0 then savedAlpha[name] = 1 end
+            end
+            -- Dialogue UI and Immersion fade their window in by setting its
+            -- alpha each frame: put it back to 0 whenever they do.
+            if not alphaHooked[name] and hooksecurefunc then
+                alphaHooked[name] = true
+                pcall(hooksecurefunc, frame, "SetAlpha", KeepHidden)
+            end
+            pcall(frame.SetAlpha, frame, 0)
+        end
+    end
+    hidingGossip = true
+    hideToken = hideToken + 1
+    local token = hideToken
+    if C_Timer and C_Timer.After then
+        C_Timer.After(HIDE_SAFETY, function()
+            if token == hideToken then
+                ShowGossipWindows()
+            end
+        end)
+    end
+end
+addon.HideGossipWindows = HideGossipWindows
+
+-- At GOSSIP_CLOSED: Dialogue UI fades its window out after the chat ends, so
+-- its alpha is given back once that is over, not at once.
+local CLOSE_FADE = 0.6
+local function ShowGossipWindowsAfterClose()
+    if not hidingGossip then
+        return
+    end
+    hideToken = hideToken + 1
+    local token = hideToken
+    if C_Timer and C_Timer.After then
+        C_Timer.After(CLOSE_FADE, function()
+            if token == hideToken then
+                ShowGossipWindows()
+            end
+        end)
+    else
+        ShowGossipWindows()
+    end
+end
+
 -- --------------------------------------------------------------------------
 -- Greeting silenced from the click (muteGreetingOnClick, with muteGossip;
 -- player request 2026-12-04, as Spoken does it). The game starts an NPC's
@@ -3550,11 +3632,18 @@ local function OnQuestEvent(self, event, ...)
     -- anything below assumes one exists.
     if event == "GOSSIP_SHOW" then
         local service = ServiceToSkipTo()
+        if service then
+            HideGossipWindows()
+        else
+            -- A chat we are not skipping (Shift, another NPC) is seen at once.
+            ShowGossipWindows()
+        end
         if service and not SpeakStone_MainDB.serviceGossipRead then
             if SkipToService(service) then
                 EndMuteAhead()
                 return
             end
+            ShowGossipWindows()
             service = nil
         end
         if AutoPlayAllowed("autoPlayGossip") and not QuestQueueHolds() then
@@ -3567,13 +3656,16 @@ local function OnQuestEvent(self, event, ...)
             if cur and cur.textType == "gossip" then
                 cur.serviceOpened = true
             end
-            SkipToService(service)
+            if not SkipToService(service) then
+                ShowGossipWindows()
+            end
         end
         -- The click muted the greeting for a line that did not come.
         EndMuteAhead()
         return
     elseif event == "GOSSIP_CLOSED" then
         addon.blindGossipPlayedGUID = nil
+        ShowGossipWindowsAfterClose()
         -- Closing the gossip window ends the gossip, not a book or quest line
         -- still being read from a window closed earlier (keepReading*).
         local cur = GetCurrentSound()
