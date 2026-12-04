@@ -1523,18 +1523,18 @@ local function ShouldShow(sd)
 end
 
 -- --------------------------------------------------------------------------
--- Animation (speechAnimate, on by default; player request 2026-12-04, after
--- Spoken's bar). The bar fades in while gliding up a few pixels, fades out
+-- Animation (speechAnimate, on by default; player request 2026-12-04).
+-- The bar fades in while gliding up a few pixels, fades out
 -- when it goes, and each new line's words fade in. The fade is a level the
 -- combat fade multiplies, so "Fade in combat" still works; the glide is a
 -- Translation animation, which moves the bar as drawn and never its saved
 -- position.
 -- --------------------------------------------------------------------------
--- Spoken's own timings (its DialogueUIPlayer.lua: FADE_IN .18, FADE_OUT .2, LINE_IN .28, smoothstep), divided by
--- speechAnimSpeed (0.5 = half speed, 2 = twice as fast; 1 = Spoken's).
+-- Fade in .18 s, fade out .2 s, new line .28 s (smoothstep), divided by
+-- speechAnimSpeed (0.5 = half speed, 2 = twice as fast; 1 = Normal).
 local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
--- Spoken's height ease (SIZE_EASE 10: a tenth of the way per 1/100 s, roughly) and its flight out of the dialogue
--- window (DialogueUITransitions.lua: lifted over .1 s, flown over .42 s, landing with a jump of 7 over .4 s).
+-- Height ease (SIZE_EASE 10: a tenth of the way per 1/100 s, roughly) and the flight out of the dialogue
+-- window (lifted over .1 s, flown over .42 s, landing with a jump of 7 over .4 s).
 local SIZE_EASE = 10
 local FLY_LIFT, FLY_TIME, FLY_LAND, FLY_GIVE = 0.1, 0.42, 0.4, 7
 -- The bar flies from a dialogue window that closed this recently.
@@ -1744,7 +1744,7 @@ local function Fly()
     return true
 end
 
--- The bar's height: eased to while it shows and animates (Spoken's SIZE_EASE), set at once otherwise.
+-- The bar's height: eased to while it shows and animates (SIZE_EASE), set at once otherwise.
 SetBarHeight = function(height)
     if frame:IsShown() and Animated() and anim.want == 1 then
         if math.abs((frame:GetHeight() or 0) - height) >= 0.5 then

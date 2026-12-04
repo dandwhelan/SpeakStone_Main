@@ -368,9 +368,9 @@ local defaultSettings = {
     -- Defaults only fill unset keys: existing players keep what they have.
     speechCompact = true,
     -- The speech bar fades and glides in, fades out, and fades each new line in
-    -- (SpeechFrame.lua). Player request 2026-12-04, after Spoken's bar.
+    -- (SpeechFrame.lua). Player request 2026-12-04.
     speechAnimate = true,
-    -- 1 = Spoken's speed (Normal); settings offer Max 3, Fast 1.6, Slow 0.6.
+    -- 1 = Normal; settings offer Max 3, Fast 1.6, Slow 0.6.
     speechAnimSpeed = 1,
     speechFitText = false,
     speechTVAlways = false,

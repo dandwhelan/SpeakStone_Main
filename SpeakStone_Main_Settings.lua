@@ -682,7 +682,7 @@ function SpeakStone:CreateWindow()
         local rOtherChecks2 = MakeCheckPair(p,
             { option = "typeOutLetters", label = "Type text letter by letter", tooltip = "Typed-out text (subtitles, Dialogue UI) appears a letter at a time instead of a whole word at a time." },
             nil)
-        -- Speech bar and subtitle box animation: five speeds, Normal = Spoken's bar (SpeechFrame.lua, Subtitles.lua).
+        -- Speech bar and subtitle box animation: five speeds (SpeechFrame.lua, Subtitles.lua).
         local ANIM_SPEEDS = { max = 3, fast = 1.6, normal = 1, slow = 0.6 }
         local function AnimMode()
             local db = SpeakStone_MainDB
@@ -696,8 +696,8 @@ function SpeakStone:CreateWindow()
         end
         local rAnimSpeed = MakeSegmentRow(p, "Box animation", {
             { value = "max",    label = "Max",    w = 56, tooltip = "Fastest fade and glide." },
-            { value = "fast",   label = "Fast",   w = 56, tooltip = "Quicker than Spoken's bar." },
-            { value = "normal", label = "Normal", w = 66, tooltip = "The speech bar and subtitles fade in and out at the same speed as Spoken's bar." },
+            { value = "fast",   label = "Fast",   w = 56, tooltip = "A quicker fade and glide." },
+            { value = "normal", label = "Normal", w = 66, tooltip = "The speech bar and subtitles fade and glide in and out at the default speed." },
             { value = "slow",   label = "Slow",   w = 56, tooltip = "A gentler, slower fade and glide." },
             { value = "off",    label = "Off",    w = 50, tooltip = "The speech bar and subtitles appear and go at once." },
         }, AnimMode, function(v)

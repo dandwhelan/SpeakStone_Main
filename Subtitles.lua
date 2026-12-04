@@ -683,7 +683,7 @@ if addon.ThemeRegister then
 end
 
 -- --------------------------------------------------------------------------
--- The box fading in and out, as the speech bar does (SpeechFrame.lua; Spoken's timings, the same speechAnimate /
+-- The box fading in and out, as the speech bar does (SpeechFrame.lua; same timings, the same speechAnimate /
 -- speechAnimSpeed setting): fades and glides up a few pixels as it comes, fades as it goes, and a new line's words
 -- fade in on a box already showing.
 -- --------------------------------------------------------------------------
