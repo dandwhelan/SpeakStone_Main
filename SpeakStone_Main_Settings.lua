@@ -681,13 +681,31 @@ function SpeakStone:CreateWindow()
             { option = "talkingHeadHighlight", label = "Light words in talking heads", tooltip = "Highlights the word being read on Blizzard's talking head." })
         local rOtherChecks2 = MakeCheckPair(p,
             { option = "typeOutLetters", label = "Type text letter by letter", tooltip = "Typed-out text (subtitles, Dialogue UI) appears a letter at a time instead of a whole word at a time." },
-            { option = "speechAnimate", label = "Animate the speech bar", tooltip = "The speech bar fades and glides in and out, and each new line fades in.", onChange = function() RelayoutActive() end })
-        local rAnimSpeed = MakeSliderRow(p, {
-            option = "speechAnimSpeed", default = 1, min = 0.5, max = 2, step = 0.25, low = "Slower", high = "Faster",
-            describe = function(v) return string.format("Animation speed: %s", v == 1 and "normal (as Spoken)" or string.format("%gx", v)) end,
-            title = "Animation speed",
-            tooltip = "How fast the speech bar fades and glides. Normal matches Spoken's bar.",
-        })
+            nil)
+        -- Speech bar animation: five speeds, Normal = Spoken's bar (SpeechFrame.lua).
+        local ANIM_SPEEDS = { max = 3, fast = 1.6, normal = 1, slow = 0.6 }
+        local function AnimMode()
+            local db = SpeakStone_MainDB
+            if db.speechAnimate == false then return "off" end
+            local v = tonumber(db.speechAnimSpeed) or 1
+            local best, gap = "normal", math.huge
+            for key, speed in pairs(ANIM_SPEEDS) do
+                if math.abs(speed - v) < gap then best, gap = key, math.abs(speed - v) end
+            end
+            return best
+        end
+        local rAnimSpeed = MakeSegmentRow(p, "Bar animation", {
+            { value = "max",    label = "Max",    w = 56, tooltip = "Fastest fade and glide." },
+            { value = "fast",   label = "Fast",   w = 56, tooltip = "Quicker than Spoken's bar." },
+            { value = "normal", label = "Normal", w = 66, tooltip = "The same speed as Spoken's bar." },
+            { value = "slow",   label = "Slow",   w = 56, tooltip = "A gentler, slower fade and glide." },
+            { value = "off",    label = "Off",    w = 50, tooltip = "The speech bar appears and goes at once." },
+        }, AnimMode, function(v)
+            local db = SpeakStone_MainDB
+            db.speechAnimate = v ~= "off"
+            if ANIM_SPEEDS[v] then db.speechAnimSpeed = ANIM_SPEEDS[v] end
+            NotifySetting("speechAnimate")
+        end)
 
         local rPreviewRow = CreateFrame("Frame", nil, p)
         rPreviewRow:SetSize(CONTENT_WIDTH, 28)
@@ -716,8 +734,7 @@ function SpeakStone:CreateWindow()
             { frame = rSubChecks2, when = isSub },
             { frame = rAudioNote,  when = isNone },
             14,
-            hOther, rOtherChecks, rOtherChecks2,
-            { frame = rAnimSpeed, when = function() return SpeakStone_MainDB.speechAnimate ~= false end },
+            hOther, rOtherChecks, rOtherChecks2, 4, rAnimSpeed,
             4, rPreviewRow,
         }
         tabRelayout[1] = function() return LayoutRows(rows, -4) end
