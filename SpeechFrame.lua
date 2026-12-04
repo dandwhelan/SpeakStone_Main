@@ -1336,6 +1336,9 @@ function addon.SpeechFrameRefreshStar()
     frame.controls.star:SetShown(current ~= nil and not current.preview and current.soundFile ~= nil)
 end
 
+-- Set further down with the animation code: the bar's height, eased to when it is showing.
+local SetBarHeight
+
 -- Text and header, once per clip.
 local function Fill(sd)
     local name, title = HeaderParts(sd)
@@ -1378,7 +1381,7 @@ local function Fill(sd)
     end
     frame.scrollChild:SetSize(width, textHeight + pad)
     -- Never shorter than the portrait needs.
-    frame:SetHeight(math.max(HEIGHT - BASE_LINE, HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES))
+    SetBarHeight(math.max(HEIGHT - BASE_LINE, HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES))
     frame.scroll:SetVerticalScroll(0)
     frame.scrollTarget = 0
     frame.filledFor = sd
@@ -1530,6 +1533,12 @@ end
 -- Spoken's own timings (its DialogueUIPlayer.lua: FADE_IN .18, FADE_OUT .2, LINE_IN .28, smoothstep), divided by
 -- speechAnimSpeed (0.5 = half speed, 2 = twice as fast; 1 = Spoken's).
 local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
+-- Spoken's height ease (SIZE_EASE 10: a tenth of the way per 1/100 s, roughly) and its flight out of the dialogue
+-- window (DialogueUITransitions.lua: lifted over .1 s, flown over .42 s, landing with a jump of 7 over .4 s).
+local SIZE_EASE = 10
+local FLY_LIFT, FLY_TIME, FLY_LAND, FLY_GIVE = 0.1, 0.42, 0.4, 7
+-- The bar flies from a dialogue window that closed this recently.
+local FLY_WINDOW = 0.6
 local anim = { level = 1, want = 1, base = 1 }
 local animator
 
@@ -1580,6 +1589,17 @@ local function AnimStep(_, elapsed)
         if frame.scroll then frame.scroll:SetAlpha(Smooth(t)) end
         if t >= 1 then anim.lineT = nil else busy = true end
     end
+    local want = anim.heightWant
+    if want then
+        local height = frame:GetHeight() or want
+        height = height + (want - height) * math.min(1, elapsed * SIZE_EASE * AnimSpeed())
+        if math.abs(want - height) < 0.5 then
+            height, anim.heightWant = want, nil
+        else
+            busy = true
+        end
+        frame:SetHeight(height)
+    end
     if not busy then
         animator:Hide()
     end
@@ -1611,6 +1631,132 @@ local function Glide()
     frame.glide:Play()
 end
 
+-- The dialogue window the bar flies out of: Dialogue UI's, or Blizzard's quest / gossip frame. Where it was, in
+-- screen pixels, as it closed.
+local lastWindow   -- { x, y, w, h, at }
+local FLY_SOURCES = { "DUIQuestFrame", "QuestFrame", "GossipFrame" }
+
+local function NoteWindow(win)
+    local x, y = win:GetCenter()
+    local w, h = win:GetSize()
+    local scale = win:GetEffectiveScale() or 1
+    if x and y and w and h and w > 0 and h > 0 then
+        lastWindow = { x = x * scale, y = y * scale, w = w * scale, h = h * scale, at = GetTime() }
+    end
+end
+
+local function HookFlySources()
+    for _, name in ipairs(FLY_SOURCES) do
+        local win = _G[name]
+        if win and win.HookScript and not win.speakStoneFlyHook then
+            win.speakStoneFlyHook = true
+            win:HookScript("OnHide", function(self)
+                pcall(NoteWindow, self)
+            end)
+        end
+    end
+end
+
+local flyHookFrame = CreateFrame("Frame")
+flyHookFrame:RegisterEvent("PLAYER_LOGIN")
+flyHookFrame:RegisterEvent("ADDON_LOADED")
+flyHookFrame:SetScript("OnEvent", function()
+    HookFlySources()
+end)
+
+-- The bar flies from the window that just closed to where it rests: lifted a little, flown, then landing with a
+-- small jump, growing from the window's size to its own as it goes. Returns false when there is no such window.
+local function Fly()
+    local from = lastWindow
+    lastWindow = nil
+    if not from or GetTime() - from.at > FLY_WINDOW then
+        return false
+    end
+    local x, y = frame:GetCenter()
+    local w = frame:GetWidth()
+    local scale = frame:GetEffectiveScale() or 1
+    if not x or not y or not w or w <= 0 then
+        return false
+    end
+    -- Translations are in the bar's own units.
+    local dx, dy = (from.x - x * scale) / scale, (from.y - y * scale) / scale
+    local grow = math.max(0.5, math.min(1.6, from.w / (w * scale)))
+    local speed = AnimSpeed()
+    if frame.fly then
+        frame.fly:Stop()
+    end
+    local group = frame.flyGroup or frame:CreateAnimationGroup()
+    frame.flyGroup = group
+    if not frame.flyParts then
+        local p = {}
+        p.at = group:CreateAnimation("Translation")
+        p.at:SetOrder(1)
+        p.size = group:CreateAnimation("Scale")
+        p.size:SetOrder(1)
+        p.lift = group:CreateAnimation("Translation")
+        p.lift:SetOrder(2)
+        p.go = group:CreateAnimation("Translation")
+        p.go:SetOrder(3)
+        p.shrink = group:CreateAnimation("Scale")
+        p.shrink:SetOrder(3)
+        p.give = group:CreateAnimation("Translation")
+        p.give:SetOrder(4)
+        p.settle = group:CreateAnimation("Translation")
+        p.settle:SetOrder(5)
+        for _, a in pairs(p) do
+            if a.SetSmoothing then a:SetSmoothing("IN_OUT") end
+        end
+        if p.settle.SetSmoothing then p.settle:SetSmoothing("OUT") end
+        frame.flyParts = p
+    end
+    local p = frame.flyParts
+    -- Jump to the window, at its size.
+    p.at:SetOffset(dx, dy)
+    p.at:SetDuration(0.001)
+    if p.size.SetScaleFrom then
+        p.size:SetScaleFrom(1, 1)
+        p.size:SetScaleTo(grow, grow)
+    else
+        p.size:SetScale(grow, grow)
+    end
+    p.size:SetDuration(0.001)
+    -- Lift, fly home while shrinking to size, and land.
+    p.lift:SetOffset(0, 4)
+    p.lift:SetDuration(FLY_LIFT / speed)
+    p.go:SetOffset(-dx, -dy - 4 - FLY_GIVE)
+    p.go:SetDuration(FLY_TIME / speed)
+    if p.shrink.SetScaleFrom then
+        p.shrink:SetScaleFrom(1, 1)
+        p.shrink:SetScaleTo(1 / grow, 1 / grow)
+    else
+        p.shrink:SetScale(1 / grow, 1 / grow)
+    end
+    p.shrink:SetDuration(FLY_TIME / speed)
+    p.give:SetOffset(0, FLY_GIVE * 2)
+    p.give:SetDuration(FLY_LAND * 0.35 / speed)
+    p.settle:SetOffset(0, -FLY_GIVE)
+    p.settle:SetDuration(FLY_LAND * 0.65 / speed)
+    if frame.glide then
+        frame.glide:Stop()
+    end
+    group:Play()
+    frame.fly = group
+    return true
+end
+
+-- The bar's height: eased to while it shows and animates (Spoken's SIZE_EASE), set at once otherwise.
+SetBarHeight = function(height)
+    if frame:IsShown() and Animated() and anim.want == 1 then
+        if math.abs((frame:GetHeight() or 0) - height) >= 0.5 then
+            anim.heightWant = height
+            Animate()
+        end
+        return
+    end
+    anim.heightWant = nil
+    frame:SetHeight(height)
+end
+
 -- Show the bar at `base` alpha (the combat fade), fading and gliding in if it was hidden.
 local function ShowBar(base)
     anim.base = base or 1
@@ -1624,7 +1770,11 @@ local function ShowBar(base)
     if not frame:IsShown() then
         anim.level = 0
         frame:Show()
-        pcall(Glide)
+        HookFlySources()
+        local ok, flew = pcall(Fly)
+        if not (ok and flew) then
+            pcall(Glide)
+        end
     end
     if anim.want ~= 1 or anim.level ~= 1 then
         anim.want = 1
