@@ -1,7 +1,6 @@
 # Changelog
 
-## Unreleased
-
+## 6.1.9
 - **Text types out letter by letter** instead of a word at a time, in the subtitles and in Dialogue UI's window ("Type text letter by letter", on by default). Dialogue UI's greeting pages now follow the voice too, not only quest text.
 - **Straight to vendors & trainers:** an NPC with no quests for you and only a buy/sell, training, bank or flight option opens it at once. Choose **Read greeting, open** (default), **Open silently**, or **Off** under Playback. Hold Shift to see the chat.
 - **Greeting silenced from the first click:** with Blizzard's voice lines silenced, right-clicking an NPC SpeakStone voices mutes their greeting at once, so it never starts under ours on a first chat.
