@@ -8,7 +8,8 @@ local addonName, addon = ...
 -- start times are estimated from their length and punctuation.
 --
 -- With "type the words out" (subtitleTypeOut) each paragraph the voice reads
--- shows only the words reached so far, and the ones after it nothing; with
+-- shows only the words reached so far, and the ones after it nothing (letter
+-- by letter within the word being read, typeOutLetters); with
 -- "highlight" (subtitleHighlight) the word being read and the one before it
 -- are gold. The original text goes back when the line ends, the clip stops,
 -- another quest takes the window, or the window closes: Dialogue UI reads that
@@ -27,7 +28,7 @@ local addonName, addon = ...
 -- from the first frame until the voice reaches them.
 
 local LEAD = 0.12              -- seconds the typing runs ahead of the voice
-local UPDATE_INTERVAL = 0.05
+local UPDATE_INTERVAL = 0.03   -- letter by letter needs a finer step than whole words
 local MIN_MATCH = 0.6          -- below this share of the spoken words matched, the window shows something else
 local EXPECT_EXTRA = 2.5       -- seconds past the autoplay delay a coming line is waited for
 
@@ -166,7 +167,7 @@ local function Bind(sd)
     return found, words, missed
 end
 
-local function Draw(s, index)
+local function Draw(s, index, share)
     local db = DB()
     local typeOut = db.subtitleTypeOut ~= false
     local highlight = db.subtitleHighlight ~= false
@@ -186,6 +187,9 @@ local function Draw(s, index)
                     local global = para.a + k - 1
                     if typeOut and global > index then
                         break
+                    end
+                    if typeOut and share and global == index then
+                        word = addon.SubtitlePartialWord(word, share)
                     end
                     local lit
                     if span then
@@ -268,7 +272,7 @@ local function Tick()
             return
         end
     end
-    local index = 0
+    local index, share = 0, nil
     if s.expecting then
         -- The line is coming: nothing read yet. Give up if it never starts.
         if GetTime() > s.expectUntil then
@@ -303,8 +307,11 @@ local function Tick()
         end
         local elapsed = math.max(0, GetTime() - sd.startedAt)
         index = elapsed >= duration and #s.words or addon.SubtitleWordAt(s.times, elapsed + LEAD)
+        if elapsed < duration and addon.SubtitleLetterShare then
+            share = addon.SubtitleLetterShare(s.times, index, elapsed + LEAD, duration)
+        end
     end
-    Draw(s, index)
+    Draw(s, index, share)
     if index > 0 then
         Follow(s, index)
     end
@@ -313,10 +320,12 @@ local function Tick()
     end
 end
 
+-- Quest passages, and NPC greetings (gossip pages are drawn in the same window).
+local SYNCED = { description = true, progress = true, completion = true, gossip = true }
+
 local function StartSync(sd, expecting)
     EndSync()
-    if not Enabled() or not sd or not sd.questID or not sd.text
-        or not (sd.textType == "description" or sd.textType == "progress" or sd.textType == "completion") then
+    if not Enabled() or not sd or not sd.questID or not sd.text or not SYNCED[sd.textType] then
         return
     end
     if not _G.DUIQuestFrame then

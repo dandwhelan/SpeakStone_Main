@@ -679,6 +679,33 @@ function SpeakStone:CreateWindow()
         local rOtherChecks = MakeCheckPair(p,
             { option = "syncDialogueText", label = "Reveal text in Dialogue UI", tooltip = "With Dialogue UI installed, quest text follows the voice word by word." },
             { option = "talkingHeadHighlight", label = "Light words in talking heads", tooltip = "Highlights the word being read on Blizzard's talking head." })
+        local rOtherChecks2 = MakeCheckPair(p,
+            { option = "typeOutLetters", label = "Type text letter by letter", tooltip = "Typed-out text (subtitles, Dialogue UI) appears a letter at a time instead of a whole word at a time." },
+            nil)
+        -- Speech bar and subtitle box animation: five speeds, Normal = Spoken's bar (SpeechFrame.lua, Subtitles.lua).
+        local ANIM_SPEEDS = { max = 3, fast = 1.6, normal = 1, slow = 0.6 }
+        local function AnimMode()
+            local db = SpeakStone_MainDB
+            if db.speechAnimate == false then return "off" end
+            local v = tonumber(db.speechAnimSpeed) or 1
+            local best, gap = "normal", math.huge
+            for key, speed in pairs(ANIM_SPEEDS) do
+                if math.abs(speed - v) < gap then best, gap = key, math.abs(speed - v) end
+            end
+            return best
+        end
+        local rAnimSpeed = MakeSegmentRow(p, "Box animation", {
+            { value = "max",    label = "Max",    w = 56, tooltip = "Fastest fade and glide." },
+            { value = "fast",   label = "Fast",   w = 56, tooltip = "Quicker than Spoken's bar." },
+            { value = "normal", label = "Normal", w = 66, tooltip = "The speech bar and subtitles fade in and out at the same speed as Spoken's bar." },
+            { value = "slow",   label = "Slow",   w = 56, tooltip = "A gentler, slower fade and glide." },
+            { value = "off",    label = "Off",    w = 50, tooltip = "The speech bar and subtitles appear and go at once." },
+        }, AnimMode, function(v)
+            local db = SpeakStone_MainDB
+            db.speechAnimate = v ~= "off"
+            if ANIM_SPEEDS[v] then db.speechAnimSpeed = ANIM_SPEEDS[v] end
+            NotifySetting("speechAnimate")
+        end)
 
         local rPreviewRow = CreateFrame("Frame", nil, p)
         rPreviewRow:SetSize(CONTENT_WIDTH, 28)
@@ -707,7 +734,8 @@ function SpeakStone:CreateWindow()
             { frame = rSubChecks2, when = isSub },
             { frame = rAudioNote,  when = isNone },
             14,
-            hOther, rOtherChecks, 4, rPreviewRow,
+            hOther, rOtherChecks, rOtherChecks2, 4, rAnimSpeed,
+            4, rPreviewRow,
         }
         tabRelayout[1] = function() return LayoutRows(rows, -4) end
     end
@@ -793,6 +821,23 @@ function SpeakStone:CreateWindow()
         local rWhen2 = MakeCheckPair(p,
             { option = "pauseAutoPlayInInstances", label = "Quiet in dungeons, raids & BGs", tooltip = "Nothing autoplays inside an instance. Manual play still works." },
             { option = "stopDialogueOnClose", label = "Stop narration when window closes", tooltip = "Stop audio when you walk away or close the quest window." })
+        local function ServiceMode()
+            local db = SpeakStone_MainDB
+            if db.skipServiceGossip == false then return "off" end
+            return db.serviceGossipRead == false and "silent" or "read"
+        end
+        local rService = MakeSegmentRow(p, "Vendors & trainers", {
+            { value = "read",   label = "Read greeting, open", w = 140, tooltip = "An NPC with no quests and only a buy/sell, training, bank or flight option: its greeting is read and the shop or trainer opens at once. Hold Shift to see the chat." },
+            { value = "silent", label = "Open silently",       w = 104, tooltip = "Same, without reading the greeting." },
+            { value = "off",    label = "Off",                 w = 52,  tooltip = "Show the chat window as usual." },
+        }, ServiceMode, function(v)
+            SpeakStone_MainDB.skipServiceGossip = v ~= "off"
+            SpeakStone_MainDB.serviceGossipRead = v ~= "silent"
+            NotifySetting("skipServiceGossip")
+        end)
+        local rWhen3 = MakeCheckPair(p,
+            { option = "muteGreetingOnClick", label = "Silence greeting from the first click", tooltip = "With Blizzard's voice lines silenced: mutes them as you right-click an NPC SpeakStone voices, so their greeting never starts under ours." },
+            nil)
 
         local hAudio = MakeHeader(p, "Audio mixing")
         local rMuteBlizz = MakeCheckPair(p, {
@@ -826,7 +871,7 @@ function SpeakStone:CreateWindow()
             label = "Play through Spoken's player",
             tooltip = "Spoken is installed: SpeakStone's lines play in Spoken's narrator and queue, beside its own. Off: SpeakStone plays them itself.",
         }, nil)
-        local showSpoken = function() return not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
+        local showSpoken = function() return addon.SpokenBridge ~= nil and not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
 
         local autoOn = function() return SpeakStone_MainDB.autoPlayEnabled and true or false end
         local showDelay = function() return not SpeakStone_MainDB.muteGossip end
@@ -839,7 +884,7 @@ function SpeakStone:CreateWindow()
             { frame = rWhat2, when = autoOn },
             { frame = rWhat3, when = autoOn },
             10,
-            hWhen, rCombat, 4, rWhen1, rWhen2,
+            hWhen, rCombat, 4, rWhen1, rWhen2, rWhen3, 4, rService,
             10,
             hAudio, rMuteBlizz,
             { frame = rDelaySlider, when = showDelay },

@@ -345,6 +345,19 @@ local defaultSettings = {
     -- dropped).
     waitForCombatEnd = false,
     subtitleTypeOut = true,
+    -- Typed-out text appears letter by letter rather than a whole word at a
+    -- time (player request, 2026-12-04). Subtitles and Dialogue UI's window.
+    typeOutLetters = true,
+    -- An NPC with no quests and one service option (vendor, trainer, flight
+    -- master...) opens that service at once. Shift held shows the chat.
+    -- skipServiceGossip on/off; serviceGossipRead: the greeting is still read
+    -- as the service opens (Spoken's way, the default) or not. Player
+    -- request, 2026-12-04.
+    skipServiceGossip = true,
+    serviceGossipRead = true,
+    -- With muteGossip: the Dialog channel is muted as you right-click an NPC
+    -- SpeakStone voices, so Blizzard's greeting is not heard starting.
+    muteGreetingOnClick = true,
     subtitleHighlight = true,
     subtitleRows = 2,
     subtitleLocked = false,
@@ -354,6 +367,11 @@ local defaultSettings = {
     -- player who skips the tutorial gets the exact same recommended set.
     -- Defaults only fill unset keys: existing players keep what they have.
     speechCompact = true,
+    -- The speech bar fades and glides in, fades out, and fades each new line in
+    -- (SpeechFrame.lua). Player request 2026-12-04, after Spoken's bar.
+    speechAnimate = true,
+    -- 1 = Spoken's speed (Normal); settings offer Max 3, Fast 1.6, Slow 0.6.
+    speechAnimSpeed = 1,
     speechFitText = false,
     speechTVAlways = false,
     speechTVOnPad = true,
@@ -2465,6 +2483,14 @@ function addon.CaptureQuestText(questID, textType)
     if not text and textType == "description" then
         text = ReadText(GetQuestLogQuestText)
     end
+    -- No window to read (the line started with no giver window open, e.g. from the
+    -- quest log or tracker): the text the clip was voiced from, shipped in QuestTexts.lua.
+    if not text and addon.QuestTextFor and tonumber(questID) then
+        local ok, t = pcall(addon.QuestTextFor, tonumber(questID), textType)
+        if ok and type(t) == "string" and t ~= "" then
+            text = addon.QuestLiveText and addon.QuestLiveText(t) or t
+        end
+    end
     if not title and C_QuestLog and C_QuestLog.GetTitleForQuestID then
         title = ReadText(C_QuestLog.GetTitleForQuestID, questID)
     end
@@ -2840,6 +2866,13 @@ local function PlayGossipAudio(skipDelay)
         end
     end
     addon.activeSound = soundData
+    -- Dialogue UI's greeting text: blank it until the voice reaches it (DialogueSync.lua; opt-in).
+    if addon.QuestTextSyncExpect then
+        local ok, err = pcall(addon.QuestTextSyncExpect, soundData)
+        if not ok then
+            geterrorhandler()(err)
+        end
+    end
 
     -- Same autoplay delay as the quest path above -- this was missing here,
     -- so gossip always narrated instantly regardless of the slider.
@@ -2848,6 +2881,187 @@ local function PlayGossipAudio(skipDelay)
     else
         DoPlaySound(soundData)
     end
+end
+
+-- --------------------------------------------------------------------------
+-- Straight to the vendor or trainer (skipServiceGossip, on by default; player
+-- request 2026-12-04, as Spoken does it). An NPC with no quests for you and a
+-- single option that opens a service -- buy and sell, train, bank, fly -- has
+-- that option picked for you. With serviceGossipRead (default) its greeting is
+-- read as the service opens, and closing the gossip window for it does not
+-- stop that line; off, the greeting is skipped too. Shift held as the window
+-- opens shows the chat as before. Blizzard's own frame already does this for NPCs the server
+-- does not force a chat window for; this covers the rest.
+-- --------------------------------------------------------------------------
+
+-- Retail: the option's icon (Interface/GossipFrame/*GossipIcon, by file ID).
+-- 132053 is the plain chat bubble and is never a service.
+local SERVICE_ICONS = {
+    [132050] = true,   -- banker
+    [132051] = true,   -- battlemaster
+    [132052] = true,   -- binder (innkeeper)
+    [132055] = true,   -- petition (guild master)
+    [132056] = true,   -- tabard
+    [132057] = true,   -- taxi (flight master)
+    [132058] = true,   -- trainer
+    [132060] = true,   -- vendor
+}
+-- Older clients name the option's kind instead.
+local SERVICE_TYPES = {
+    banker = true, battlemaster = true, binder = true, petition = true,
+    tabard = true, taxi = true, trainer = true, vendor = true,
+}
+
+local function CountOf(fn)
+    if type(fn) ~= "function" then
+        return 0
+    end
+    local ok, list = pcall(fn)
+    if not ok then
+        return 0
+    end
+    if type(list) == "table" then
+        return #list
+    end
+    return tonumber(list) or 0
+end
+
+-- The single service option this gossip window offers, or nil.
+local function ServiceOnlyOption()
+    if not C_GossipInfo or type(C_GossipInfo.GetOptions) ~= "function" then
+        return nil
+    end
+    local quests = CountOf(C_GossipInfo.GetAvailableQuests or C_GossipInfo.GetNumAvailableQuests)
+        + CountOf(C_GossipInfo.GetActiveQuests or C_GossipInfo.GetNumActiveQuests)
+    if quests > 0 then
+        return nil
+    end
+    local ok, options = pcall(C_GossipInfo.GetOptions)
+    if not ok or type(options) ~= "table" or #options ~= 1 then
+        return nil
+    end
+    local option = options[1]
+    if type(option) ~= "table" or IsSecret(option.icon) or IsSecret(option.type) then
+        return nil
+    end
+    if SERVICE_ICONS[option.icon] or (type(option.type) == "string" and SERVICE_TYPES[option.type:lower()]) then
+        return option
+    end
+    return nil
+end
+
+-- The service option to open for this window, or nil.
+local function ServiceToSkipTo()
+    if not SpeakStone_MainDB or SpeakStone_MainDB.skipServiceGossip == false then
+        return nil
+    end
+    if IsShiftKeyDown and IsShiftKeyDown() then
+        return nil
+    end
+    return ServiceOnlyOption()
+end
+
+-- Opens the service. Returns true when it did.
+local function SkipToService(option)
+    if not option then
+        return false
+    end
+    DebugPrint("SpeakStone: straight to " .. tostring(option.name or "the service") .. " (Shift shows the chat)")
+    local ok, err = pcall(function()
+        if option.gossipOptionID and C_GossipInfo.SelectOption then
+            C_GossipInfo.SelectOption(option.gossipOptionID)
+        elseif C_GossipInfo.SelectOptionByIndex then
+            C_GossipInfo.SelectOptionByIndex(option.orderIndex or 1)
+        elseif SelectGossipOption then
+            SelectGossipOption(1)
+        end
+    end)
+    if not ok then
+        DebugPrint("SpeakStone: could not open the service: " .. tostring(err))
+        return false
+    end
+    return true
+end
+addon.SkipToService = SkipToService
+
+-- --------------------------------------------------------------------------
+-- Greeting silenced from the click (muteGreetingOnClick, with muteGossip;
+-- player request 2026-12-04, as Spoken does it). The game starts an NPC's
+-- greeting as you right-click it, before the gossip window opens, so muting
+-- only when SpeakStone's line starts let the first half-second of Blizzard's
+-- greeting through on a first chat. Right-clicking an NPC SpeakStone has a
+-- greeting for mutes the Dialog channel there and then; if no line of ours
+-- starts within MUTE_AHEAD seconds (no window, a greeting we do not voice, a
+-- vendor skipped), the channel is given back.
+-- --------------------------------------------------------------------------
+local MUTE_AHEAD = 1.5
+local muteAheadTimer
+
+local function OursSpeaking()
+    local cur = addon.activeSound
+    return cur and (cur.isPlaying or cur.nextSoundTimer) and true or false
+end
+
+local function EndMuteAhead()
+    if not muteAheadTimer then
+        return
+    end
+    muteAheadTimer:Cancel()
+    muteAheadTimer = nil
+    -- A line of ours that is speaking gives the channel back itself when it ends.
+    if not OursSpeaking() then
+        UnmuteDialogChannel()
+    end
+end
+
+local function HasGreetingFor(npcID)
+    if not npcID or addon.GossipClipAutoplayState(npcID) == "suppressed" then
+        return false
+    end
+    return FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip1")) ~= nil
+end
+
+local function MuteGreetingOnClick(button)
+    local db = SpeakStone_MainDB
+    if button ~= "RightButton" or not db or not db.muteGossip or db.muteGreetingOnClick == false
+        or db.IsPaused or not AutoPlayAllowed("autoPlayGossip") or QuestQueueHolds() then
+        return
+    end
+    local unit = "mouseover"
+    local ok, usable = pcall(function()
+        return UnitExists(unit) and not UnitIsPlayer(unit) and not UnitCanAttack("player", unit)
+            and not UnitIsDead(unit)
+    end)
+    if not ok or IsSecret(usable) or not usable then
+        return
+    end
+    local guid = UnitGUID(unit)
+    if not guid or IsSecret(guid) then
+        return
+    end
+    local npcID = CreatureIDFromGUID(guid)
+    if not npcID or IsSecret(npcID) or not HasGreetingFor(npcID) then
+        return
+    end
+    MuteDialogChannel()
+    if muteAheadTimer then
+        muteAheadTimer:Cancel()
+    end
+    muteAheadTimer = C_Timer.NewTimer(MUTE_AHEAD, function()
+        muteAheadTimer = nil
+        if not OursSpeaking() then
+            UnmuteDialogChannel()
+        end
+    end)
+end
+
+if WorldFrame and WorldFrame.HookScript then
+    WorldFrame:HookScript("OnMouseDown", function(_, button)
+        local ok, err = pcall(MuteGreetingOnClick, button)
+        if not ok then
+            DebugPrint("SpeakStone: greeting mute: " .. tostring(err))
+        end
+    end)
 end
 
 local currentItemName = nil
@@ -3335,9 +3549,28 @@ local function OnQuestEvent(self, event, ...)
     -- Gossip and Items have no questID and their own lookup, so they are handled before
     -- anything below assumes one exists.
     if event == "GOSSIP_SHOW" then
+        local service = ServiceToSkipTo()
+        if service and not SpeakStone_MainDB.serviceGossipRead then
+            if SkipToService(service) then
+                EndMuteAhead()
+                return
+            end
+            service = nil
+        end
         if AutoPlayAllowed("autoPlayGossip") and not QuestQueueHolds() then
             PlayGossipAudio()
         end
+        if service then
+            -- Read as the service opens: the gossip window closing under the
+            -- greeting is not the player walking away from it.
+            local cur = GetCurrentSound()
+            if cur and cur.textType == "gossip" then
+                cur.serviceOpened = true
+            end
+            SkipToService(service)
+        end
+        -- The click muted the greeting for a line that did not come.
+        EndMuteAhead()
         return
     elseif event == "GOSSIP_CLOSED" then
         addon.blindGossipPlayedGUID = nil
@@ -3346,7 +3579,7 @@ local function OnQuestEvent(self, event, ...)
         local cur = GetCurrentSound()
         DebugPrint(string.format("GOSSIP_CLOSED: stopOnClose=%s playing=%s type=%s",
             tostring(SpeakStone_MainDB.stopDialogueOnClose), tostring(cur and cur.soundFile), tostring(cur and cur.textType)))
-        if SpeakStone_MainDB.stopDialogueOnClose and cur and cur.textType == "gossip" then
+        if SpeakStone_MainDB.stopDialogueOnClose and cur and cur.textType == "gossip" and not cur.serviceOpened then
             StopCurrentSound()
         end
         return

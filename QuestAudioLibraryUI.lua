@@ -593,6 +593,7 @@ local function LiveText(t)
     end)
     return ok and out or t
 end
+addon.QuestLiveText = LiveText   -- the speech bar's fallback text (CaptureQuestText) reads the same way
 
 -- --------------------------------------------------------------------------
 -- Reading along: the word being spoken lit in the text on the page

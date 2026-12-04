@@ -164,6 +164,39 @@ function addon.SubtitleWordTimes(words, duration)
     return times
 end
 
+-- Letter by letter (typeOutLetters, on by default; player request 2026-12-04: "type out by letters instead of the
+-- whole words"). How far into word `index` the voice is at `elapsed`, 0..1: the share of the time between its start
+-- and the next word's (the clip's end for the last word). Nil when letters are off, so the word shows whole.
+function addon.SubtitleLetterShare(times, index, elapsed, duration)
+    if not times or not index or index < 1 or (SpeakStone_MainDB and SpeakStone_MainDB.typeOutLetters == false) then
+        return nil
+    end
+    local from = times[index]
+    local to = times[index + 1] or duration
+    if not from or not to or to <= from then
+        return nil
+    end
+    return math.max(0, math.min(1, (elapsed - from) / (to - from)))
+end
+
+-- The first `share` of a word's letters (UTF-8 safe: a character is never cut in half). Punctuation counts as a
+-- letter. At least one letter shows once the word is reached.
+local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+function addon.SubtitlePartialWord(word, share)
+    if not share or share >= 1 or type(word) ~= "string" then
+        return word
+    end
+    local chars = {}
+    for ch in word:gmatch(UTF8_CHAR) do
+        chars[#chars + 1] = ch
+    end
+    local n = math.max(1, math.min(#chars, math.ceil(share * #chars)))
+    if n >= #chars then
+        return word
+    end
+    return table.concat(chars, "", 1, n)
+end
+
 -- The word being read at `elapsed` seconds: the last one that has started
 -- (0 before the first).
 function addon.SubtitleWordAt(times, elapsed)
@@ -358,7 +391,8 @@ end
 
 -- dimCode (the Lore Book): with the whole text shown and a sentence lit, the other sentences in that colour.
 -- narrCode (Subtitles): quieter ink for un-highlighted words inside a narrated <stage direction>.
-function addon.SubtitleRender(words, index, typeOut, highlight, code, span, dimCode, narrCode)
+-- share (typeOut only): how much of word `index` to show, 0..1 (SubtitleLetterShare); nil = all of it.
+function addon.SubtitleRender(words, index, typeOut, highlight, code, span, dimCode, narrCode, share)
     code = code or GOLD
     if dimCode and span and highlight and not typeOut and index > 0 then
         local before = table.concat(words, " ", 1, span[1] - 1)
@@ -376,6 +410,9 @@ function addon.SubtitleRender(words, index, typeOut, highlight, code, span, dimC
         end
         local word, isNarr
         word, isNarr, inDirection = FormatStageWord(words[k], inDirection)
+        if typeOut and share and k == index then
+            word = addon.SubtitlePartialWord(word, share)
+        end
         local lit
         if span then
             lit = k >= span[1] and k <= span[2]
@@ -645,11 +682,128 @@ if addon.ThemeRegister then
     addon.ThemeRegister(function() addon.SubtitlePaint() end)
 end
 
+-- --------------------------------------------------------------------------
+-- The box fading in and out, as the speech bar does (SpeechFrame.lua; Spoken's timings, the same speechAnimate /
+-- speechAnimSpeed setting): fades and glides up a few pixels as it comes, fades as it goes, and a new line's words
+-- fade in on a box already showing.
+-- --------------------------------------------------------------------------
+local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
+local anim = { level = 1, want = 1 }
+local animator
+
+local function Animated()
+    return DB().speechAnimate ~= false
+end
+
+local function AnimSpeed()
+    return math.max(0.25, math.min(3, tonumber(DB().speechAnimSpeed) or 1))
+end
+
+local function Smooth(t)
+    return t * t * (3 - 2 * t)
+end
+
+local function AnimStep(_, elapsed)
+    local busy = false
+    if anim.level ~= anim.want then
+        local step = elapsed * AnimSpeed() / (anim.want > anim.level and ANIM_IN or ANIM_OUT)
+        if anim.want > anim.level then
+            anim.level = math.min(anim.want, anim.level + step)
+        else
+            anim.level = math.max(anim.want, anim.level - step)
+        end
+        frame:SetAlpha(Smooth(anim.level))
+        if anim.level == 0 and anim.want == 0 then
+            frame:Hide()
+        end
+        busy = anim.level ~= anim.want
+    end
+    if anim.lineT then
+        anim.lineT = anim.lineT + elapsed
+        local t = math.min(1, anim.lineT * AnimSpeed() / LINE_IN)
+        if frame.clip then frame.clip:SetAlpha(Smooth(t)) end
+        if t >= 1 then anim.lineT = nil else busy = true end
+    end
+    if not busy then
+        animator:Hide()
+    end
+end
+
+local function Animate()
+    if not animator then
+        animator = CreateFrame("Frame")
+        animator:SetScript("OnUpdate", AnimStep)
+    end
+    animator:Show()
+end
+
+local function Glide()
+    if not frame.glide then
+        local group = frame:CreateAnimationGroup()
+        local down = group:CreateAnimation("Translation")
+        down:SetOffset(0, -GLIDE)
+        down:SetDuration(0.001)
+        down:SetOrder(1)
+        local up = group:CreateAnimation("Translation")
+        up:SetOffset(0, GLIDE)
+        up:SetOrder(2)
+        if up.SetSmoothing then up:SetSmoothing("OUT") end
+        frame.glide, frame.glideUp = group, up
+    end
+    frame.glideUp:SetDuration((ANIM_IN + 0.06) / AnimSpeed())
+    frame.glide:Stop()
+    frame.glide:Play()
+end
+
+local function ShowBox()
+    if not Animated() then
+        anim.level, anim.want, anim.lineT = 1, 1, nil
+        frame:SetAlpha(1)
+        if frame.clip then frame.clip:SetAlpha(1) end
+        frame:Show()
+        return
+    end
+    if not frame:IsShown() then
+        anim.level = 0
+        frame:SetAlpha(0)
+        frame:Show()
+        pcall(Glide)
+    end
+    if anim.want ~= 1 or anim.level ~= 1 then
+        anim.want = 1
+        Animate()
+    end
+end
+
+local function HideBox()
+    if not frame or not frame:IsShown() then
+        return
+    end
+    if not Animated() then
+        anim.level, anim.want = 0, 0
+        frame:Hide()
+        return
+    end
+    if anim.want ~= 0 then
+        anim.want = 0
+        Animate()
+    end
+end
+
+-- A new line in a box already showing: its words fade in.
+local function FadeLineIn()
+    if frame and frame:IsShown() and anim.want == 1 and Animated() and frame.clip then
+        anim.lineT = 0
+        frame.clip:SetAlpha(0)
+        Animate()
+    end
+end
+
 function Clear()
     current = nil
     lingerUntil = nil
     if frame then
-        frame:Hide()
+        HideBox()
     end
     if driver then
         driver:Hide()
@@ -687,7 +841,7 @@ end
 local function Refresh()
     local sd, words = current.sd, current.words
     local duration = tonumber(sd.duration)
-    local index, fraction
+    local index, fraction, share
     if sd.waitingReason then
         -- Held (in combat): the speaker and why, no words yet.
         index, fraction = 0, 0
@@ -698,6 +852,8 @@ local function Refresh()
         fraction = math.min(1, elapsed / duration)
         if elapsed >= duration then
             index = #words
+        else
+            share = addon.SubtitleLetterShare(current.times, index, elapsed + LEAD, duration)
         end
     else
         -- No length recorded: the words show whole, nothing to follow.
@@ -710,15 +866,20 @@ local function Refresh()
     local highlight = db.subtitleHighlight ~= false
     -- With the clip's sentence timings, the sentence being spoken is lit whole (up to the word reached when typing out).
     local span = highlight and addon.SubtitleSpan(current.starts, index, words, typeOut) or nil
+    if not typeOut then
+        share = nil
+    end
+    local shown = share and words[index] and addon.SubtitlePartialWord(words[index], share)
     local signature = index .. ":" .. tostring(typeOut) .. tostring(highlight) .. Rows() .. tostring(db.highlightColour)
-        .. (span and ("s" .. span[1]) or "")
+        .. (span and ("s" .. span[1]) or "") .. (shown and ("p" .. #shown) or "")
     if current.signature == signature then
         return
     end
     current.signature = signature
     local light = addon.SubtitleColours().light
     local narrCode = light and "|cff7d6749" or "|cff9a9a9a"
-    frame.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight, addon.HighlightCode(light), span, nil, narrCode))
+    frame.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight, addon.HighlightCode(light), span, nil, narrCode,
+        share))
     frame.text:ClearAllPoints()
     -- Rows the words read so far take, to keep the row being read in view.
     frame.measure:SetText(addon.SubtitleRender(words, index, true, false))
@@ -751,12 +912,19 @@ local function Tick()
     end
     -- The quest window already shows the text: by default the bar waits until it is gone.
     local hide = not DB().subtitlesWhileOpen and not sd.previewLoops and addon.SourceWindowOpen and addon.SourceWindowOpen(sd)
-    frame:SetShown(not hide)
+    if hide then
+        HideBox()
+    else
+        ShowBox()
+    end
     Refresh()
 end
 
 local function Show(sd, words)
     Build()
+    if not current or current.sd ~= sd then
+        FadeLineIn()
+    end
     local duration = tonumber(sd.duration)
     current = { sd = sd, words = words, times = {} }
     -- The pack's sentence timings for this clip, if it has them and they fit this text; else the estimate.
@@ -779,7 +947,7 @@ local function Show(sd, words)
         end)
     end
     driver:Show()
-    frame:Show()
+    ShowBox()
     Refresh()
 end
 
@@ -827,6 +995,9 @@ function OpenMenu(owner)
         root:CreateCheckbox("Type the words out",
             function() return db.subtitleTypeOut ~= false end,
             function() db.subtitleTypeOut = db.subtitleTypeOut == false; if current then current.signature = nil end end)
+        root:CreateCheckbox("Letter by letter",
+            function() return db.typeOutLetters ~= false end,
+            function() db.typeOutLetters = db.typeOutLetters == false; if current then current.signature = nil end end)
         root:CreateCheckbox("Highlight the word being read",
             function() return db.subtitleHighlight ~= false end,
             function() db.subtitleHighlight = db.subtitleHighlight == false; if current then current.signature = nil end end)
@@ -862,7 +1033,7 @@ function addon.SubtitleSettingChanged(key)
     end
     if key == "subtitleLocked" then
         ApplyLock()
-    elseif key == "subtitleRows" or key == "subtitleTypeOut" or key == "subtitleHighlight" then
+    elseif key == "subtitleRows" or key == "subtitleTypeOut" or key == "subtitleHighlight" or key == "typeOutLetters" then
         ApplyRows()
         if current then
             current.signature = nil
