@@ -1519,12 +1519,150 @@ local function ShouldShow(sd)
     return sd.isPlaying
 end
 
+-- --------------------------------------------------------------------------
+-- Animation (speechAnimate, on by default; player request 2026-12-04, after
+-- Spoken's bar). The bar fades in while gliding up a few pixels, fades out
+-- when it goes, and each new line's words fade in. The fade is a level the
+-- combat fade multiplies, so "Fade in combat" still works; the glide is a
+-- Translation animation, which moves the bar as drawn and never its saved
+-- position.
+-- --------------------------------------------------------------------------
+-- Spoken's own timings (its DialogueUIPlayer.lua: FADE_IN .18, FADE_OUT .2, LINE_IN .28, smoothstep), divided by
+-- speechAnimSpeed (0.5 = half speed, 2 = twice as fast; 1 = Spoken's).
+local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
+local anim = { level = 1, want = 1, base = 1 }
+local animator
+
+local function Animated()
+    return DB().speechAnimate ~= false
+end
+
+local function AnimSpeed()
+    local v = tonumber(DB().speechAnimSpeed) or 1
+    return math.max(0.25, math.min(3, v))
+end
+
+local function Smooth(t)
+    return t * t * (3 - 2 * t)
+end
+
+local function ApplyAlpha()
+    local alpha = anim.base * Smooth(anim.level)
+    frame:SetAlpha(alpha)
+    -- A 3D model draws at its own alpha whatever its parent's (owner, 2026-11-23: "the 3D spoken head didn't
+    -- fade at all"), so it is set on the model itself.
+    local m = frame.model
+    if m and m:IsShown() and m.lastAlpha ~= alpha then
+        m.lastAlpha = alpha
+        pcall(m.SetModelAlpha, m, alpha)
+        pcall(m.SetAlpha, m, alpha)
+    end
+end
+
+local function AnimStep(_, elapsed)
+    local busy = false
+    if anim.level ~= anim.want then
+        local step = elapsed * AnimSpeed() / (anim.want > anim.level and ANIM_IN or ANIM_OUT)
+        if anim.want > anim.level then
+            anim.level = math.min(anim.want, anim.level + step)
+        else
+            anim.level = math.max(anim.want, anim.level - step)
+        end
+        ApplyAlpha()
+        if anim.level == 0 and anim.want == 0 then
+            frame:Hide()
+        end
+        busy = anim.level ~= anim.want
+    end
+    if anim.lineT then
+        anim.lineT = anim.lineT + elapsed
+        local t = math.min(1, anim.lineT * AnimSpeed() / LINE_IN)
+        if frame.scroll then frame.scroll:SetAlpha(Smooth(t)) end
+        if t >= 1 then anim.lineT = nil else busy = true end
+    end
+    if not busy then
+        animator:Hide()
+    end
+end
+
+local function Animate()
+    if not animator then
+        animator = CreateFrame("Frame")
+        animator:SetScript("OnUpdate", AnimStep)
+    end
+    animator:Show()
+end
+
+local function Glide()
+    if not frame.glide then
+        local group = frame:CreateAnimationGroup()
+        local down = group:CreateAnimation("Translation")
+        down:SetOffset(0, -GLIDE)
+        down:SetDuration(0.001)
+        down:SetOrder(1)
+        local up = group:CreateAnimation("Translation")
+        up:SetOffset(0, GLIDE)
+        up:SetOrder(2)
+        if up.SetSmoothing then up:SetSmoothing("OUT") end
+        frame.glide, frame.glideUp = group, up
+    end
+    frame.glideUp:SetDuration((ANIM_IN + 0.06) / AnimSpeed())
+    frame.glide:Stop()
+    frame.glide:Play()
+end
+
+-- Show the bar at `base` alpha (the combat fade), fading and gliding in if it was hidden.
+local function ShowBar(base)
+    anim.base = base or 1
+    if not Animated() then
+        anim.level, anim.want, anim.lineT = 1, 1, nil
+        if frame.scroll then frame.scroll:SetAlpha(1) end
+        ApplyAlpha()
+        frame:Show()
+        return
+    end
+    if not frame:IsShown() then
+        anim.level = 0
+        frame:Show()
+        pcall(Glide)
+    end
+    if anim.want ~= 1 or anim.level ~= 1 then
+        anim.want = 1
+        Animate()
+    end
+    ApplyAlpha()
+end
+
+local function HideBar()
+    if not frame or not frame:IsShown() then
+        return
+    end
+    if not Animated() then
+        anim.level, anim.want = 0, 0
+        frame:Hide()
+        return
+    end
+    if anim.want ~= 0 then
+        anim.want = 0
+        Animate()
+    end
+end
+
+-- A new line in a bar already showing: its words fade in.
+local function FadeLineIn()
+    if frame and frame:IsShown() and Animated() and frame.scroll then
+        anim.lineT = 0
+        frame.scroll:SetAlpha(0)
+        Animate()
+    end
+end
+
 local function Clear()
     current = nil
     paused = false
     lingerUntil = nil
     if frame then
-        frame:Hide()
+        HideBar()
     end
     if driver then
         driver:Hide()
@@ -1544,19 +1682,9 @@ local function Tick()
             frame.combatFaded = faded
             if frame.scroll then UpdateFades(frame.scroll) end
         end
-        local alpha = faded and COMBAT_FADE_ALPHA or 1
-        frame:SetAlpha(alpha)
-        -- A 3D model draws at its own alpha whatever its parent's (owner, 2026-11-23: "the 3D spoken head didn't
-        -- fade at all"), so it is set on the model itself.
-        local m = frame.model
-        if m and m:IsShown() and m.lastAlpha ~= alpha then
-            m.lastAlpha = alpha
-            pcall(m.SetModelAlpha, m, alpha)
-            pcall(m.SetAlpha, m, alpha)
-        end
-        frame:Show()
+        ShowBar(faded and COMBAT_FADE_ALPHA or 1)
     else
-        frame:Hide()
+        HideBar()
     end
 end
 
@@ -1657,9 +1785,7 @@ function Dismiss()
     if current then
         current.frameDismissed = true
     end
-    if frame then
-        frame:Hide()
-    end
+    HideBar()
 end
 
 -- Global on purpose: Bindings.xml calls it by name.
@@ -1975,6 +2101,9 @@ local function Notify(event, sd)
         if frame.portraitFor ~= sd then
             SetPortrait(sd)
             frame.portraitFor = sd
+        end
+        if current ~= sd then
+            FadeLineIn()
         end
         Watch(sd)
     elseif sd ~= current then
