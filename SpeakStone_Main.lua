@@ -2483,6 +2483,14 @@ function addon.CaptureQuestText(questID, textType)
     if not text and textType == "description" then
         text = ReadText(GetQuestLogQuestText)
     end
+    -- No window to read (the line started with no giver window open, e.g. from the
+    -- quest log or tracker): the text the clip was voiced from, shipped in QuestTexts.lua.
+    if not text and addon.QuestTextFor and tonumber(questID) then
+        local ok, t = pcall(addon.QuestTextFor, tonumber(questID), textType)
+        if ok and type(t) == "string" and t ~= "" then
+            text = addon.QuestLiveText and addon.QuestLiveText(t) or t
+        end
+    end
     if not title and C_QuestLog and C_QuestLog.GetTitleForQuestID then
         title = ReadText(C_QuestLog.GetTitleForQuestID, questID)
     end
