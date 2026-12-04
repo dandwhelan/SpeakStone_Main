@@ -871,7 +871,7 @@ function SpeakStone:CreateWindow()
             label = "Play through Spoken's player",
             tooltip = "Spoken is installed: SpeakStone's lines play in Spoken's narrator and queue, beside its own. Off: SpeakStone plays them itself.",
         }, nil)
-        local showSpoken = function() return not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
+        local showSpoken = function() return addon.SpokenBridge ~= nil and not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
 
         local autoOn = function() return SpeakStone_MainDB.autoPlayEnabled and true or false end
         local showDelay = function() return not SpeakStone_MainDB.muteGossip end
