@@ -96,7 +96,9 @@ end
 -- TV / Sofa size: bigger bar, large text, gliding lines. Active whenever
 -- "TV / Sofa" layout is chosen (speechTVAlways) or automatically while a
 -- controller is in use (speechTVOnPad).
+-- The trial smaller bar ignores the TV sizes altogether (owner 2026-12-05): the ordinary size and text size apply.
 local function TVNow()
+    if DB().speechSmallerTrial == true then return false end
     return DB().speechTVAlways == true or (DB().speechTVOnPad and addon.padActive)
 end
 
@@ -120,6 +122,15 @@ local function CurrentTextKey()
 end
 
 local function SizeScale()
+    -- The trial smaller bar is never scaled up (owner 2026-12-05: "probably getting overwritten by larging things":
+    -- the TV size's 1.25 made the 580 trial bar as big as the normal one).
+    if DB().speechSmallerTrial == true then
+        local key = CurrentSizeKey()
+        for _, size in ipairs(SIZES) do
+            if size.key == key then return math.min(size.scale, 1) end
+        end
+        return 1
+    end
     local key = CurrentSizeKey()
     for _, size in ipairs(SIZES) do
         if size.key == key then
@@ -132,7 +143,10 @@ end
 local function TextAdd()
     local key = CurrentTextKey()
     for _, size in ipairs(TEXT_SIZES) do
-        if size.key == key then return size.add end
+        if size.key == key then
+            -- The trial bar keeps normal-size text at most (see SizeScale).
+            return DB().speechSmallerTrial == true and math.min(size.add, 0) or size.add
+        end
     end
     return 0
 end
@@ -146,7 +160,15 @@ end
 
 -- The player's "Lines at a time" pick wins in compact and on a controller too (until 2026-11-25 those forced 4
 -- and the menu's 3 did nothing).
+-- Trial smaller bar (owner 2026-12-05, "I need to test it first"): 580 wide, a 60 px head, three lines, never grown
+-- to fit the text. Switched on and off live (ApplyLayout); until 2026-12-05 it was read once at build time and the
+-- player's 4 lines put the height straight back, so it looked like the big bar.
+local function Trial()
+    return DB().speechSmallerTrial == true
+end
+
 local function Lines()
+    if Trial() then return 3 end
     local n = tonumber(DB().speechLines)
     return (n == 3 or n == 4) and n or TEXT_LINES
 end
@@ -178,15 +200,17 @@ local COMBAT_FADE_ALPHA = 0.6
 local FADE_STRIPS = 10
 local PAPER = { 0.80, 0.655, 0.46 }
 
-local function PaintFades(theme, art)
-    if not frame or not frame.fades then return end
-    local c
+local function FadeColour(theme, art)
     if art then
         local t = theme.tint or { 1, 1, 1 }
-        c = { PAPER[1] * t[1], PAPER[2] * t[2], PAPER[3] * t[3] }
-    else
-        c = theme.back or { 0, 0, 0 }
+        return { PAPER[1] * t[1], PAPER[2] * t[2], PAPER[3] * t[3] }
     end
+    return theme.back or { 0, 0, 0 }
+end
+
+local function PaintFades(theme, art)
+    if not frame or not frame.fades then return end
+    local c = FadeColour(theme, art)
     for _, edge in ipairs({ frame.fades.top, frame.fades.bottom }) do
         for i, strip in ipairs(edge.strips) do
             -- Strip 1 sits at the edge. Eased, so the text dissolves rather than meeting a line.
@@ -223,7 +247,8 @@ local function UpdateFades(scroll)
     local range = scroll:GetVerticalScrollRange() or 0
     -- Faded for combat the paper is see-through, and the edges (paper-coloured strips over the text) stood out
     -- as solid bands across it (owner's screenshot, 2026-11-23): no edges then.
-    if range <= 0 or frame.combatFaded then
+    -- The trial smaller bar has no soft edges: its lines always show whole (LayoutSegments), owner 2026-12-06.
+    if range <= 0 or frame.combatFaded or Trial() then
         fades.top:SetAlpha(0)
         fades.bottom:SetAlpha(0)
         return
@@ -358,6 +383,10 @@ end
 local function LayoutSegments(texts)
     local child, width = frame.scrollChild, frame.textWidth or 1
     local line = frame.lineHeight or 15
+    -- The trial smaller bar lays every block on whole lines, with no gap between paragraphs (owner 2026-12-06: its
+    -- top and bottom "the fading stuff" looked wrong). Its three lines then always show whole: the 0.6-line paragraph
+    -- gaps had put the whole-line scroll steps between lines, a line cut in half at each edge under the fades.
+    local grid = Trial()
     local y = 0
     for i, seg in ipairs(frame.segs) do
         local fs = frame.segFS[i]
@@ -377,10 +406,15 @@ local function LayoutSegments(texts)
         fs:Show()
         seg.top = y
         seg.h = math.max(1, fs:GetStringHeight() or 1)
-        y = y + seg.h
-        local nextSeg = frame.segs[i + 1]
-        if nextSeg then
-            y = y + ((nextSeg.para ~= seg.para) and math.floor(line * 0.6 + 0.5) or 3)
+        if grid then
+            -- n lines measure n * line less one spacing; a smaller narration font rounds up to whole lines.
+            y = y + math.max(1, math.ceil((seg.h + (frame.textSpacing or 2)) / line - 0.25)) * line
+        else
+            y = y + seg.h
+            local nextSeg = frame.segs[i + 1]
+            if nextSeg then
+                y = y + ((nextSeg.para ~= seg.para) and math.floor(line * 0.6 + 0.5) or 3)
+            end
         end
     end
     for i = #frame.segs + 1, #frame.segFS do
@@ -435,8 +469,8 @@ local function Shown(f)
 end
 
 local function SourceWindowOpen(sd)
-    if sd.preview then
-        return false
+    if sd.preview or sd.textType == "lore" then
+        return false          -- a story has no window of its own
     end
     if Shown(_G.ImmersionFrame) or Shown(_G.DUIQuestFrame) then
         return true
@@ -524,7 +558,31 @@ local GLYPHS = {
     play = function(b, p) Triangle(b, p, "right", 12, 10, -4) end,
     pause = function(b, p) Rect(b, p, 3, 11, -3); Rect(b, p, 3, 11, 3) end,
     stop = function(b, p) Rect(b, p, 10, 10, 0) end,
-    replay = function(b, p) Rect(b, p, 2, 11, -5); Triangle(b, p, "left", 11, 9, 6) end,
+    -- A circular arrow (owner 2026-12-05: the old bar-and-triangle and Previous's double triangle looked like "2
+    -- buttons to go rewind"). Drawn from flat ink like the other glyphs: the game's refresh art, scaled and tinted,
+    -- came out blurry ("less blurry and crisper"). A 300-degree ring of short strokes, open at the top right, with an
+    -- arrowhead at its top end pointing on clockwise.
+    replay = function(b, p)
+        local r, step = 5.5, 25
+        for k = 0, 11 do
+            local a = math.rad(15 - step * k)
+            local tex = b:CreateTexture(nil, "ARTWORK")
+            tex:SetSize(3.2, 2)
+            tex:SetPoint("CENTER", b, "CENTER", r * math.cos(a), r * math.sin(a))
+            if tex.SetRotation then tex:SetRotation(a + math.pi / 2) end
+            b.inked[#b.inked + 1] = tex
+            p[#p + 1] = tex
+        end
+        local hx, hy = r * math.cos(math.rad(75)), r * math.sin(math.rad(75))
+        for row = 0, 7 do
+            local mid = 4 - row - 0.5
+            local tex = b:CreateTexture(nil, "ARTWORK")
+            tex:SetSize(math.max(1, 5 * (1 - math.abs(mid) / 4)), 1.5)
+            tex:SetPoint("LEFT", b, "CENTER", hx - 0.6, hy + mid)
+            b.inked[#b.inked + 1] = tex
+            p[#p + 1] = tex
+        end
+    end,
     next = function(b, p) Triangle(b, p, "right", 11, 9, -6); Rect(b, p, 2, 11, 5) end,
     -- Two left triangles (rewind), so it does not read as Replay's back-to-start.
     previous = function(b, p) Triangle(b, p, "left", 11, 7, 0); Triangle(b, p, "left", 11, 7, 7) end,
@@ -592,11 +650,32 @@ addon.SpeechFrameKinds = KINDS
 local Pause, Resume, StopNarration, Replay, Dismiss, OpenMenu
 local CaptureModel   -- defined with the moving head, used by SpeechFrameCapturePortrait above it
 
+local function LayoutSizes()
+    if Trial() then return 580, 132, 60 end
+    return 720, 146, 84
+end
+
+-- Width, head size and where the head and the line-kind mark sit, for the big bar or the trial one.
+local function ApplyLayout()
+    WIDTH, HEIGHT, PORTRAIT = LayoutSizes()
+    frame:SetWidth(WIDTH)
+    frame.portraitArea:SetSize(PORTRAIT, PORTRAIT)
+    frame.portraitArea:ClearAllPoints()
+    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -(HEIGHT - PORTRAIT) / 2)
+    frame.ringHalo:SetSize(PORTRAIT + 4, PORTRAIT + 4)
+    frame.ring:SetSize(PORTRAIT - 2, PORTRAIT - 2)
+    frame.portrait:SetSize(PORTRAIT - 6, PORTRAIT - 6)
+    frame.kind:ClearAllPoints()
+    frame.kind:SetPoint("RIGHT", frame.progress, "LEFT", -(14 + PORTRAIT - 16), 0)
+    frame.filledFor = nil
+end
+
 local function Build()
     if frame then
         return
     end
 
+    WIDTH, HEIGHT, PORTRAIT = LayoutSizes()
     frame = CreateFrame("Frame", "SpeakStoneSpeechFrame", UIParent)
     frame:SetSize(WIDTH, HEIGHT)
     frame:SetFrameStrata("MEDIUM")
@@ -789,8 +868,7 @@ local function Build()
     -- two"). showReportButton now only puts one on Blizzard's quest window.
 
     frame.name = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    -- Its own row under the buttons, full width, so the quest title is not
-    -- cut short by Pause/Stop/Replay/Next.
+    -- Placed on the buttons' row by PlaceHeader once a line is filled; this is where it sits before that.
     frame.name:SetPoint("LEFT", frame.portraitArea, "RIGHT", 14, 0)
     frame.name:SetPoint("TOP", frame, "TOP", 0, -32)
     frame.name:SetJustifyH("LEFT")
@@ -803,6 +881,28 @@ local function Build()
     frame.subtitle:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
     frame.subtitle:SetJustifyH("LEFT")
     frame.subtitle:SetWordWrap(false)
+    -- Hovering the header shows the name and title whole when the buttons' row shortened them. Motion only, so a
+    -- click or drag on the header still reaches the bar (moving it, right-click menu).
+    local headerHit = CreateFrame("Frame", nil, frame)
+    headerHit:SetPoint("TOPLEFT", frame.name, "TOPLEFT", 0, 3)
+    headerHit:SetPoint("BOTTOMRIGHT", frame.subtitle, "BOTTOMRIGHT", 0, -3)
+    if headerHit.SetMouseMotionEnabled and headerHit.SetMouseClickEnabled then
+        headerHit:SetMouseClickEnabled(false)
+        headerHit:SetMouseMotionEnabled(true)
+    end
+    local function Cut(fs)
+        return fs.IsTruncated and fs:IsTruncated() == true
+    end
+    headerHit:SetScript("OnEnter", function(self)
+        if not (Cut(frame.name) or Cut(frame.subtitle)) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(frame.name:GetText() or "", 1, 0.82, 0)
+        local sub = frame.subtitle:GetText()
+        if sub and sub ~= "" then GameTooltip:AddLine(sub, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end)
+    headerHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    frame.headerHit = headerHit
 
     -- The text, whole, in a mouse-wheel scroll area TEXT_LINES tall.
     local textFont = CreateFont("SpeakStoneSpeechTextFont")
@@ -933,6 +1033,7 @@ function addon.SpeechFrameApplyFont()
     end
     local spacing = custom and 4 or 2
     frame.textFont:SetSpacing(spacing)
+    frame.textSpacing = spacing
     if frame.narrFont then
         local italic = addon.NarratorItalicFontPath and addon.NarratorItalicFontPath()
         if italic then
@@ -1285,8 +1386,8 @@ local function ShowStill(sd)
         end)
     end
     if not done then
-        frame.portrait:SetTexture(sd.textType == "item" and "Interface\\Icons\\INV_Misc_Book_09"
-            or "Interface\\Icons\\INV_Misc_Note_01")
+        frame.portrait:SetTexture(sd.portraitIcon or (sd.textType == "item" and "Interface\\Icons\\INV_Misc_Book_09"
+            or "Interface\\Icons\\INV_Misc_Note_01"))
     end
 end
 
@@ -1321,6 +1422,9 @@ local function HeaderParts(sd)
     if sd.textType == "item" then
         name, title = title or "Book", sd.page and ("Page " .. sd.page) or nil
     end
+    if sd.textType == "lore" then
+        name, title = title or "Lore", Readable(sd.loreWhere)
+    end
     name = name or title or "SpeakStone"
     if title == name then
         title = nil
@@ -1339,18 +1443,81 @@ end
 -- Set further down with the animation code: the bar's height, eased to when it is showing.
 local SetBarHeight
 
--- Text and header, once per clip.
-local function Fill(sd)
-    local name, title = HeaderParts(sd)
+-- The header row (owner 2026-12-05, "tighten it"; 2026-12-06, of the empty row beside the buttons: "make use of the
+-- top line with text, such a waste"): the name and title always sit on the buttons' row and the bar is a row
+-- shorter. When they do not fit beside the buttons (a long quest title) the name keeps up to 60% of the room and the
+-- title is shortened with "..."; hovering the header shows both whole. Until 2026-12-06 a long header kept its own
+-- row under the buttons instead.
+local HEADER_ROW = 23
+
+local function LeftmostControl()
+    local c = frame.controls
+    for _, b in ipairs({ c.previous, c.next, c.pause }) do
+        if b:IsShown() then return b end
+    end
+    return c.pause
+end
+
+local function Unbounded(fs)
+    local ok, w = pcall(function() return fs:GetUnboundedStringWidth() end)
+    if ok and type(w) == "number" then return w end
+    return fs:GetStringWidth() or 0
+end
+
+-- Whether the header fits on the buttons' row, and how far in from the right the buttons start.
+local function HeaderFits()
+    local left, right = LeftmostControl():GetLeft(), frame:GetRight()
+    if type(left) ~= "number" or type(right) ~= "number" then return false end
+    local inset = right - left + 10
+    local room = WIDTH - inset - (12 + PORTRAIT + 14)
+    local need = Unbounded(frame.name) + (frame.subtitle:GetText() ~= "" and (10 + Unbounded(frame.subtitle)) or 0)
+    return need <= room, inset
+end
+
+local function PlaceHeader(inline, inset)
+    frame.headerInline = inline
+    frame.headerInset = inline and inset or nil
+    frame.name:ClearAllPoints()
+    frame.name:SetPoint("LEFT", frame.portraitArea, "RIGHT", 14, 0)
+    frame.name:SetPoint("TOP", frame, "TOP", 0, inline and -9 or -32)
+    frame.subtitle:ClearAllPoints()
+    frame.subtitle:SetPoint("BOTTOMLEFT", frame.name, "BOTTOMRIGHT", 10, 1)
+    frame.subtitle:SetPoint("RIGHT", frame, "RIGHT", -(inline and inset or 16), 0)
+    -- The head stays centred on the shorter bar.
+    frame.portraitArea:ClearAllPoints()
+    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", 12,
+        -(HEIGHT - (inline and HEADER_ROW or 0) - PORTRAIT) / 2)
+end
+
+-- The name's width and the header's place for the room the buttons leave. The name keeps at most 60% of the row
+-- when there is a title, so a long name still leaves the quest some room.
+local function FitHeader()
     -- Unbounded before measuring: GetStringWidth is capped by the width the last line set, so a long name after a
     -- short one ("Bob", then "Archmage Khadgar") came out as "Ar...".
     frame.name:SetWidth(0)
-    frame.name:SetText(name)
-    frame.subtitle:SetText(title or "")
-    -- The name keeps at most 60% of the row, so a long name still leaves the quest some room.
+    local hasTitle = (frame.subtitle:GetText() or "") ~= ""
     local row = WIDTH - PORTRAIT - 12 - 14 - 16
     local natural = frame.name:GetStringWidth() or 0
-    frame.name:SetWidth(natural > 0 and math.min(natural + 2, row * (title and 0.6 or 1)) or row * 0.6)
+    frame.name:SetWidth(natural > 0 and math.min(natural + 2, row * (hasTitle and 0.6 or 1)) or row * 0.6)
+    -- On the buttons' row whenever the row can be measured (inset is nil only before the bar has been laid out).
+    local fits, inset = HeaderFits()
+    local inline = inset ~= nil
+    if fits then
+        frame.name:SetWidth(natural + 2)
+    elseif inline then
+        local room = WIDTH - inset - (12 + PORTRAIT + 14)
+        frame.name:SetWidth(math.max(40, math.min(natural + 2, room * (hasTitle and 0.6 or 1))))
+    end
+    PlaceHeader(inline, inset)
+end
+
+-- Text and header, once per clip.
+local function Fill(sd)
+    local name, title = HeaderParts(sd)
+    frame.name:SetWidth(0)
+    frame.name:SetText(name)
+    frame.subtitle:SetText(title or "")
+    FitHeader()
     local text = Readable(sd.text)
     if text then
         text = text:gsub("\r", ""):gsub("\n%s*\n+", "\n\n")
@@ -1368,7 +1535,7 @@ local function Fill(sd)
     frame.textHeight = textHeight
     -- Fixed lines, or grown to fit the whole text (capped); never grown when compact.
     local lines = Lines()
-    if DB().speechFitText and not Compact() then
+    if DB().speechFitText and not Compact() and not Trial() then
         lines = math.max(lines, math.min(MAX_FIT_LINES, math.ceil(textHeight / frame.lineHeight)))
     end
     local scrollHeight = frame.lineHeight * lines
@@ -1378,10 +1545,14 @@ local function Fill(sd)
     local pad = 0
     if textHeight > scrollHeight then
         pad = math.max(0, math.floor(scrollHeight / 2 - frame.lineHeight / 2 + 0.5))
+        -- Whole lines on the trial bar, so the last scroll step also lands on a line.
+        if Trial() then pad = frame.lineHeight * math.floor(lines / 2) end
     end
     frame.scrollChild:SetSize(width, textHeight + pad)
     -- Never shorter than the portrait needs.
-    SetBarHeight(math.max(HEIGHT - BASE_LINE, HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES))
+    local saved = frame.headerInline and HEADER_ROW or 0
+    SetBarHeight(math.max(HEIGHT - BASE_LINE - saved, PORTRAIT + 24,
+        HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES - saved))
     frame.scroll:SetVerticalScroll(0)
     frame.scrollTarget = 0
     frame.filledFor = sd
@@ -1485,6 +1656,16 @@ local function Refresh()
         prev.anchor = anchor
         prev:ClearAllPoints()
         prev:SetPoint("RIGHT", anchor, "LEFT", -ICON_GAP, 0)
+    end
+    -- Next or Previous turning up moves the buttons' left edge: fit the header to the room now left. A header placed
+    -- before the bar could be measured (its own row) is filled again once, onto the buttons' row.
+    local _, inset = HeaderFits()
+    if inset then
+        if not frame.headerInline then
+            frame.filledFor = nil
+        elseif math.abs(inset - (frame.headerInset or 0)) > 0.5 then
+            FitHeader()
+        end
     end
 end
 
@@ -2215,7 +2396,12 @@ function addon.SpeechSettingChanged(key)
     if addon.FontPreviewRefresh then
         addon.FontPreviewRefresh()
     end
-    if key == "speechFitText" and frame then
+    if key == "speechSmallerTrial" and frame then
+        ApplyLayout()
+        addon.SpeechFrameApplyFont()
+        ApplyPosition()
+        if frame:IsShown() and current then Refresh() end
+    elseif key == "speechFitText" and frame then
         frame.filledFor = nil
     elseif key == "showReportButton" then
         if addon.UpdateQuestButtonVisibility then addon.UpdateQuestButtonVisibility() end

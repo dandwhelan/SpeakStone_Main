@@ -6,7 +6,7 @@
 ## Author: Nerf, SpeakStone@beanw.co.uk
 ## X-Wago-ID: 4N2kQZ6L
 ## X-Curse-Project-ID: 1708764
-## Version: 6.1.9
+## Version: 6.2.0
 ## SavedVariables: SpeakStone_MainDB
 
 ## OptionalDeps: SpeakStone_TWW_EN, SpeakStone_TWW_FR, !KalielsTracker, Spoken
@@ -32,6 +32,7 @@ Theme.lua
 Fonts.lua
 Inflate.lua
 UIKit.lua
+QuickSettings.lua
 SpeechFrame.lua
 Gamepad.lua
 Subtitles.lua
@@ -44,8 +45,10 @@ WorkerReceipt.lua
 Harvester.lua
 ZoneLoreData.lua
 ZoneLore.lua
+Lore.lua
 LoreBook.lua
 SpeakStone_Main_Settings.lua
 BookTexts.lua
 QuestAudioLibraryUI.lua
+Journal.lua
 Tutorial.lua

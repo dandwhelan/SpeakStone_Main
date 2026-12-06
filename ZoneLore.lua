@@ -37,6 +37,9 @@ end
 
 -- The lore entry for a map, or for the nearest parent map that has one (a district or cave inside the zone).
 function addon.ZoneLoreEntryFor(mapID)
+    -- The Lore pack's zones (Lore.lua) first: every zone, with its clip.
+    local fromPack = addon.LoreZoneFor and addon.LoreZoneFor(mapID)
+    if fromPack then return fromPack end
     local index = Index()
     local guard = 0
     while mapID and mapID ~= 0 and guard < MAX_PARENT_HOPS do

@@ -98,6 +98,8 @@ local function Bind(sd)
     -- A clip whose narrator reads the stage directions (addon.ClipNarrated): their paragraphs are read too.
     local narrated = addon.ClipNarrated and addon.ClipNarrated(sd.soundFile)
     local found, missed = {}, {}
+    local wholeInner = spoken:match("^<(.*)>$")
+    local wholePassage = wholeInner and not wholeInner:find("[<>]")
     for _, fs in ui.fontStringPool:EnumerateActive() do
         local orig = fs:GetText()
         local t = Norm(orig)
@@ -105,11 +107,23 @@ local function Bind(sd)
             missed[#missed + 1] = t   -- /ssdebug only
         end
         if t ~= "" and fs:IsShown() and spoken:find(t, 1, true) then
-            local direction = t:match("^<.*>$") and not narrated   -- on screen but not read
+            local bracketed = t:match("^<.*>$")
+            local direction = bracketed and not narrated   -- on screen but not read
             local linked = orig:find("|H", 1, true)       -- never split a link
+            local words = {}
+            if not direction and not linked then
+                if bracketed and not wholePassage then
+                    -- A narrated stage direction on its own paragraph keeps its < > (owner 2026-12-05: they vanished
+                    -- in Dialogue UI): SubtitleWords takes them off text wholly in brackets, which is right only
+                    -- for whole-passage item text. The " x" stops that, as in WordsBefore below.
+                    words = addon.SubtitleWords(orig .. " x", narrated)
+                    words[#words] = nil
+                else
+                    words = addon.SubtitleWords(orig, narrated)
+                end
+            end
             found[#found + 1] = {
-                fs = fs, orig = orig, shown = orig, top = fs:GetTop() or 0, chars = #t,
-                words = (not direction and not linked) and addon.SubtitleWords(orig, narrated) or {},
+                fs = fs, orig = orig, shown = orig, top = fs:GetTop() or 0, chars = #t, words = words,
             }
             -- Dark text means light paper (the parchment theme).
             local r, g, b = fs:GetTextColor()

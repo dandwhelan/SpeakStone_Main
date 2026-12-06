@@ -327,6 +327,17 @@ local defaultSettings = {
     showSubtitles = false,
     -- Zone lore: a banner once per zone on entering it (ZoneLore.lua). Off by default; the Lore tab works either way.
     zoneLoreBanner = false,
+    -- Lore pack (Lore.lua): narrate each zone, area and dungeon the first time you enter it, and a boss the first time
+    -- you target it out of combat. On by default: installing the Lore pack is the opt-in. Without it nothing plays.
+    loreNarrate = true,
+    loreNarrateZones = true,
+    loreNarrateAreas = true,
+    loreNarrateDungeons = true,
+    loreNarrateBosses = true,
+    -- Minutes after an area story before another area is told (zones, dungeons and bosses have no gap).
+    loreAreaGap = 3,
+    -- Trial (owner 2026-12-05, "I need to test it first"): a smaller speech bar and portrait. Off; switches live.
+    speechSmallerTrial = false,
     -- Subtitles also over the open quest window (off: they wait until you walk away).
     subtitlesWhileOpen = false,
     -- The font the subtitles, speech frame and Guide text are read in (Fonts.lua): "default",
@@ -528,6 +539,7 @@ local function InitializeAddonDB()
     SpeakStone_MainDB.recentClips = SpeakStone_MainDB.recentClips or {}
     SpeakStone_MainDB.heardQuests = SpeakStone_MainDB.heardQuests or {}
     SpeakStone_MainDB.zoneLoreHeard = SpeakStone_MainDB.zoneLoreHeard or {}
+    SpeakStone_MainDB.loreFound = SpeakStone_MainDB.loreFound or {}
 
     -- Fold in anything from the older stores (the standalone Harvester addon,
     -- and the missingCaptures table this addon used before capture was built
@@ -570,26 +582,39 @@ local speakStoneLauncher = LDB and LDB:NewDataObject("SpeakStone_Main", {
     -- favour of a TGA, which is the other format WoW loads and the only one
     -- of the two this project can author.
     icon = "Interface\\AddOns\\" .. addonName .. "\\cs_icon.tga",
-    OnClick = function(_, button)
+    -- Left: Settings (Shift: the last line again). Right: the player menu (QuickSettings.lua: playback, two quick
+    -- switches, the Journal, Report). Middle: pause / resume. Export and debug messages live on Settings' Help page.
+    OnClick = function(frame, button)
         if button == "LeftButton" then
-            addon:OpenSettings()
-        elseif button == "RightButton" then
-            -- Capture is built in, so this always has somewhere to go.
-            if SlashCmdList["SPEAKSTONEHARVEST"] then
-                SlashCmdList["SPEAKSTONEHARVEST"]("export")
+            if IsShiftKeyDown and IsShiftKeyDown() and addon.ReplayLastLine then
+                if not addon.ReplayLastLine() then print("|cff33ff99SpeakStone:|r no line to play again yet.") end
             else
-                addon.ShowHarvestExport()
+                addon:OpenSettings()
+            end
+        elseif button == "RightButton" then
+            if addon.ShowPlayerMenu then
+                addon.ShowPlayerMenu(frame)
+            else
+                addon:OpenSettings()
             end
         elseif button == "MiddleButton" then
-            SpeakStone_MainDB.showDebugMessages = not SpeakStone_MainDB.showDebugMessages
-            print("SpeakStone Debug Messages: " .. (SpeakStone_MainDB.showDebugMessages and "Enabled" or "Disabled"))
+            if addon.TogglePause and not addon.TogglePause() then
+                print("|cff33ff99SpeakStone:|r nothing is playing.")
+            end
         end
     end,
     OnTooltipShow = function(tooltip)
         tooltip:AddLine("SpeakStone")
-        tooltip:AddLine("|cffffffffLeft-Click:|r Open Settings", 1, 1, 1)
-        tooltip:AddLine("|cffffffffMiddle-Click:|r Toggle Debug Messages (" .. ((SpeakStone_MainDB and SpeakStone_MainDB.showDebugMessages) and "|cff00ff00On|r" or "|cffff0000Off|r") .. ")", 1, 1, 1)
-        tooltip:AddLine("|cff00ff00Right-Click:|r Export Captured Text", 0.2, 1, 0.2)
+        local paused = addon.PausedSound and addon.PausedSound()
+        local cur = addon.activeSound
+        local sd = paused or (cur and cur.isPlaying and not cur.preview and cur)
+        if sd then
+            tooltip:AddLine((paused and "Paused: " or "Playing: ") .. tostring(sd.title or sd.npcName or "a line"), 0.2, 1, 0.2)
+        end
+        tooltip:AddLine("|cffffffffClick:|r Settings", 1, 1, 1)
+        tooltip:AddLine("|cffffffffShift-click:|r Replay the last line", 1, 1, 1)
+        tooltip:AddLine("|cffffffffRight-click:|r Playback, quick switches, Journal", 1, 1, 1)
+        tooltip:AddLine("|cffffffffMiddle-click:|r Pause / resume", 1, 1, 1)
     end,
 })
 

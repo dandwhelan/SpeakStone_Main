@@ -1,17 +1,15 @@
 local addonName, addon = ...
 
--- Streamlined first-start setup and premade settings profiles.
--- Redesigned (2026-11-22) from 10 pages down to 4 crisp steps (5 when a controller
--- is active):
---   1. Welcome & voice packs    -- pack check, Test a voice, 1-click "Let me play (use defaults)"
---   1b. TV & Controller         -- auto-inserted ONLY when WoW's controller support is enabled (or via Step 1 link)
---   2. Voice & Display          -- listening preset (2x2), walk-away bar (Compact 4-line default / Subtitles / Audio only), 2D vs 3D speaker
---   3. While you play           -- queue, 3-way combat behaviour, lower music, auto-accept (+ Dialogue UI sync if installed)
---   4. Ready to play            -- 3 quick tips (/ss, F6, faint report sign) + compact capture/export card
---
--- Existing players who saw an older version get a short What's New run instead.
+-- First-start setup and premade settings profiles.
+-- Since 2026-12-06 one page does it (owner liked the settings redesign ideas: "make sure it's not a direct clone"):
+--   1. Welcome       -- how SpeakStone will read, as one sentence with words to click (QuickSettings.lua), a sample
+--                       line to hear, and the voice-pack check. A new install starts on the recommended defaults.
+--   1b. TV & Controller -- inserted ONLY when WoW's controller support is on (or from the page's link)
+--   2. Ready to play -- three tips + the capture card
+-- The old Voice & Display and While-you-play pages are gone: the sentence holds their main choices, and the rest
+-- is in /ss. Existing players who saw an older version get a short What's New run instead.
 
-local TUTORIAL_VERSION = 5
+local TUTORIAL_VERSION = 6
 
 local CURSEFORGE_URL = "https://www.curseforge.com/members/dandwhelan/projects"
 local WEBSITE_URL = "https://speakstone.beanw.co.uk"
@@ -142,16 +140,6 @@ local function ApplyProfile(key)
 end
 addon.ApplyProfile = ApplyProfile
 
-local DEFAULTS_LIST = {
-    "Full narration: quests, NPC greetings and books read aloud",
-    "Compact 4-line scrolling speech bar with auto-scroll and word highlight",
-    "Quests queue instead of cutting each other off",
-    "Words lit on Blizzard's talking heads (and Dialogue UI if installed)",
-}
-if addon.IS_FOREVER then
-    DEFAULTS_LIST[4] = "Dialogue UI's window lit too, if installed"
-end
-
 local function ApplyDefaults()
     ApplyProfile("full")
     local db = DB()
@@ -246,18 +234,15 @@ local CONTENT = WIDTH - 60
 local frame, pages, pageIndex
 local order, pageByName
 local ShowPage
-local KBM_ORDER = { "welcome", "voice", "play", "done" }
-local PAD_ORDER = { "welcome", "controller", "voice", "play", "done" }
+local KBM_ORDER = { "welcome", "done" }
+local PAD_ORDER = { "welcome", "controller", "done" }
 local SHORT_ORDER = { "whatsnew", "done" }
 local STEP_TITLES = {
     welcome = "Welcome",
     controller = "TV & Controller",
-    voice = "Voice & Display",
-    play = "While you play",
     done = "Ready to play",
     whatsnew = "What's new",
 }
-local selectedProfile
 
 local function Gold() return addon.Theme().titleCode end
 local function Good() return addon.Theme().light and "|cff1b6b2a" or "|cff4cd97b" end
@@ -330,66 +315,69 @@ local function SetOrder(names)
 end
 
 -- --------------------------------------------------------------------------
--- Step 1: Welcome & Voice Packs
+-- Step 1: Welcome -- the sentence, a sample line, the voice packs
 -- --------------------------------------------------------------------------
 local function BuildWelcome()
     local page = NewPage("welcome")
     local title = Title(page, "Welcome to SpeakStone")
-    local body = Body(page, title, "", 10)
+    local body = Body(page, title, "", 8)
 
-    local status = Text(page, "GameFontHighlight", CONTENT - 140)
-    status:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -18)
-    status:SetSpacing(3)
+    local lead = Text(page, "GameFontNormal", CONTENT)
+    lead:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -16)
+    lead:SetText("This is how SpeakStone will read. Click any underlined text to change it:")
 
-    local test = addon.UIK.Button(page, "Test a voice", 126, 26, function()
-        if not PlayTestClip() then
-            print("|cff33ff99SpeakStone:|r no audio pack installed yet, so there is nothing to play.")
+    local sentence
+    if addon.Sentence then
+        sentence = addon.Sentence(page, CONTENT, "GameFontHighlightLarge")
+        sentence:SetPoint("TOPLEFT", lead, "BOTTOMLEFT", 0, -8)
+    end
+
+    local after = Text(page, "GameFontHighlightSmall", CONTENT)
+    after:SetPoint("TOPLEFT", sentence or lead, "BOTTOMLEFT", 0, -8)
+    after:SetText("Everything else (sizes, fonts, timing, the controller) is in |cffffd100/ss|r, and so is this sentence.")
+
+    local listen = addon.UIK.Button(page, "Hear a sample line", 160, 26, function()
+        local play = addon.PlaySampleLine or PlayTestClip
+        if not play() then
+            print("|cff33ff99SpeakStone:|r no voice pack is installed yet, so there is nothing to play.")
         end
     end)
-    test:SetPoint("TOPRIGHT", body, "BOTTOMRIGHT", 0, -18)
+    listen:SetPoint("TOPLEFT", after, "BOTTOMLEFT", 0, -18)
+
+    local status = Text(page, "GameFontHighlight", CONTENT - 176)
+    status:SetPoint("LEFT", listen, "RIGHT", 14, 0)
+    status:SetSpacing(2)
 
     -- CurseForge box: only shown when voice packs are missing
     local linkLabel = Text(page, "GameFontNormalSmall")
-    linkLabel:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, -14)
+    linkLabel:SetPoint("TOPLEFT", listen, "BOTTOMLEFT", 0, -16)
     linkLabel:SetText("Get voice packs on CurseForge (Ctrl+C to copy):")
     local box = addon.UIK.CopyBox(page, CURSEFORGE_URL, CONTENT - 12)
     box:SetPoint("TOPLEFT", linkLabel, "BOTTOMLEFT", 0, -4)
 
-    -- Quick defaults summary + 1-click button
-    local defTitle = Text(page, "GameFontNormal", CONTENT)
-    defTitle:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -18)
-    defTitle:SetText("Recommended defaults:")
-
-    local defBody = Text(page, "GameFontHighlightSmall", CONTENT)
-    defBody:SetPoint("TOPLEFT", defTitle, "BOTTOMLEFT", 0, -6)
-    defBody:SetSpacing(3)
-
-    local skip = addon.UIK.Button(page, "Let me play (use defaults)", 230, 30, function()
-        ApplyDefaults()
-        defaultsApplied = true
-        selectedProfile = "full"
-        ShowPage(#order)
-    end)
-    skip:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 4)
-    skip:SetSelected(true)
-
-    local padLink = addon.UIK.Button(page, "Playing on a controller or TV?", 210, 26, function()
+    local padLink = addon.UIK.Button(page, "Playing on a controller or TV?", 220, 26, function()
         SetOrder(PAD_ORDER)
         ShowPage(2)
     end)
-    padLink:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 6)
+    padLink:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 4)
+
+    local function Place()
+        if not sentence then return end
+        sentence:Refresh()
+    end
+    if sentence then sentence.onChange = Place end
 
     page:SetScript("OnShow", function()
-        body:SetText("SpeakStone voices quests, NPC greetings and books across Azeroth. Unofficial; not affiliated with Blizzard Entertainment.\n\n"
-            .. "This takes about 20 seconds — or jump straight in with our recommended defaults. Re-open any time with "
-            .. Gold() .. "/ss tutorial|r.")
-
-        local lines = {}
-        for _, item in ipairs(DEFAULTS_LIST) do lines[#lines + 1] = "  - " .. item end
-        if PadOn() then
-            lines[#lines + 1] = "  - " .. Good() .. "TV / Sofa mode ON|r (big gliding text on controller, hides in combat)"
+        -- A new install starts on the recommended setup, so the sentence shows it and a change made here sticks
+        -- (the window's OnHide would otherwise apply the defaults over it).
+        local db = DB()
+        if addon.isFreshInstall and not db.profile and not defaultsApplied then
+            ApplyDefaults()
+            defaultsApplied = true
         end
-        defBody:SetText(table.concat(lines, "\n"))
+        body:SetText("Voices for quests, NPC greetings and books, similar to the in-game characters. "
+            .. "Unofficial; not affiliated with Blizzard Entertainment.")
+        Place()
 
         local showLink = false
         if HasAnyAudioPack() then
@@ -399,28 +387,23 @@ local function BuildWelcome()
                     .. Bad() .. "Missing: " .. table.concat(missing, ", ") .. ".|r")
                 showLink = true
             else
-                status:SetText(Good() .. "All voice packs installed.|r Press Test a voice to check your volume.")
+                status:SetText(Good() .. "All voice packs installed.|r Listen to check your volume.")
             end
-            test:Enable()
+            listen:Enable()
         else
-            status:SetText(Bad() .. "No voice packs installed yet.|r Download packs on CurseForge so SpeakStone has audio to play."
+            status:SetText(Bad() .. "No voice packs installed yet.|r SpeakStone needs them to have anything to play."
                 .. (addon.AUDIO_PACK_EXTRA_NOTE or ""))
-            test:Disable()
+            listen:Disable()
             showLink = true
         end
         linkLabel:SetShown(showLink)
         box:SetShown(showLink)
-        defTitle:ClearAllPoints()
-        if showLink then
-            defTitle:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -18)
-        else
-            defTitle:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, -24)
-        end
         padLink:SetShown(not PadOn())
 
-        DB().audioPackPromptShown = true
-        DB().audioPack3BooksPromptShown = true
+        db.audioPackPromptShown = true
+        db.audioPack3BooksPromptShown = true
     end)
+    page.Refresh = Place
 end
 
 -- --------------------------------------------------------------------------
@@ -531,204 +514,9 @@ local function BuildController()
 end
 
 -- --------------------------------------------------------------------------
--- Step 2: Voice & Display (merges Listen + Walk Away + Speaker into 1 page!)
+-- Step 2: Ready to play
 -- --------------------------------------------------------------------------
-local function BuildVoiceAndDisplay()
-    local page = NewPage("voice")
-    local title = Title(page, "How should it read & look?")
-    local hint = Body(page, title, "Pick your style — everything can be fine-tuned later in /ss.", 6)
-
-    -- 2x2 listening preset grid
-    local MAIN_PRESETS = { PROFILES[1], PROFILES[2], PROFILES[3], PROFILES[4] }
-    local presetBtns = {}
-    local cardW = math.floor((CONTENT - 10) / 2)
-    for i, prof in ipairs(MAIN_PRESETS) do
-        local col = (i - 1) % 2
-        local row = math.floor((i - 1) / 2)
-        local b = addon.UIK.Button(page, "", cardW, 60, function()
-            selectedProfile = prof.key
-            ApplyProfile(prof.key)
-            page.Refresh()
-        end)
-        b:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", col * (cardW + 10), -12 - row * 66)
-        b.key = prof.key
-        b.profileName = prof.name
-        b.recommended = prof.recommended
-        b.label:Hide()
-        local name = Text(b, "GameFontNormal", cardW - 16)
-        name.ssRole = false
-        name:SetPoint("TOPLEFT", 10, -8)
-        local desc = Text(b, "GameFontHighlightSmall", cardW - 18)
-        desc.ssRole = false
-        desc:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -3)
-        desc:SetText(prof.description)
-        b.nameText, b.descText = name, desc
-        presetBtns[#presetBtns + 1] = b
-    end
-
-    -- Walk-away display mode (Compact 4-line default / Subtitles / Audio only)
-    local walkHead = Text(page, "GameFontNormal", CONTENT)
-    walkHead:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -158)
-    walkHead:SetText("When you walk away from an NPC:")
-
-    local walkBtns = {}
-    local walkSpecs = {
-        { key = "bar",       label = "Compact 4-line bar (default)", w = 210 },
-        { key = "subtitles", label = "Subtitles",                    w = 104 },
-        { key = "none",      label = "Audio only",                   w = 104 },
-    }
-    local wx = 0
-    for _, sp in ipairs(walkSpecs) do
-        local b = addon.UIK.Button(page, sp.label, sp.w, 26, function()
-            local db = DB()
-            if sp.key == "bar" then
-                db.showSubtitles = false
-                db.showSpeechFrame = true
-                db.speechCompact = true
-                db.speechFitText = false
-                db.speechAutoScroll = true
-            elseif sp.key == "subtitles" then
-                db.showSubtitles = true
-            else
-                db.showSubtitles = false
-                db.showSpeechFrame = false
-            end
-            if addon.SpeechSettingChanged then
-                for _, k in ipairs({ "showSubtitles", "showSpeechFrame", "speechCompact", "speechFitText" }) do
-                    addon.SpeechSettingChanged(k)
-                end
-            end
-            page.Refresh()
-        end)
-        b:SetPoint("TOPLEFT", walkHead, "BOTTOMLEFT", wx, -8)
-        b.key = sp.key
-        walkBtns[#walkBtns + 1] = b
-        wx = wx + sp.w + 6
-    end
-
-    local previewBtn = addon.UIK.Button(page, "Preview", 82, 26, function()
-        local db = DB()
-        if db.showSubtitles then
-            if addon.PreviewSubtitles then addon.PreviewSubtitles() end
-        elseif db.showSpeechFrame ~= false then
-            if addon.SpeechFramePreview then addon.SpeechFramePreview() end
-        end
-    end)
-    previewBtn:SetPoint("TOPRIGHT", walkHead, "BOTTOMRIGHT", 0, -8)
-
-    -- Speaker portrait (2D ring vs 3D moving head)
-    local headLabel = Text(page, "GameFontNormal", CONTENT)
-    headLabel:SetPoint("TOPLEFT", walkBtns[1], "BOTTOMLEFT", 0, -20)
-    headLabel:SetText("Speaker portrait on the speech bar:")
-
-    local headBtns = {}
-    local hx = 0
-    for _, sp in ipairs({
-        { key = false, label = "2D Portrait Ring (default)", w = 195 },
-        { key = true,  label = "Moving 3D Head",             w = 155 },
-    }) do
-        local b = addon.UIK.Button(page, sp.label, sp.w, 26, function()
-            DB().speechPortrait3D = sp.key
-            if addon.SpeechFrameRefreshPortrait then addon.SpeechFrameRefreshPortrait() end
-            page.Refresh()
-        end)
-        b:SetPoint("TOPLEFT", headLabel, "BOTTOMLEFT", hx, -8)
-        b.key = sp.key
-        headBtns[#headBtns + 1] = b
-        hx = hx + sp.w + 8
-    end
-
-    function page.Refresh()
-        local db = DB()
-        local ui = addon.Theme().ui
-        selectedProfile = selectedProfile or db.profile or "full"
-        for _, b in ipairs(presetBtns) do
-            local sel = b.key == selectedProfile
-            b:SetSelected(sel)
-            local ink = sel and ui.button.textSel or ui.button.text
-            b.nameText:SetTextColor(ink[1], ink[2], ink[3])
-            b.descText:SetTextColor(ink[1], ink[2], ink[3])
-            addon.ThemeShadow(b.nameText)
-            addon.ThemeShadow(b.descText)
-            b.nameText:SetText(b.profileName .. (b.recommended and ("  " .. Good() .. "(default)|r") or ""))
-        end
-
-        local mode = db.showSubtitles and "subtitles" or (db.showSpeechFrame ~= false and "bar" or "none")
-        for _, b in ipairs(walkBtns) do b:SetSelected(b.key == mode) end
-        previewBtn:SetShown(mode ~= "none")
-
-        local isBar = mode == "bar"
-        headLabel:SetShown(isBar)
-        local is3d = db.speechPortrait3D == true
-        for _, b in ipairs(headBtns) do
-            b:SetShown(isBar)
-            b:SetSelected(b.key == is3d)
-        end
-    end
-
-    page:SetScript("OnShow", page.Refresh)
-    addon.ThemeRegister(function() if page:IsShown() then page.Refresh() end end)
-end
-
--- --------------------------------------------------------------------------
--- Step 3: While you play (trimmed to the 4 essential switches + combat pill)
--- --------------------------------------------------------------------------
-local function BuildPlay()
-    local page = NewPage("play")
-    local title = Title(page, "While you play")
-    local body = Body(page, title, "Just the essentials for when things get busy. More options live in /ss.", 6)
-
-    local qCheck = Check(page, body, "queueQuestSpeech", "Queue quests instead of cutting one off",
-        "Pick up several quests in a row and each waits its turn (with a Next button).", 16)
-
-    -- 3-way combat selector
-    local combatLbl = Text(page, "GameFontNormal", CONTENT)
-    combatLbl:SetPoint("TOPLEFT", qCheck, "BOTTOMLEFT", 0, -16)
-    combatLbl:SetText("During combat:")
-
-    local combatBtns = {}
-    local cx = 0
-    for _, sp in ipairs({
-        { key = "play", label = "Play normally",          w = 130 },
-        { key = "wait", label = "Wait until combat ends", w = 175 },
-        { key = "skip", label = "Skip in combat",         w = 130 },
-    }) do
-        local b = addon.UIK.Button(page, sp.label, sp.w, 24, function()
-            local db = DB()
-            db.pauseAutoPlayInCombat = (sp.key == "skip")
-            db.waitForCombatEnd = (sp.key == "wait")
-            if addon.SpeechSettingChanged then addon.SpeechSettingChanged("waitForCombatEnd") end
-            page.Refresh()
-        end)
-        b:SetPoint("TOPLEFT", combatLbl, "BOTTOMLEFT", cx, -6)
-        b.key = sp.key
-        combatBtns[#combatBtns + 1] = b
-        cx = cx + sp.w + 6
-    end
-
-    local duckCheck = Check(page, combatBtns[1], "duckOtherSounds", "Lower music and ambience while speaking",
-        "Turns game music and ambience down during narration, then restores them.", 16)
-    local acceptCheck = Check(page, duckCheck, "autoAcceptQuests", "Auto-accept quests (hold Shift to skip)",
-        "Accepts quests immediately and reads them on the speech bar.", 10)
-    local duiCheck = Check(page, acceptCheck, "syncDialogueText", "Follow voice in Dialogue UI's window",
-        "With Dialogue UI installed, highlights each word as it is spoken.", 10)
-
-    function page.Refresh()
-        qCheck.Refresh()
-        duckCheck.Refresh()
-        acceptCheck.Refresh()
-        duiCheck.Refresh()
-        local db = DB()
-        local cm = db.pauseAutoPlayInCombat and "skip" or (db.waitForCombatEnd and "wait" or "play")
-        for _, b in ipairs(combatBtns) do b:SetSelected(b.key == cm) end
-        duiCheck:SetShown(DialogueUIInstalled() and true or false)
-    end
-    page:SetScript("OnShow", page.Refresh)
-end
-
--- --------------------------------------------------------------------------
--- Step 4: Ready to play (merges Where + Report + Help Grow + Done)
--- --------------------------------------------------------------------------
+-- The faint report sign, drawn inline in the tips.
 local ALERT = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t"
 
 local function BuildDone()
@@ -756,7 +544,7 @@ local function BuildDone()
     local box = addon.UIK.CopyBox(page, WEBSITE_URL, CONTENT - 186)
     box:SetPoint("LEFT", export, "RIGHT", 14, 0)
 
-    local guide = addon.UIK.Button(page, "Open SpeakStone Guide", 200, 28, function()
+    local guide = addon.UIK.Button(page, "Open the Journal", 170, 28, function()
         if addon.OpenAudioLibrary then addon.OpenAudioLibrary() end
     end)
     guide:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 4)
@@ -769,12 +557,12 @@ local function BuildDone()
 
     page:SetScript("OnShow", function()
         local g = Gold()
-        local lead = defaultsApplied
-            and (Good() .. "Recommended defaults applied|r (Full narration + Compact 4-line scrolling bar).\n\n")
+        local lead = addon.SentenceText and (Good() .. addon.SentenceText() .. "|r\n\n")
             or ("Profile: " .. Good() .. (ProfileName(DB().profile) or "Custom") .. "|r\n\n")
         body:SetText(lead
             .. "Talk to any quest giver to hear SpeakStone in action. Three quick things to know:\n\n"
-            .. "  - " .. g .. "/ss|r (or the minimap icon) opens Settings and the " .. g .. "SpeakStone Guide|r.\n"
+            .. "  - " .. g .. "/ss|r opens Settings. " .. g .. "Right-click the minimap icon|r for Pause, Replay, "
+            .. "Stop and the " .. g .. "Journal|r of every voiced line.\n"
             .. "  - " .. g .. "F6|r plays the current quest; right-click the speech bar to resize or lock it.\n"
             .. "  - Something sound wrong? Click the faint " .. ALERT .. " sign on the speech bar or Dialogue UI.")
 
@@ -795,17 +583,20 @@ local function BuildWhatsNew()
     local page = NewPage("whatsnew")
     local title = Title(page, "New in SpeakStone")
     local body = Body(page, title, "", 12)
-    local full = addon.UIK.Button(page, "Run full 4-step setup", 180, 26, function()
+    local full = addon.UIK.Button(page, "Show me the new setup page", 210, 26, function()
         SetOrder(PadOn() and PAD_ORDER or KBM_ORDER)
         ShowPage(1)
     end)
     full:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -18)
     page:SetScript("OnShow", function()
         local g = Gold()
-        body:SetText(g .. "Cleaner Settings window|r: slim top bar with clickable voice-pack and capture badges, four focused tabs, and smooth scrolling.\n\n"
-            .. g .. "Compact 4-line scrolling bar|r is now the default, with Auto-scroll on.\n\n"
-            .. g .. "TV / Sofa & Controller settings|r are now right inside /ss under TV & More.\n\n"
-            .. g .. "Report a line|r: click the faint " .. ALERT .. " sign on the speech bar or Dialogue UI.")
+        body:SetText(g .. "A new Settings window|r: pages down the side and a search box that finds any setting. "
+            .. "Its first page says how SpeakStone reads in one sentence: click a phrase to change it.\n\n"
+            .. g .. "The Journal|r (was the Guide): quests, greetings, books and the Lore book's places in one window. "
+            .. "\"Play as one story\" reads a zone's quests one after another.\n\n"
+            .. g .. "Right-click the minimap icon|r for Pause, Replay, Stop, two quick switches and Report. "
+            .. "Shift-click replays the last line; middle-click pauses.\n\n"
+            .. g .. "/ss help|r lists the new commands: /ss pause, /ss replay, /ss stop, /ss find <words>.")
     end)
 end
 
@@ -881,8 +672,6 @@ local function Build()
     pages, pageByName = {}, {}
     BuildWelcome()
     BuildController()
-    BuildVoiceAndDisplay()
-    BuildPlay()
     BuildDone()
     BuildWhatsNew()
     SetOrder(KBM_ORDER)
@@ -908,7 +697,6 @@ function addon.ShowTutorial(page, whatsNew)
     if not frame then Build() end
     local names = whatsNew and SHORT_ORDER or (PadOn() and PAD_ORDER or KBM_ORDER)
     SetOrder(names)
-    selectedProfile = nil
     defaultsApplied = false
     frame:Show()
     addon.PlaceTutorial()
@@ -919,10 +707,6 @@ function addon.MaybeShowTutorial()
     local db = DB()
     local seen = db and db.tutorialVersion or 0
     if not db or seen >= TUTORIAL_VERSION then return false end
-    if seen == 4 and not PadOn() then
-        db.tutorialVersion = TUTORIAL_VERSION
-        return false
-    end
     addon.ShowTutorial(1, seen >= 1)
     return true
 end

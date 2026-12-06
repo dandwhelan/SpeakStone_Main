@@ -617,23 +617,58 @@ local LIST_WIDTH = 350
 local WINDOW_W, WINDOW_H = 900, 620
 
 local function BuildUI()
-    local frame = addon.UIK.Window("SpeakStoneAudioLibraryUI", WINDOW_W, WINDOW_H, "SpeakStone Guide")
+    local frame = addon.UIK.Window("SpeakStoneAudioLibraryUI", WINDOW_W, WINDOW_H, "SpeakStone Journal")
     tinsert(UISpecialFrames, "SpeakStoneAudioLibraryUI")
     local function Colours() return addon.Theme().ui end
 
-    -- Tabs across the top: Quests, Gossip, Books, Favourites, Recent.
+    -- Sections: the Journal's rail (Journal.lua) down the window's left side picks them. The buttons across
+    -- the top are kept, hidden, as the fallback when the rail is not there (a harness, an old Journal.lua).
     frame.tabs = {}
     local TAB_ORDER = {
-        { "quests", "Quests" }, { "gossip", "Gossip" }, { "books", "Books" },
+        { "quests", "Quests" }, { "gossip", "Greetings" }, { "books", "Books" },
         { "favourites", "Favourites" }, { "recent", "Recent" }, { "packs", "Voice packs" },
     }
+    frame.SECTION_TITLES = {}
     local tabX = 16
     for _, t in ipairs(TAB_ORDER) do
-        local width = t[1] == "packs" and 96 or 74
+        local width = t[1] == "packs" and 96 or 80
         local tab = addon.UIK.Button(frame, t[2], width, 24)
         tab:SetPoint("TOPLEFT", frame, "TOPLEFT", tabX, -44)
         tabX = tabX + width + 4
         frame.tabs[t[1]] = tab
+        frame.SECTION_TITLES[t[1]] = t[2]
+    end
+
+    -- With the rail, the row the tabs used holds the section's name and "Play as one story".
+    frame.sectionTitle = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    frame.sectionTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -48)
+    frame.storyButton = addon.UIK.Button(frame, "Play as one story", 150, 24, function()
+        if frame.story then
+            frame:StopAudio()
+        elseif frame.selectedNode then
+            frame:PlayStory(frame:StoryItems(frame.selectedNode), frame.selectedNode.label)
+        end
+    end)
+    frame.storyButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -44)
+    frame.storyButton:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(frame.story and "Stop the story" or "Play as one story", 1, 0.82, 0)
+        GameTooltip:AddLine(frame.story and "The line playing stops, and nothing more is read."
+            or "Plays every voiced passage of the quests here, one after another, oldest quest first: "
+            .. "description, then progress, then completion.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    frame.storyButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    frame.storyButton:Hide()
+    frame.storyText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    frame.storyText:SetPoint("RIGHT", frame.storyButton, "LEFT", -10, 0)
+    frame.storyText:SetJustifyH("RIGHT")
+
+    function frame:UseRail(on)
+        self.railOn = on and true or false
+        for _, tab in pairs(self.tabs) do tab:SetShown(not self.railOn) end
+        self.sectionTitle:SetShown(self.railOn)
+        if self.UpdateStory then self:UpdateStory() end
     end
 
     -- Search and the quest filters.
@@ -995,7 +1030,13 @@ local function BuildUI()
             -- whole turns its own pages, so it is left to its own timer.)
             local started, duration = frame.playStarted, frame.playDuration
             if started and duration and duration > 0 and frame:PlayClock() - started > duration + 0.5 and not frame.playingWholeBook() then
+                -- A story runs on: the next passage starts as this one ends.
+                local story = frame.story
                 frame:StopAudio()
+                if story then
+                    frame.story = story
+                    frame:StoryStep()
+                end
             end
             frame:ReadAlong()
         end
@@ -1421,6 +1462,8 @@ local function BuildUI()
 
     function frame:StopAudio()
         self.pausedAt = nil
+        self.story = nil
+        if self.UpdateStory then self:UpdateStory() end
         if activeDebugSound then
             -- A clip player (addon.PlayClip): stops its chunks still to come too.
             activeDebugSound:Stop()
@@ -1614,7 +1657,7 @@ local function BuildUI()
             soundPath, duration = path, len
         end
         if not soundPath then
-            print("SpeakStone Guide: page " .. page .. " of '" .. BookName(book.base) .. "' not found")
+            print("SpeakStone Journal: page " .. page .. " of '" .. BookName(book.base) .. "' not found")
             return false
         end
         local player = PlayClip(soundPath, "Dialog")
@@ -1681,7 +1724,7 @@ local function BuildUI()
         end
 
         if not soundPath then
-            print("SpeakStone Guide: clip not found for Quest ID " .. tostring(questID) .. " (" .. tostring(audioType) .. ")")
+            print("SpeakStone Journal: clip not found for Quest ID " .. tostring(questID) .. " (" .. tostring(audioType) .. ")")
             return
         end
 
@@ -1715,7 +1758,7 @@ local function BuildUI()
         end
 
         if not soundPath then
-            print("SpeakStone Guide: clip not found for NPC " .. tostring(npcID) .. " gossip " .. tostring(variant))
+            print("SpeakStone Journal: clip not found for NPC " .. tostring(npcID) .. " gossip " .. tostring(variant))
             return
         end
 
@@ -1940,6 +1983,79 @@ local function BuildUI()
             self.infoView:Show()
             self.star:Hide()
         end
+        self:UpdateStory()
+    end
+
+    -- ----------------------------------------------------------------------
+    -- A story: every voiced passage of the quests in a group, one after another
+    -- ----------------------------------------------------------------------
+    -- Group entries are in quest ID order (BuildIndex sorts them), which is close to the order a player meets
+    -- them in a zone. Each passage plays through PlaySpecificAudio; the OnUpdate above starts the next one.
+    local STORY_PASSAGES = { "description", "progress", "completion" }
+
+    function frame:StoryItems(node)
+        local items = {}
+        for _, entry in ipairs(node and node.entries or {}) do
+            if entry.id and entry.types then
+                for _, passage in ipairs(STORY_PASSAGES) do
+                    if entry.types[passage] then
+                        items[#items + 1] = { entry = entry, id = entry.id, type = passage }
+                    end
+                end
+            end
+        end
+        return items
+    end
+
+    function frame:PlayStory(items, label)
+        if not items or #items == 0 then return end
+        self:StopAudio()
+        self.story = { items = items, pos = 0, label = label }
+        self:StoryStep()
+    end
+
+    function frame:StoryStep()
+        local story = self.story
+        while story do
+            story.pos = story.pos + 1
+            local item = story.items[story.pos]
+            if not item then
+                self.story = nil
+                break
+            end
+            self:PlaySpecificAudio(item.id, item.type)   -- stops what played before, which forgets the story
+            self.story = story
+            if self.playKey then
+                -- Show the quest being read, so its words follow along on the page.
+                self.selectedEntry, self.selectedNode = item.entry, nil
+                self:ShowPage()
+                break
+            end
+        end
+        self:UpdateStory()
+    end
+
+    function frame:UpdateStory()
+        local story = self.story
+        local node = self.selectedNode
+        local quests = 0
+        if not story and self.mode == "quests" and node and node.entries then
+            for _, entry in ipairs(node.entries) do
+                if entry.id and entry.types then quests = quests + 1 end
+            end
+        end
+        if story then
+            self.storyButton:SetText("Stop the story")
+            local text = string.format("%s%d of %d", story.label and (story.label .. ": ") or "",
+                math.min(story.pos, #story.items), #story.items)
+            self.storyText:SetText(text)
+        elseif quests > 1 then
+            self.storyButton:SetText("Play as one story")
+            self.storyText:SetText(quests .. " quests here")
+        end
+        local show = (story ~= nil or quests > 1) and self.mode ~= "packs"
+        self.storyButton:SetShown(show)
+        self.storyText:SetShown(show)
     end
 
     function frame:UpdatePage()
@@ -2054,7 +2170,7 @@ local function BuildUI()
             Ink(info.body, ui.text)
         else
             local info = self.infoView
-            info.title:SetText("SpeakStone Guide")
+            info.title:SetText("SpeakStone Journal")
             Ink(info.title, ui.title)
             -- Forever has no expansions: its Guide groups by pack (Audio Pack 1, 2, 3, Chatter).
             info.body:SetText("Open " .. (addon.IS_FOREVER and "a pack" or "an expansion")
@@ -2108,11 +2224,14 @@ local function BuildUI()
         for mode, tab in pairs(self.tabs) do
             tab:SetSelected(mode == current)
         end
+        self.sectionTitle:SetText(self.SECTION_TITLES[current] or "")
+        if addon.JournalRailRefresh then addon.JournalRailRefresh() end
     end
     for mode, tab in pairs(frame.tabs) do
         tab:SetScript("OnClick", function() frame:SetMode(mode) end)
     end
     frame.expanded = {}
+    frame:UseRail(false)
     frame:UpdateTabs()
     frame:UpdateFilters()
 
@@ -2138,7 +2257,13 @@ local function BuildUI()
 
     frame:HookScript("OnShow", function(self)
         self:ClearAllPoints()
-        self:SetPoint("CENTER")
+        if self.ssPlaceAt then
+            -- The Journal's rail switched here from the Lore book: open where that window was.
+            self:SetPoint(unpack(self.ssPlaceAt))
+            self.ssPlaceAt = nil
+        else
+            self:SetPoint("CENTER")
+        end
         self:Raise()
         titleLoader:RegisterEvent("QUEST_DATA_LOAD_RESULT")
         wipe(titleMisses)
@@ -2173,6 +2298,8 @@ local function BuildUI()
         if addon.ReleaseAudioIndex then addon.ReleaseAudioIndex() end
     end)
 
+    -- The rail of sections down the left side (Journal.lua), when it is loaded.
+    if addon.JournalRailHook then addon.JournalRailHook(frame, "journal") end
     return frame
 end
 
@@ -2209,8 +2336,7 @@ function addon.FavouritesChanged()
     if addon.SpeechFrameRefreshStar then addon.SpeechFrameRefreshStar() end
 end
 
--- `mode` ("quests", "gossip", "books", "favourites" or "recent") opens straight onto that tab: the
--- settings window's Play section has one button per tab.
+-- `mode` ("quests", "gossip", "books", "favourites", "recent" or "packs") opens straight onto that section.
 function addon.OpenAudioLibrary(mode)
     local frame = EnsureUI()
     frame:Show()
@@ -2223,6 +2349,12 @@ end
 function addon.ToggleAudioLibrary()
     EnsureUI():ToggleVisibility()
 end
+
+-- The Journal window if it has been built (Journal.lua's rail docks to it), and the call that builds it.
+function addon.JournalWindow()
+    return UI
+end
+addon.EnsureJournalWindow = EnsureUI
 
 -- Slash command
 SLASH_SPEAKSTONELIBRARY1, SLASH_SPEAKSTONELIBRARY2 = '/qrlibrary', '/sslibrary'

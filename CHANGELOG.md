@@ -1,5 +1,30 @@
 # Changelog
 
+## 6.2.0 (2026-12-06)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.2.0 covers the base add-ons (retail and WoW Forever). The voice packs do not change.
+
+### New menus
+
+- **A new Settings window** (`/ss`): pages down the side and a search box that finds any setting and jumps to it. The first page sums up how SpeakStone reads in one sentence; click any underlined text in it to change that part. Three quick presets and a sample line to check your volume.
+- **Settings that need another one switched on stay in view**, greyed, with a button that turns the other one on.
+- **The Guide is now the Journal** (`/ss journal`): Quests, Greetings, Books, Places, Favourites, Recent and Packs on one strip down the side. **Play as one story** reads a zone's quests one after another.
+- **Minimap button:** right-click for Replay, Pause, Stop, Skip, two quick switches, the Journal, Settings and Report. Shift-click replays the last line; middle-click pauses. Exporting captured text and debug messages are now under Settings > Help & report.
+- **Setup is one page**, and players who have used SpeakStone before see a short What's new page once.
+- **New commands:** `/ss pause`, `/ss replay`, `/ss stop`, `/ss find <words>`, `/ss help`.
+
+### Speech bar
+
+- The name and title sit on the button row, leaving more room for the words. A title too long for the row is shortened; hover over it to read it whole.
+- **Trial: a smaller speech bar** (Settings, speech bar): a narrower bar with a smaller head and three whole lines of text.
+
+### Zone lore
+
+- Settings has a Zone lore page and the Journal a Places section, for voiced stories of zones, areas, dungeons and bosses. These need the Lore pack.
+- Narrated stage directions on their own line keep their < > in Dialogue UI's window.
+
 ## 6.1.9
 - **Text types out letter by letter** instead of a word at a time, in the subtitles and in Dialogue UI's window ("Type text letter by letter", on by default). Dialogue UI's greeting pages now follow the voice too, not only quest text.
 - **Straight to vendors & trainers:** an NPC with no quests for you and only a buy/sell, training, bank or flight option opens it at once. Choose **Read greeting, open** (default), **Open silently**, or **Off** under Playback. Hold Shift to see the chat.
