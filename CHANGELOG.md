@@ -1,5 +1,19 @@
 # Changelog
 
+## 6.2.1 (2026-12-07)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.2.1 covers the base add-ons (retail and WoW Forever). The voice packs do not change.
+
+### Minimap button
+
+- **Recently played:** right-click the minimap icon to see the last five lines you heard (quests, greetings and books). Click one to open it in the Journal, with its words and a Play button for each part. "All recently played" opens the whole list.
+
+### Fixes
+
+- Long names in the minimap menu are shortened by whole letters, so names in other languages no longer show a broken character, and a long name stops before the label on the right.
+
 ## 6.2.0 (2026-12-06)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

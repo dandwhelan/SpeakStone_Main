@@ -2346,6 +2346,50 @@ function addon.OpenAudioLibrary(mode)
     return frame
 end
 
+-- A name for a Recent or Favourites key ("q:<id>", "g:<npc>:<n>", "b:<book>") without building the Journal's
+-- index, and what kind of line it is. The minimap menu's Recently played lists them.
+function addon.JournalKeyLabel(key)
+    if type(key) ~= "string" then return nil end
+    local questID = tonumber(key:match("^q:(%d+)$") or "")
+    if questID then
+        -- A miss is forgotten only while the Journal is open (its OnShow, its title loader), so with the window
+        -- closed the menu would show "Quest N" for good after the server has sent the title: ask afresh each time.
+        titleMisses[questID] = nil
+        local title = GetQuestTitle(questID)
+        if not title then RequestQuestTitle(questID) end
+        return title or ("Quest " .. questID), "Quest"
+    end
+    local npcID = tonumber(key:match("^g:(%d+):%d+$") or "")
+    if npcID then
+        local name = SpeakStone_NPCNames and SpeakStone_NPCNames[npcID]
+        return name or ("NPC " .. npcID), "Greeting"
+    end
+    local base = key:match("^b:(.+)$")
+    if base then return BookName(base), "Book" end
+    return nil
+end
+
+-- Opens the Journal on Recently played (or `mode`) with this line chosen: its words and Play buttons on the page.
+-- With no key, or a line whose clips are not installed (a pack removed since), it opens the section and returns false.
+function addon.OpenJournalAt(key, mode)
+    mode = mode or "recent"
+    -- Through the rail when it is loaded: it closes the Lore book and opens the Journal where that window was.
+    if addon.JournalGo then addon.JournalGo(mode) else addon.OpenAudioLibrary(mode) end
+    local frame = EnsureUI()
+    if frame.mode == "packs" then return false end
+    -- The list on screen may predate the line (a window already open on Recently played keeps the list it was
+    -- opened with) or be narrowed by an old search that hides it: show the whole section, read afresh.
+    if frame.searchBox:GetText() ~= "" then frame.searchBox:SetText("") end
+    frame.keyedList, frame.lastQuery, frame.lastResult = nil, nil, nil
+    frame:FilterList("")
+    local entry = key and frame.entryByKey and frame.entryByKey[key]
+    if not entry then return false end
+    frame.selectedEntry, frame.selectedNode = entry, nil
+    frame:ShowPage()
+    frame:UpdateList()
+    return true
+end
+
 function addon.ToggleAudioLibrary()
     EnsureUI():ToggleVisibility()
 end

@@ -117,6 +117,8 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.2.1", "2026-12-07", {
+        "Right-click the minimap icon to see the lines you played last. Click one to open it in the Journal, with its words and a Play button for each part." } },
     { "6.2.0", "2026-12-06", {
         "A new Settings window: pages down the side, a search box that finds any setting, and a first page that says how SpeakStone reads in one sentence. Click any underlined text in it to change it.",
         "A setting that needs another one switched on stays in view, greyed, with a button that turns the other one on.",

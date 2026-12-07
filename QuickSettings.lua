@@ -311,6 +311,7 @@ local function PopupRow(i)
     row.text.ssRole = false
     row.text:SetPoint("LEFT", row, "LEFT", 26, 0)
     row.text:SetJustifyH("LEFT")
+    row.text:SetWordWrap(false)   -- a label held to the room left ends in "..." on its one line
     row.hint = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     row.hint.ssRole = false
     row.hint:SetPoint("RIGHT", row, "RIGHT", -10, 0)
@@ -343,9 +344,11 @@ local function FillPopup()
         top = top + popup.subtitle:GetStringHeight() + 6
     end
     local y = top
+    local labelled = {}
     for i, item in ipairs(items) do
         local row = PopupRow(i)
         row:Show()
+        row.text:SetWidth(0)   -- measured at its own width; held back below only if the menu cannot grow to it
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", popup, "TOPLEFT", 3, -y)
         row:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -3, -y)
@@ -401,7 +404,10 @@ local function FillPopup()
                 end)
                 row:SetScript("OnLeave", function() GameTooltip:Hide() end)
             end
-            local need = 26 + row.text:GetStringWidth() + 24 + (item.hint and (row.hint:GetStringWidth() + 12) or 0)
+            row.ssTextW = row.text:GetStringWidth()
+            row.ssHintW = item.hint and (row.hint:GetStringWidth() + 12) or 0
+            labelled[#labelled + 1] = row
+            local need = 26 + row.ssTextW + 24 + row.ssHintW
             if need > width then width = need end
             y = y + ROW_H
         end
@@ -411,7 +417,14 @@ local function FillPopup()
     for i = #items + 1, #popup.rows do
         popup.rows[i]:Hide()
     end
-    popup:SetSize(math.min(width, 420), y + 4)
+    width = math.min(width, 420)
+    -- A label too long for the widest menu stops short of its hint instead of running under it and past the edge
+    -- (32 full-width CJK characters are about 390 px: Fable review, 2026-12-07).
+    for _, row in ipairs(labelled) do
+        local room = width - 6 - 26 - 10 - row.ssHintW
+        if row.ssTextW > room then row.text:SetWidth(math.max(20, room)) end
+    end
+    popup:SetSize(width, y + 4)
 end
 
 function UIK.PopupMenu(anchor, items, opts)
@@ -668,11 +681,26 @@ end
 -- The minimap button's menu (right-click): what is playing, and the few things a player reaches for mid-quest
 -- --------------------------------------------------------------------------
 
+-- At most `max` characters, the last two given to "...". Counts characters, not bytes, and never cuts inside one:
+-- names come in the client's language, and a cut through a UTF-8 character draws a broken glyph.
+local function Shorten(text, max)
+    local chars, keep = 0, 0
+    for i = 1, #text do
+        local b = text:byte(i)
+        if b < 128 or b >= 192 then      -- the first byte of a character
+            chars = chars + 1
+            if chars == max - 1 then keep = i - 1 end
+        end
+    end
+    if chars <= max then return text end
+    return text:sub(1, keep) .. "..."
+end
+addon.ShortenText = Shorten
+
 local function ShortTitle(sd)
     local title = sd and (sd.title or sd.npcName)
     if not title or title == "" then return nil end
-    if #title > 38 then title = title:sub(1, 36) .. "..." end
-    return title
+    return Shorten(title, 38)
 end
 
 local function PlayerMenuSubtitle()
@@ -686,6 +714,32 @@ local function PlayerMenuSubtitle()
     return "Nothing playing"
 end
 
+local RECENT_IN_MENU = 5
+
+-- The newest lines played (quests, greetings, books), each opening in the Journal with its words and Play buttons.
+local function RecentItems(items)
+    items[#items + 1] = { header = "Recently played" }
+    local keys = DB().recentClips or {}
+    local shown = 0
+    for _, key in ipairs(keys) do
+        if shown >= RECENT_IN_MENU then break end
+        local name, kind
+        if addon.JournalKeyLabel then name, kind = addon.JournalKeyLabel(key) end
+        if name then
+            shown = shown + 1
+            items[#items + 1] = { label = Shorten(name, 34), hint = kind,
+                tip = "Opens it in the Journal: its words, and Play for each part.",
+                onClick = function() addon.OpenJournalAt(key, "recent") end }
+        end
+    end
+    if shown == 0 then
+        items[#items + 1] = { label = "Nothing played yet", disabled = true }
+    elseif #keys > shown and addon.OpenJournalAt then
+        items[#items + 1] = { label = "All recently played", hint = (#keys - shown) .. " more",
+            onClick = function() addon.OpenJournalAt(nil, "recent") end }
+    end
+end
+
 local function PlayerMenuItems()
     local db = DB() or {}
     local paused = addon.PausedSound and addon.PausedSound()
@@ -694,7 +748,7 @@ local function PlayerMenuItems()
     local last = paused or cur or addon.lastPlayedSound
     local waiting = addon.speechQueue and #addon.speechQueue or 0
     local reportable = addon.GetReportableSound and addon.GetReportableSound()
-    return {
+    local items = {
         { header = "Playback" },
         { label = "Replay the last line", hint = "Shift-click",
           disabled = not (last and last.soundPath and not last.preview),
@@ -708,6 +762,10 @@ local function PlayerMenuItems()
         { label = "Skip to the next quest", hint = waiting > 0 and (waiting .. " waiting") or nil,
           disabled = waiting == 0 or not addon.PlayNextQueued,
           onClick = function() addon.PlayNextQueued() end },   -- it stops the line playing itself
+        { divider = true },
+    }
+    RecentItems(items)
+    local rest = {
         { divider = true },
         { header = "Quick switches" },
         { label = "Read automatically", keepOpen = true, checked = db.autoPlayEnabled and true or false,
@@ -733,6 +791,8 @@ local function PlayerMenuItems()
               if addon.OpenReportMenu then addon.OpenReportMenu(UIParent, reportable) end
           end },
     }
+    for _, item in ipairs(rest) do items[#items + 1] = item end
+    return items
 end
 addon.PlayerMenuItems = PlayerMenuItems
 
