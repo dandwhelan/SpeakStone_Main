@@ -11,6 +11,47 @@ end
 local LDB = LibStub("LibDataBroker-1.1", true)
 local icon = LibStub("LibDBIcon-1.0", true)
 
+-- QuestTitles.lua and QuestInfo.lua keep their per-quest values as one string per block of quest ids
+-- (tools/lua_chunked.py): a table entry per quest cost 8.6 MB of the add-on's memory, the blocks about 2 MB (measured
+-- 2026-12-10). This turns each block list back into a table that finds a value in its block when read, so readers
+-- keep writing SpeakStone_QuestTitles[questID]. Nothing is cached here: the Journal caches what it shows and drops
+-- it on close. A data file in the old plain format (no chunk size global) is left as it is.
+-- Plain-text finds, not patterns: the Journal looks up every voiced quest when it groups its list, and a plain find
+-- in a small block is several times faster than a pattern match.
+local find, floor = string.find, math.floor
+local function UnpackChunked(globalName, size, readValue)
+    local blocks = _G[globalName]
+    size = tonumber(size)
+    if type(blocks) ~= "table" or not size then
+        return
+    end
+    _G[globalName] = setmetatable({}, { __index = function(_, id)
+        if type(id) ~= "number" or id < 0 or id % 1 ~= 0 then
+            return nil
+        end
+        local block = blocks[floor(id / size) + 1]
+        if type(block) ~= "string" or block == "" then
+            return nil
+        end
+        local _, keyEnd = find(block, "\n[" .. id .. "]=", 1, true)
+        return keyEnd and readValue(block, keyEnd + 1) or nil
+    end })
+end
+-- A title is written "Text", with \" and \\ escaped; it ends at the first ",<newline> (titles hold no newline).
+UnpackChunked("SpeakStone_QuestTitles", rawget(_G, "SpeakStone_QuestTitleChunk"), function(block, at)
+    local close = find(block, "\",\n", at + 1, true)
+    local title = close and block:sub(at + 1, close - 1)
+    if title and find(title, "\\", 1, true) then
+        title = title:gsub("\\(.)", "%1")
+    end
+    return title
+end)
+local function ReadNumber(block, at)
+    return tonumber(block:match("^%d+", at))
+end
+UnpackChunked("SpeakStone_QuestZoneOf", rawget(_G, "SpeakStone_QuestInfoChunk"), ReadNumber)
+UnpackChunked("SpeakStone_QuestGiverOf", rawget(_G, "SpeakStone_QuestInfoChunk"), ReadNumber)
+
 -- Ogg first: new content ships as Ogg Vorbis, and where both exist the
 -- smaller file is preferred.
 -- Local, not a global: "SOUND_EXTENSIONS" is a name any other addon could
@@ -226,12 +267,28 @@ function addon.PlayClip(soundPath, channel, fromSeconds)
 end
 
 -- Whether a clip reads its <stage directions> aloud (the narrator's parts stitched in, since 2026-11-04).
-function addon.ClipNarrated(soundFile)
+-- text (optional): the passage. A clip the narrator reads whole (an object's note, Forever quest 79007) reads its
+-- directions too, but the pack's timings flag only stitched clips. So when the timings are unflagged and the text has
+-- a direction, the clip counts as narrated if its sentence marks fit the text only with the directions read (owner's
+-- screenshot, 2026-12-07: the read-along lit the note's quote while the voice was still reading the narration).
+function addon.ClipNarrated(soundFile, text)
     if type(soundFile) ~= "string" then
         return false
     end
-    local ok, _, narrated = pcall(addon.SentenceTimesFor, soundFile:match("[^/\\]+$") or soundFile)
-    return ok and narrated == true
+    local ok, marks, narrated = pcall(addon.SentenceTimesFor, soundFile:match("[^/\\]+$") or soundFile)
+    if not ok then
+        return false
+    end
+    if narrated == true then
+        return true
+    end
+    if type(marks) ~= "table" or type(text) ~= "string" or not text:find("<", 1, true)
+        or not (addon.SubtitleWords and addon.SubtitleSentences) then
+        return false
+    end
+    local plain = #addon.SubtitleSentences(addon.SubtitleWords(text, false))
+    local read = #addon.SubtitleSentences(addon.SubtitleWords(text, true))
+    return read ~= plain and #marks == read - 1
 end
 
 -- Legacy mechanism, kept for the existing TWW language packs: explicitly
@@ -334,10 +391,22 @@ local defaultSettings = {
     loreNarrateAreas = true,
     loreNarrateDungeons = true,
     loreNarrateBosses = true,
+    -- Tell a zone, area or dungeon's story again each time you come back to it (Lore.lua RepeatDue). Off: once.
+    loreRepeat = false,
     -- Minutes after an area story before another area is told (zones, dungeons and bosses have no gap).
     loreAreaGap = 3,
-    -- Trial (owner 2026-12-05, "I need to test it first"): a smaller speech bar and portrait. Off; switches live.
-    speechSmallerTrial = false,
+    -- Living painting (owner 2026-12-08): a story's big picture drifts slowly while it plays (SpeechFrame.lua).
+    loreMotion = true,
+    -- Storybook plate for zones (owner 2026-12-08, a trial: "test it out for main areas like Durotar and Voidstorm"):
+    -- a zone's story shows its loading screen or world map as a framed plate beside the text. Off by default. Boss
+    -- and dungeon plates need no switch.
+    loreZonePlate = false,
+    -- The speech bar's size: "small" (580 wide, a 60 px head, three lines, never grown) or "large" (720 wide, the
+    -- full head, the layout picked under Size). Small is the default since 2026-12-08 (owner: "smaller speech bar
+    -- should be the new default, give users on next login or on the tutorial, the option to pick"); it was the
+    -- trial switch speechSmallerTrial from 2026-12-05. A player from before keeps the bar they had (see
+    -- InitializeAddonDB) and picks on the setup's "Speech bar" page. Switches live.
+    speechBar = "small",
     -- Subtitles also over the open quest window (off: they wait until you walk away).
     subtitlesWhileOpen = false,
     -- The font the subtitles, speech frame and Guide text are read in (Fonts.lua): "default",
@@ -502,6 +571,14 @@ local function InitializeAddonDB()
     addon.isFreshInstall = next(SpeakStone_MainDB) == nil
     SpeakStone_MainDB.minimapButton = SpeakStone_MainDB.minimapButton or { hide = false }
     SpeakStone_MainDB.minimapIconPosition = SpeakStone_MainDB.minimapIconPosition or {}
+
+    -- The speech bar's size became a setting with small as the default (2026-12-08). A player from before keeps
+    -- the bar they had: the large one, or the small one if they ticked the trial. Before the defaults, which would
+    -- otherwise hand them "small".
+    if not addon.isFreshInstall and SpeakStone_MainDB.speechBar == nil then
+        SpeakStone_MainDB.speechBar = SpeakStone_MainDB.speechSmallerTrial == true and "small" or "large"
+    end
+    SpeakStone_MainDB.speechSmallerTrial = nil
 
     for option, default in pairs(defaultSettings) do
         if SpeakStone_MainDB[option] == nil then
@@ -749,15 +826,15 @@ function addon.GetReportableSound()
             if sf then
                 local text, title
                 if addon.CaptureQuestText then text, title = addon.CaptureQuestText(qid, ptype) end
-                return {
+                local line = {
                     questID = qid,
                     textType = ptype,
                     soundFile = sf,
-                    npcGUID = UnitGUID("npc"),
-                    npcName = UnitName("npc"),
                     text = text,
                     title = title,
                 }
+                line.npcGUID, line.npcName, line.npcID = addon.QuestSpeaker(qid, ptype)
+                return line
             end
         end
     end
@@ -1178,6 +1255,80 @@ local lastTextType = ""
 -- registers. The two used to derive the quest count with slightly different
 -- patterns, so the dashboard and the library could disagree about how many
 -- quests were voiced; sharing the pass makes that impossible.
+-- A quest's clip types ({ description = true, completion = true }) as one table shared by every quest with the
+-- same set: only a handful of sets exist, and a table per quest was 4.6 MB of the Journal's index (2026-12-10).
+-- Never written to after the index is built; SharedTypes returns the set with one more type, not a changed one.
+local NO_TYPES = {}
+local typeSets = {}
+-- set -> passage -> the set with it added: made once, so the walk over every clip allocates nothing here.
+local typeNext = setmetatable({}, { __mode = "k" })
+local function SharedTypes(types, passage)
+    if types[passage] then
+        return types
+    end
+    local known = typeNext[types]
+    local hit = known and known[passage]
+    if hit then
+        return hit
+    end
+    if not known then
+        known = {}
+        typeNext[types] = known
+    end
+    local names = { passage }
+    for name in pairs(types) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    local key = table.concat(names, " ")
+    local set = typeSets[key]
+    if not set then
+        set = {}
+        for _, name in ipairs(names) do
+            set[name] = true
+        end
+        typeSets[key] = set
+    end
+    known[passage] = set
+    return set
+end
+
+-- A quest's index entry: { id = <questID> } and nothing else of its own. Its pack and clip types (entry.pack,
+-- entry.types) are read through a metatable shared by every quest with the same pack and types, about a hundred of
+-- them in all. A table with three fields of its own took 216 bytes, one with one field 96: 34k quests, 4 MB less
+-- while the Journal is open (2026-12-10). Readers write entry.pack / entry.types as before; nothing writes them.
+local entryMetas = {}
+local function QuestMeta(packName, types)
+    local byTypes = entryMetas[packName]
+    if not byTypes then
+        byTypes = {}
+        entryMetas[packName] = byTypes
+    end
+    local meta = byTypes[types]
+    if not meta then
+        meta = { __index = { pack = packName, types = types } }
+        byTypes[types] = meta
+    end
+    return meta
+end
+
+-- A greeting's index row: npcID and soundFile of its own, variant and pack through a shared metatable (as quest entries:
+-- two fields of its own are 136 bytes, four were 216; 17k rows).
+local function GossipRow(npcID, variant, soundFile, packName)
+    local key = "g" .. tostring(variant)
+    local byVariant = entryMetas[packName]
+    if not byVariant then
+        byVariant = {}
+        entryMetas[packName] = byVariant
+    end
+    local meta = byVariant[key]
+    if not meta then
+        meta = { __index = { variant = variant, pack = packName } }
+        byVariant[key] = meta
+    end
+    return setmetatable({ npcID = npcID, soundFile = soundFile }, meta)
+end
+
 local function BuildAudioIndex()
     local index = addon.audioIndex
     if index then return index end
@@ -1214,14 +1365,16 @@ local function BuildAudioIndex()
                 if id then
                     local entry = quests[id]
                     if not entry then
-                        -- idStr is kept rather than rebuilt with tostring
-                        -- in the library's search filter, which compared
-                        -- against it once per quest on every pass.
-                        entry = { id = id, idStr = questID, types = {}, pack = packName }
+                        entry = setmetatable({ id = id }, QuestMeta(packName, NO_TYPES))
                         quests[id] = entry
                         questCount = questCount + 1
                     end
-                    entry.types[passage] = true
+                    -- A new clip type moves the entry to the shared metatable for its pack and the larger set.
+                    local shared = getmetatable(entry).__index
+                    local types = SharedTypes(shared.types, passage)
+                    if types ~= shared.types then
+                        setmetatable(entry, QuestMeta(shared.pack, types))
+                    end
                 else
                     -- Gossip filenames start with "npc", so the quest
                     -- pattern above never matches them and we land here.
@@ -1245,13 +1398,7 @@ local function BuildAudioIndex()
                     end
                     if npcIDStr then
                         local npcID = tonumber(npcIDStr)
-                        table.insert(gossip, {
-                            npcID = npcID,
-                            npcIDStr = npcIDStr,
-                            variant = tonumber(variantStr),
-                            soundFile = soundFile,
-                            pack = packName,
-                        })
+                        table.insert(gossip, GossipRow(npcID, tonumber(variantStr), soundFile, packName))
                         if not gossipNPCSeen[npcID] then
                             gossipNPCSeen[npcID] = true
                             gossipNPCCount = gossipNPCCount + 1
@@ -1467,6 +1614,57 @@ StaticPopupDialogs["SPEAKSTONE_NEW_AUDIO_PACK_PROMPT"] = {
     preferredIndex = 3,
 }
 
+-- The Lore pack (owner 2026-12-10: "lore isnt essential but alert players just the one of the new addon and say what
+-- it does"): told once ever (lorePackNewsShown), only to a player without it, retail and Forever alike. Public wording.
+local LORE_PACK_NEWS_TEXT = "New optional extra: SpeakStone Lore\n\n"
+    .. "A storyteller tells the story of each zone, area, dungeon and boss the first time you arrive, and the Journal's "
+    .. "Lore book plays any story again.\n\n"
+    .. "Choose which stories play in Settings > Zone lore: switch Zones, Areas, Dungeons and Bosses on or off, "
+    .. "and set the gap between area stories.\n\n"
+    .. "Install \"SpeakStone Lore\" from CurseForge if you'd like it; SpeakStone works just the same without it."
+
+StaticPopupDialogs["SPEAKSTONE_LORE_PACK_NEWS"] = {
+    text = LORE_PACK_NEWS_TEXT .. "\n\nPress Ctrl+C to copy the link:",
+    button1 = OKAY,
+    hasEditBox = true,
+    editBoxWidth = 320,
+    OnShow = function(self)
+        local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
+        if editBox then
+            editBox:SetText(CURSEFORGE_URL)
+            editBox:HighlightText()
+            editBox:SetFocus()
+        end
+    end,
+    EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
+    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+local function LorePackName()
+    return addon.IS_FOREVER and "SpeakStone_Forever_Pack_Lore" or "SpeakStone_Pack_Lore"
+end
+
+-- Returns true when it showed the popup. A player who has the pack never sees it, and the flag is saved so a later
+-- uninstall does not bring it up either.
+local function ShowLorePackNewsOnce()
+    if SpeakStone_MainDB.lorePackNewsShown then return false end
+    if addon.soundSources and addon.soundSources[LorePackName()] ~= nil then
+        SpeakStone_MainDB.lorePackNewsShown = true
+        return false
+    end
+    SpeakStone_MainDB.lorePackNewsShown = true
+    print("|cff33ff99SpeakStone:|r New optional extra: SpeakStone Lore, a told story for each zone, area, dungeon and "
+        .. "boss when you arrive (turn each kind on or off in Settings > Zone lore). Install \"SpeakStone Lore\" "
+        .. "from CurseForge: " .. CURSEFORGE_URL)
+    StaticPopup_Show("SPEAKSTONE_LORE_PACK_NEWS")
+    return true
+end
+addon.ShowLorePackNewsOnce = ShowLorePackNewsOnce
+
 -- One-off news (owner, 2026-11-29), RETAIL ONLY (owner: Forever players don't need it): players missing a Gossip &
 -- Book Voices (Chatter) part are told which, and hear about the SpeakStone Worker app, downloaded from the SpeakStone
 -- site (owner: "direct people to the SpeakStone site"). Shown once ever (newsChatter3WorkerShown), never on the same
@@ -1572,7 +1770,9 @@ local function PromptForAudioPacksCore()
             SpeakStone_MainDB.audioPack3BooksPromptShown = true
         end
     end
-    return false
+
+    -- Case 3: the optional Lore pack, told once to a player without it.
+    return ShowLorePackNewsOnce()
 end
 
 -- At most one SpeakStone popup per login; the news waits for a login with none.
@@ -2435,10 +2635,9 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
             soundFile = soundFile,
             soundPath = soundPath,
             duration = duration,
-            -- Who is speaking, so their own voiced lines can be waited for.
-            npcGUID = UnitGUID("npc"),
-            npcName = UnitName("npc"),
         }
+        -- Who is speaking, so their own voiced lines can be waited for (never the player: addon.QuestSpeaker).
+        soundData.npcGUID, soundData.npcName, soundData.npcID = addon.QuestSpeaker(questID, textType)
         -- The text and title, kept for the speech frame: once the window
         -- closes the client will not hand them over again.
         if addon.CaptureQuestText then
@@ -2751,6 +2950,100 @@ local function CreatureIDFromGUID(guid)
 end
 -- The speech frame's 3D head loads the NPC by creature ID once it is out of reach.
 addon.CreatureIDFromGUID = CreatureIDFromGUID
+
+-- Who says a quest line, as speaker GUID, name and creature ID. Normally the quest window's "npc" unit. A quest
+-- opened from the objective tracker or a pop-up (no NPC talked to) makes "npc" the player: the speech bar showed the
+-- player's own name and head over Lady Liadrin's "Midnight: Delves" line (owner's screenshot, 2026-12-08), with her
+-- standing 40 yards away. Then the quest's giver (QuestInfo.lua) stands in: a unit near the player with that name
+-- gives its exact GUID (and the head its exact look); otherwise, for the description only (progress and completion
+-- can be another NPC's), the name and a creature ID from NPCNames.lua for the head. Nothing known: no speaker, the
+-- bar shows the quest title and the still picture -- never the player.
+local NEARBY_UNITS = { "npc", "target", "mouseover", "softinteract", "focus" }
+
+local function NpcIsPlayer()
+    local ok, isPlayer = pcall(UnitIsUnit, "npc", "player")
+    if ok and not IsSecret(isPlayer) and isPlayer then
+        return true
+    end
+    local guid = UnitGUID("npc")
+    return type(guid) == "string" and not IsSecret(guid) and guid:sub(1, 7) == "Player-"
+end
+
+-- A unit token around the player whose GUID or name matches, or nil. Nameplates count, so an NPC in sight is found.
+local function NearbyUnit(match)
+    local function Check(unit)
+        local ok, hit = pcall(function()
+            return UnitExists(unit) and match(unit)
+        end)
+        return ok and hit == true
+    end
+    for _, unit in ipairs(NEARBY_UNITS) do
+        if Check(unit) then return unit end
+    end
+    if C_NamePlate and C_NamePlate.GetNamePlates then
+        local ok, plates = pcall(C_NamePlate.GetNamePlates)
+        if ok and type(plates) == "table" then
+            for _, plate in ipairs(plates) do
+                local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+                if unit and Check(unit) then return unit end
+            end
+        end
+    end
+    return nil
+end
+
+-- The unit showing the NPC with this GUID right now (the quest window's NPC, the target, a nameplate...), or nil.
+function addon.UnitWithGUID(guid)
+    if type(guid) ~= "string" or IsSecret(guid) then
+        return nil
+    end
+    return NearbyUnit(function(unit)
+        local g = UnitGUID(unit)
+        return not IsSecret(g) and g == guid
+    end)
+end
+
+local npcIDByName = {}
+-- A creature ID for an NPC name, from NPCNames.lua. A name with many IDs (Lady Liadrin has 62, one per phase and
+-- expansion) takes the highest: the newest version of the character.
+local function NPCIDNamed(name)
+    if npcIDByName[name] == nil then
+        local best = false
+        for id, n in pairs(SpeakStone_NPCNames or {}) do
+            if n == name and type(id) == "number" and id > 0 and (not best or id > best) then
+                best = id
+            end
+        end
+        npcIDByName[name] = best
+    end
+    return npcIDByName[name] or nil
+end
+
+function addon.QuestSpeaker(questID, textType)
+    local okPlayer, isPlayer = pcall(NpcIsPlayer)
+    if UnitExists("npc") and okPlayer and not isPlayer then
+        local name = UnitName("npc")
+        return UnitGUID("npc"), name, nil
+    end
+    local index = type(questID) == "number" and SpeakStone_QuestGiverOf and SpeakStone_QuestGiverOf[questID]
+    local name = index and SpeakStone_QuestNames and SpeakStone_QuestNames[index]
+    if type(name) ~= "string" or name == "" then
+        return nil, nil, nil
+    end
+    local unit = NearbyUnit(function(u)
+        if UnitIsPlayer(u) then return false end
+        local n = UnitName(u)
+        return not IsSecret(n) and n == name
+    end)
+    local guid = unit and UnitGUID(unit)
+    if guid and not IsSecret(guid) and CreatureIDFromGUID(guid) then
+        return guid, name, nil
+    end
+    if textType ~= "description" then
+        return nil, nil, nil
+    end
+    return nil, name, NPCIDNamed(name)
+end
 
 -- Queue mode: a quest line being read (or waiting) is not cut off by an
 -- NPC's greeting, and closing the gossip window does not stop it.

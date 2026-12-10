@@ -801,3 +801,168 @@ function UIK.SwatchRow(parent, title, option, list, default, tip, labelWidth)
     Paint()
     return row
 end
+
+-- --------------------------------------------------------------------------
+-- A story on a storybook page: its words, with a drop capital when asked for
+-- --------------------------------------------------------------------------
+-- The Journal's lore pages (LoreBook.lua) and the first page of a book (QuestAudioLibraryUI.lua). A font string
+-- cannot wrap its lines around a big first letter, so the text is three strings: the capital, the lines beside it
+-- (lead) and everything under it (rest), cut at the word where the lead is full. Give it a frame of its own (a
+-- scroll child): the strings sit at that frame's top left corner.
+--   story:Set(plain, dropCap)   the text. dropCap asks for the capital; only text that opens with a capital letter
+--                               and has no colour codes gets one
+--   story:SetLit(text)          the same words with colour codes in them (the read-along's lit word): each string
+--                               shows its part
+--   story.fs                    stands in for one font string where the read-along wants one (SetText only)
+--   story.height                how tall the text is, after Set
+local CAP_FONT, CAP_SIZE, CAP_LINES = "Fonts\\MORPHEUS.TTF", 46, 3
+
+-- A text with colour codes ("|cAARRGGBB ... |r", never nested) as runs of plain text, each with its code.
+local function LitRuns(text)
+    local runs, pos, i, code = {}, 0, 1, nil
+    local n = #text
+    while i <= n do
+        local two = text:sub(i, i + 1)
+        if two == "|c" then
+            code = text:sub(i, i + 9)
+            i = i + 10
+        elseif two == "|r" then
+            code = nil
+            i = i + 2
+        else
+            local j = text:find("|", i + 1, true) or (n + 1)
+            runs[#runs + 1] = { from = pos + 1, to = pos + (j - i), text = text:sub(i, j - 1), code = code }
+            pos = pos + (j - i)
+            i = j
+        end
+    end
+    return runs
+end
+
+-- The part of those runs between two positions of the plain text, each piece's colour code reopened and closed.
+local function LitPiece(runs, first, last)
+    local out = {}
+    for _, run in ipairs(runs) do
+        local a, b = math.max(first, run.from), math.min(last, run.to)
+        if a <= b then
+            local piece = run.text:sub(a - run.from + 1, b - run.from + 1)
+            out[#out + 1] = run.code and (run.code .. piece .. "|r") or piece
+        end
+    end
+    return table.concat(out)
+end
+function UIK.LitPiece(text, first, last)
+    return LitPiece(LitRuns(text), first, last)
+end
+
+function UIK.StoryText(parent, width, fontObject, spacing)
+    local story = { width = width, height = 0, capLen = 0, leadEnd = 0, restStart = 1, plain = "", from = 1 }
+    local gap = spacing or 0
+    local function Words()
+        local fs = Own(parent:CreateFontString(nil, "OVERLAY", fontObject or "QuestFont"))
+        fs:SetJustifyH("LEFT")
+        fs:SetJustifyV("TOP")
+        fs:SetWordWrap(true)
+        if spacing then fs:SetSpacing(spacing) end
+        return fs
+    end
+    story.lead, story.rest = Words(), Words()
+    story.cap = Own(parent:CreateFontString(nil, "OVERLAY", fontObject or "QuestFont"))
+    story.cap:SetFont(CAP_FONT, CAP_SIZE, "")
+    -- A client without that font keeps the story's own, large.
+    local path = story.cap:GetFont()
+    if type(path) ~= "string" or not path:upper():find("MORPHEUS", 1, true) then
+        local own = story.lead:GetFont()
+        if type(own) == "string" then story.cap:SetFont(own, CAP_SIZE - 8, "") end
+    end
+    story.cap:Hide()
+    story.lead:Hide()
+
+    function story:SetInk(r, g, b, capR, capG, capB)
+        self.lead:SetTextColor(r, g, b)
+        self.rest:SetTextColor(r, g, b)
+        self.cap:SetTextColor(capR or r, capG or g, capB or b)
+    end
+
+    local function Plain()
+        story.capLen, story.leadEnd, story.restStart = 0, story.from - 1, story.from
+        story.cap:Hide()
+        story.lead:SetText("")
+        story.lead:Hide()
+        story.rest:ClearAllPoints()
+        story.rest:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+        story.rest:SetWidth(story.width)
+        story.rest:SetText(story.from > 1 and story.plain:sub(story.from) or story.plain)
+        story.height = story.rest:GetStringHeight() or 0
+    end
+
+    -- `from`: where the words shown start (a book's page that opens with the book's own name shows it in the
+    -- heading only). The whole text stays `plain`, so the read-along's places still count from its first letter.
+    function story:Set(plain, dropCap, from)
+        plain = plain or ""
+        self.plain = plain
+        from = math.max(1, math.min(tonumber(from) or 1, #plain + 1))
+        self.from = from
+        if not (dropCap and plain:find("^%u[%l ]", from) and not plain:find("|", 1, true)) then
+            return Plain()
+        end
+        self.cap:SetText(plain:sub(from, from))
+        local capW = math.ceil(self.cap:GetStringWidth() or 0) + 6
+        local leadW = self.width - capW
+        if leadW < 80 then return Plain() end
+        self.lead:SetWidth(leadW)
+        -- How tall the lines beside the capital are, then the most words of the first paragraph that fit in them.
+        self.lead:SetText(("A\n"):rep(CAP_LINES - 1) .. "A")
+        local limit = (self.lead:GetStringHeight() or 0) + 1
+        local paraEnd = (plain:find("\n", from, true) or (#plain + 1)) - 1
+        local reach = math.min(paraEnd, from + 599)
+        local cuts = {}
+        for pos in plain:sub(from, reach):gmatch("() ") do
+            if pos > 2 then cuts[#cuts + 1] = from + pos - 2 end
+        end
+        if reach == paraEnd then cuts[#cuts + 1] = paraEnd end
+        if #cuts == 0 then return Plain() end
+        local lo, hi = 1, #cuts
+        while lo < hi do
+            local mid = math.floor((lo + hi + 1) / 2)
+            self.lead:SetText(plain:sub(from + 1, cuts[mid]))
+            if (self.lead:GetStringHeight() or 0) <= limit then lo = mid else hi = mid - 1 end
+        end
+        self.capLen, self.leadEnd = 1, cuts[lo]
+        self.restStart = plain:find("%S", self.leadEnd + 1) or (#plain + 1)
+        self.lead:SetText(plain:sub(from + 1, self.leadEnd))
+        self.rest:SetText(plain:sub(self.restStart))
+        self.cap:ClearAllPoints()
+        self.cap:SetPoint("TOPLEFT", parent, "TOPLEFT", -1, 3)
+        self.cap:Show()
+        self.lead:ClearAllPoints()
+        self.lead:SetPoint("TOPLEFT", parent, "TOPLEFT", capW, 0)
+        self.lead:Show()
+        -- Under the capital: the lead's lines when it is full, the capital's own height when the paragraph is short.
+        local block = math.max(self.lead:GetStringHeight() or 0, limit - 1)
+        -- The rest carries on a line lower, or after a line's gap when the lead ended its paragraph.
+        local between = plain:sub(self.leadEnd + 1, self.restStart - 1)
+        local skip = between:find("\n", 1, true) and (limit - 1) / CAP_LINES or gap
+        self.rest:ClearAllPoints()
+        self.rest:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(block + skip))
+        self.rest:SetWidth(self.width)
+        local restH = self.restStart <= #plain and (self.rest:GetStringHeight() or 0) or 0
+        self.height = block + (restH > 0 and (skip + restH) or 0)
+    end
+
+    function story:SetLit(text)
+        if self.capLen == 0 and self.from == 1 then
+            self.rest:SetText(text)
+            return
+        end
+        local runs = LitRuns(text)
+        if self.capLen == 0 then
+            self.rest:SetText(LitPiece(runs, self.from, #self.plain))
+            return
+        end
+        self.lead:SetText(LitPiece(runs, self.from + 1, self.leadEnd))
+        self.rest:SetText(LitPiece(runs, self.restStart, #self.plain))
+    end
+    story.fs = { SetText = function(_, text) story:SetLit(text or "") end }
+    return story
+end

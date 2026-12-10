@@ -1,5 +1,42 @@
 # Changelog
 
+## 6.3.0 (2026-12-10)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.3.0 covers the base add-ons (retail and WoW Forever). The stories themselves come with the Lore pack.
+
+### Lore: delves, raids and bosses
+
+- **Delves have stories** (retail): 33 delves of The War Within and Midnight, Zekvir's Lair and the Demolition Dome included, and 26 delve bosses. The card says "Delve" and shows the delve's own painting, slowly moving while the story plays.
+- **Old raid bosses have stories**: 117 bosses from Molten Core to the Ruby Sanctum, and 21 old raids, had nothing to say when you arrived. WoW Forever also gains Classic Zul'Gurub's bosses and its own dungeons and raids.
+- **Patch 12.2** (retail): the Mantle Vault and its areas, the Worldcore, the Gearhold, Thraegar's Stand and their bosses, ready for when the patch arrives.
+- **A new story card**: the whole story on the speech bar with the game's own pictures (a loading screen across the top, a dungeon painting, an achievement or boss portrait). A place with no good picture shows none.
+- **Living painting**: the big picture slowly pans and zooms while a story plays, holds still when you pause, and can be turned off in Settings > Zone lore.
+- **A boss story** shows its dungeon's painting in a frame, with the boss's portrait in the corner.
+- **A zone's story plays when you arrive**, instead of a banner asking you to press Listen.
+- **New setting, "Tell a place's story every time you arrive"** (off by default): hear a zone, area or dungeon again when you come back. It never repeats within 15 minutes, and not after a /reload.
+
+### Journal
+
+- **The Journal and the Lore book are one window**: Places and Dungeons & bosses are sections of the Journal, with "Stories found" at the foot. /ss lore still works.
+- **Books are one row per name**: copies are gone, and you can group them by Kind, Length or A to Z.
+- **A cleaner book page**: a thin scroll bar only when a page is long, the page lies on the window's own paper on light themes, the title is not repeated as the first line, and Play turns to Stop while the page plays.
+- **Less memory**: the Journal and the quest lists take much less memory while open.
+- Quest text in the Journal no longer shows stray web-page text under some quests.
+
+### Speech bar
+
+- **Small or Large**: the smaller bar is the default for new players. Choose in /ss > Speech bar or in the setup. Players from before keep the bar they had, and see the choice once.
+- **The X stops the voice** as well as closing the bar.
+
+### Fixes
+
+- A quest opened from the objective tracker showed your own character's face and name on the speech bar. It now shows the quest giver.
+- A quest giver who is not nearby could show another character's face (Scrollmaster Ruma showed as a blood elf).
+- Read-along on a note the narrator reads whole (a found letter, an object) lit the wrong words.
+- Letters you copy out of your mailbox are no longer captured as book text (players' own mail could reach the voicing queue).
+
 ## 6.2.1 (2026-12-07)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

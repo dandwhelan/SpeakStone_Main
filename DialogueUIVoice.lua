@@ -195,8 +195,8 @@ local function LineOnPage(handler)
         if not soundFile then
             return nil
         end
-        local line = { questID = questID, textType = passage, soundFile = soundFile,
-                       npcGUID = UnitGUID("npc"), npcName = UnitName("npc") }
+        local line = { questID = questID, textType = passage, soundFile = soundFile }
+        line.npcGUID, line.npcName, line.npcID = addon.QuestSpeaker(questID, passage)
         if addon.CaptureQuestText then
             line.text, line.title = addon.CaptureQuestText(questID, passage)
         end

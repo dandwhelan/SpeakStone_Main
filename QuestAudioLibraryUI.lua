@@ -230,6 +230,194 @@ local function BookName(base)
     return name
 end
 
+-- A book's name with case and punctuation dropped: books that share it are one row of the Books list.
+local function BookFold(name)
+    return (tostring(name or ""):lower():gsub("[^%w]+", ""))
+end
+
+-- Where a page's own words start when it opens with the book's name (100 of the 942 books do): the page's heading
+-- says the name already, so the page shows the rest. 1 = show it all.
+local function TitleSkip(text, name)
+    local lineEnd = text:find("\n", 1, true)
+    local folded = BookFold(name)
+    if not lineEnd or folded == "" or BookFold(text:sub(1, lineEnd - 1)) ~= folded then return 1 end
+    return text:find("%S", lineEnd) or 1
+end
+addon.GuideTitleSkip = TitleSkip
+
+-- What kind of writing a book is (BookTexts.lua, tools/book_kinds.py: one string of clip names per kind). Split into
+-- a lookup only while the Books section is grouped by kind; dropped with the Journal's lists.
+local BOOK_ODD = "Odds and ends"
+local bookKindOf
+local function BookKind(base)
+    if not bookKindOf then
+        bookKindOf = {}
+        local names, lists = rawget(_G, "SpeakStone_BookKindNames"), rawget(_G, "SpeakStone_BookKinds")
+        if type(names) == "table" and type(lists) == "table" then
+            for i, list in ipairs(lists) do
+                local name = names[i]
+                if type(list) == "string" and type(name) == "string" then
+                    for clip in list:gmatch("[^\n]+") do bookKindOf[clip] = name end
+                end
+            end
+        end
+    end
+    return bookKindOf[base] or BOOK_ODD
+end
+
+local BOOK_LENGTHS = { "Long reads: 10 pages or more", "5 to 9 pages", "2 to 4 pages", "One page" }
+local function BookLength(pages)
+    if pages >= 10 then return BOOK_LENGTHS[1] elseif pages >= 5 then return BOOK_LENGTHS[2]
+    elseif pages >= 2 then return BOOK_LENGTHS[3] end
+    return BOOK_LENGTHS[4]
+end
+
+-- The order the kinds and the lengths are listed in.
+local BOOK_RANK = {}
+do
+    local names = rawget(_G, "SpeakStone_BookKindNames")
+    if type(names) ~= "table" then names = {} end
+    for i, name in ipairs(names) do BOOK_RANK[name] = i end
+    BOOK_RANK[BOOK_ODD] = BOOK_RANK[BOOK_ODD] or (#names + 1)
+    for i, name in ipairs(BOOK_LENGTHS) do BOOK_RANK[name] = i end
+end
+
+-- The words of a whole book, letters and digits only, for telling two copies of one text apart from two texts.
+local function BookWords(base)
+    local pages = SpeakStone_BookTexts and SpeakStone_BookTexts[base]
+    if type(pages) ~= "table" then return nil end
+    local parts = {}
+    for i, text in ipairs(pages) do parts[i] = tostring(text) end
+    return (table.concat(parts, " "):lower():gsub("[^%w]+", ""))
+end
+
+-- Two copies of one text: the same words, or (for a text of some length) the same but for a stretch of it, such as
+-- a name reworded or a page one copy lacks. `a` and `b` come from BookWords.
+local function SameBookText(a, b)
+    if a == b then return true end
+    local short, long = a, b
+    if #short > #long then short, long = long, short end
+    local n, m = #short, #long
+    if n < 60 then return false end
+    local head = 0
+    while head < n and short:byte(head + 1) == long:byte(head + 1) do head = head + 1 end
+    local tail = 0
+    while tail < n - head and short:byte(n - tail) == long:byte(m - tail) do tail = tail + 1 end
+    return head + tail >= n * 0.85
+end
+
+-- The Books list from the book clips ({ base, pages }): one row per name. Copies of the same text under one name
+-- (a statue's plate recorded in three places) are dropped, the fullest kept; different texts under one name (twenty
+-- fortunes, a dozen placards) become the pages of one book, each text's pages in turn. Returns the rows, sorted by
+-- name, and [clip base] = row for every base, a dropped copy's included (a Recent or Favourites key still opens).
+-- A row is { kind = "book", book = { base, leaves = { { base, page, first } } } }: `first` is a text's opening page.
+local function BuildBooks(raw)
+    local groups, order = {}, {}
+    for _, item in ipairs(raw or {}) do
+        local key = BookFold(BookName(item.base))
+        if key == "" then key = item.base end
+        local group = groups[key]
+        if not group then
+            group = {}
+            groups[key] = group
+            order[#order + 1] = group
+        end
+        group[#group + 1] = item
+    end
+    local rows, byBase = {}, {}
+    for _, group in ipairs(order) do
+        local kept = group
+        if #group > 1 then
+            local words = {}
+            for _, item in ipairs(group) do words[item] = BookWords(item.base) end
+            table.sort(group, function(a, b)
+                local la, lb = words[a] and #words[a] or -1, words[b] and #words[b] or -1
+                if la ~= lb then return la > lb end
+                return a.base < b.base
+            end)
+            kept = {}
+            for _, item in ipairs(group) do
+                local copy = false
+                if words[item] then
+                    for _, other in ipairs(kept) do
+                        if words[other] and SameBookText(words[item], words[other]) then copy = true break end
+                    end
+                end
+                if not copy then kept[#kept + 1] = item end
+            end
+            table.sort(kept, function(a, b) return a.base < b.base end)
+        end
+        -- The row goes by a base with a real title where one of them has it ("message_in_a_bottle" has none).
+        local lead = kept[1]
+        for _, item in ipairs(kept) do
+            if SpeakStone_BookTitles and SpeakStone_BookTitles[item.base] then lead = item break end
+        end
+        local book = { base = lead.base, leaves = {} }
+        for _, item in ipairs(kept) do
+            for i, page in ipairs(item.pages or {}) do
+                book.leaves[#book.leaves + 1] = { base = item.base, page = page, first = i == 1 }
+            end
+        end
+        local row = { kind = "book", book = book, sortKey = BookName(lead.base):lower() }
+        rows[#rows + 1] = row
+        for _, item in ipairs(group) do byBase[item.base] = row end
+    end
+    table.sort(rows, function(a, b)
+        if a.sortKey ~= b.sortKey then return a.sortKey < b.sortKey end
+        return a.book.base < b.book.base
+    end)
+    return rows, byBase
+end
+addon.GuideBuildBooks = BuildBooks
+
+-- The book clips of every installed pack, without the quest and greeting index (SpeakStone_Main.lua's is some 15 MB
+-- with a full pack set, and the Books section needs none of it). nil when the packs' tables are not to hand.
+local function WalkBooks()
+    if type(addon.soundSources) ~= "table" then return nil end
+    local books, byBase, seen = {}, {}, {}
+    for _, soundLengths in pairs(addon.soundSources) do
+        if type(soundLengths) == "table" then
+            for soundFile in pairs(soundLengths) do
+                if soundFile:find("_page", 1, true) and not soundFile:find("^npc%d+_gossip") then
+                    local base, pageStr = soundFile:match("^(.-)_page(%d+)%.")
+                    if base then
+                        local book = byBase[base]
+                        if not book then
+                            book = { base = base, pages = {} }
+                            byBase[base] = book
+                            seen[base] = {}
+                            books[#books + 1] = book
+                        end
+                        local page = tonumber(pageStr)
+                        if not seen[base][page] then
+                            seen[base][page] = true
+                            book.pages[#book.pages + 1] = page
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for _, book in ipairs(books) do table.sort(book.pages) end
+    table.sort(books, function(a, b) return a.base < b.base end)
+    return books
+end
+
+-- Each installed pack and how many clips it has, without the index (the Voice packs section).
+local function WalkPacks()
+    if type(addon.soundSources) ~= "table" then return nil end
+    local packs = {}
+    for name, soundLengths in pairs(addon.soundSources) do
+        if type(soundLengths) == "table" then
+            local clips = 0
+            for _ in pairs(soundLengths) do clips = clips + 1 end
+            if clips > 0 then packs[#packs + 1] = { name = name, clips = clips } end
+        end
+    end
+    table.sort(packs, function(a, b) return a.name < b.name end)
+    return packs
+end
+
 -- --------------------------------------------------------------------------
 -- Rows of every kind share one list in the Favourites and Recent tabs, so a
 -- row says what it is by its shape rather than by the tab it is in.
@@ -272,16 +460,17 @@ local EXPANSION_NAMES = {
     Cataclysm = "Cataclysm", MistsofPandaria = "Mists of Pandaria", WarlordsofDraenor = "Warlords of Draenor",
     Legion = "Legion", BattleforAzeroth = "Battle for Azeroth", Shadowlands = "Shadowlands",
     Dragonflight = "Dragonflight", TheWarWithin = "The War Within", Midnight = "Midnight",
-    Chatter = "Chatter and greetings",
+    Chatter = "Chatter and greetings", Lore = "Lore stories",
 }
 -- WoW Forever has no expansions: its quests sit under the pack they shipped in.
-local FOREVER_PACK_NAMES = { Audio_Pack1 = "Audio Pack 1", Audio_Pack2 = "Audio Pack 2", Audio_Pack3 = "Audio Pack 3", Chatter = "Chatter and greetings" }
+local FOREVER_PACK_NAMES = { Audio_Pack1 = "Audio Pack 1", Audio_Pack2 = "Audio Pack 2", Audio_Pack3 = "Audio Pack 3", Chatter = "Chatter and greetings",
+                             Pack_Lore = "Lore stories" }
 local EXPANSION_ORDER = {
     "Classic", "The Burning Crusade", "Wrath of the Lich King", "Cataclysm", "Mists of Pandaria",
     "Warlords of Draenor", "Legion", "Battle for Azeroth", "Shadowlands", "Dragonflight", "The War Within",
-    "Midnight", "Chatter and greetings", "WoW Forever", "Other",
+    "Midnight", "Chatter and greetings", "Lore stories", "WoW Forever", "Other",
 }
-local FOREVER_ORDER = { "Audio Pack 1", "Audio Pack 2", "Audio Pack 3", "Chatter and greetings", "WoW Forever", "Other" }
+local FOREVER_ORDER = { "Audio Pack 1", "Audio Pack 2", "Audio Pack 3", "Chatter and greetings", "Lore stories", "WoW Forever", "Other" }
 if addon.IS_FOREVER then EXPANSION_ORDER = FOREVER_ORDER end
 local EXPANSION_RANK = {}
 for rank, name in ipairs(EXPANSION_ORDER) do EXPANSION_RANK[name] = rank end
@@ -352,7 +541,8 @@ local function GroupLess(a, b)
 end
 
 local function TopLess(a, b)
-    local ra, rb = EXPANSION_RANK[a.label] or CONTINENT_RANK[a.label], EXPANSION_RANK[b.label] or CONTINENT_RANK[b.label]
+    local ra = EXPANSION_RANK[a.label] or CONTINENT_RANK[a.label] or BOOK_RANK[a.label]
+    local rb = EXPANSION_RANK[b.label] or CONTINENT_RANK[b.label] or BOOK_RANK[b.label]
     if ra and rb then return ra < rb end
     if ra then return true end
     if rb then return false end
@@ -363,14 +553,19 @@ end
 local GROUPINGS = {
     quests = { { "expansion", addon.IS_FOREVER and "Pack" or "Expansion" }, { "zone", "Zone" }, { "npc", "NPC" }, { "quest", "Quest" } },
     gossip = { { "expansion", addon.IS_FOREVER and "Pack" or "Expansion" }, { "npc", "NPC" } },
+    -- Books (owner, 2026-12-08: "a better way to show the books, not just A to Z ... what kind of book you'd like
+    -- to listen to"). By kind only when BookTexts.lua carries the kinds.
+    books = { { "length", "Length" }, { "az", "A to Z" } },
 }
+if type(rawget(_G, "SpeakStone_BookKinds")) == "table" then table.insert(GROUPINGS.books, 1, { "kind", "Kind" }) end
 addon.GuideGroupings = GROUPINGS
 
 -- The two levels an entry sits under, by tab and grouping:
 --   quests / expansion   expansion > zone > quest        quests / zone   continent > zone > quest
 --   quests / npc         first letter > giver > quest    quests / quest  first letter > quest
 --   gossip / expansion   expansion > first letter > line  gossip / npc    first letter > NPC > line
---   books                first letter > book
+--   books / kind         kind of writing > book          books / length  how long > book
+--   books / az           first letter > book
 local function Levels(mode, groupBy, entry)
     if mode == "quests" then
         local id = entry.id
@@ -390,7 +585,14 @@ local function Levels(mode, groupBy, entry)
         end
         return FirstLetter(name), name or ("NPC " .. entry.npcID)
     end
-    return FirstLetter(BookName(entry.book.base)), nil
+    local book = entry.book
+    if groupBy ~= "kind" and groupBy ~= "length" and groupBy ~= "az" then groupBy = GROUPINGS.books[1][1] end
+    if groupBy == "length" then
+        return BookLength(#(book.leaves or book.pages or {})), nil
+    elseif groupBy == "kind" then
+        return BookKind(book.base), nil
+    end
+    return FirstLetter(BookName(book.base)), nil
 end
 
 -- mode: "quests", "gossip" or "books". groupBy: see GROUPINGS. heardFilter: nil, "heard" or "new" (quests only).
@@ -435,6 +637,18 @@ local function BuildTree(mode, list, heardFilter, groupBy)
     return tops
 end
 
+-- A leaf row: { entry = <entry> } with its kind and depth read through a shared metatable. Expand all made one row
+-- per quest (34k), and a table with one field of its own is 96 bytes against 216 for three (2026-12-10).
+local LEAF_META = {}
+local function LeafRow(entry, depth)
+    local meta = LEAF_META[depth]
+    if not meta then
+        meta = { __index = { kind = "leaf", depth = depth } }
+        LEAF_META[depth] = meta
+    end
+    return setmetatable({ entry = entry }, meta)
+end
+
 -- The visible rows, top to bottom: open nodes show what is inside them.
 local function Flatten(tops, expanded, forceOpen)
     local rows = {}
@@ -447,12 +661,12 @@ local function Flatten(tops, expanded, forceOpen)
                 rows[#rows + 1] = { kind = "group", node = group, depth = 1, open = groupOpen }
                 if groupOpen then
                     for _, entry in ipairs(group.entries) do
-                        rows[#rows + 1] = { kind = "leaf", entry = entry, depth = 2 }
+                        rows[#rows + 1] = LeafRow(entry, 2)
                     end
                 end
             end
             for _, entry in ipairs(top.entries) do
-                rows[#rows + 1] = { kind = "leaf", entry = entry, depth = 1 }
+                rows[#rows + 1] = LeafRow(entry, 1)
             end
         end
     end
@@ -515,6 +729,16 @@ function addon.GuidePackRows(installedPacks)
                     row.have = row.have + 1
                     row.clips = row.clips + clips
                 end
+            end
+            -- An optional extra (the Lore pack): listed, never counted in "N of M installed" nor shown as missing.
+            for _, short in ipairs(family.optional or {}) do
+                local name = family.prefix .. short
+                seen[name] = true
+                local row = Row(ExpansionOf(name))
+                local clips = installed[name]
+                row.optional = true
+                row.parts[#row.parts + 1] = { installed = clips ~= nil, clips = clips or 0 }
+                row.clips = row.clips + (clips or 0)
             end
         end
     end
@@ -614,14 +838,27 @@ local ROWS_SHOWN = 17      -- the most rows the quest tab shows (it has the most
 local ROWS_MAX = 19        -- rows built: favourites and recent have no controls and show the most
 local ROW_H = 24
 local LIST_WIDTH = 350
-local WINDOW_W, WINDOW_H = 900, 620
+-- The rail of sections (Journal.lua) is a column inside the window's left edge; everything else starts right of it.
+local RAIL_W = 100
+local WINDOW_W, WINDOW_H = 900 + RAIL_W, 620
+-- Places and Dungeons & bosses: the lore sections, drawn by LoreBook.lua in place of the list and the page.
+local function IsLore(mode)
+    return mode == "places" or mode == "dungeons"
+end
+local SEARCH_HINTS = {
+    quests = "Search quest, NPC, zone, ID, race or sex...",
+    gossip = "Search NPC ID, name, race or sex...",
+    books = "Search book name...",
+    favourites = "Search favourites...",
+    recent = "Search recently played...",
+}
 
 local function BuildUI()
     local frame = addon.UIK.Window("SpeakStoneAudioLibraryUI", WINDOW_W, WINDOW_H, "SpeakStone Journal")
     tinsert(UISpecialFrames, "SpeakStoneAudioLibraryUI")
     local function Colours() return addon.Theme().ui end
 
-    -- Sections: the Journal's rail (Journal.lua) down the window's left side picks them. The buttons across
+    -- Sections: the Journal's rail (Journal.lua), a column inside the window's left edge, picks them. The buttons across
     -- the top are kept, hidden, as the fallback when the rail is not there (a harness, an old Journal.lua).
     frame.tabs = {}
     local TAB_ORDER = {
@@ -633,15 +870,18 @@ local function BuildUI()
     for _, t in ipairs(TAB_ORDER) do
         local width = t[1] == "packs" and 96 or 80
         local tab = addon.UIK.Button(frame, t[2], width, 24)
-        tab:SetPoint("TOPLEFT", frame, "TOPLEFT", tabX, -44)
+        tab:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + tabX, -44)
         tabX = tabX + width + 4
         frame.tabs[t[1]] = tab
         frame.SECTION_TITLES[t[1]] = t[2]
     end
+    frame.SECTION_TITLES.places = "Places"
+    frame.SECTION_TITLES.dungeons = "Dungeons & bosses"
+    frame.RAIL_W = RAIL_W
 
     -- With the rail, the row the tabs used holds the section's name and "Play as one story".
     frame.sectionTitle = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    frame.sectionTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -48)
+    frame.sectionTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 18, -48)
     frame.storyButton = addon.UIK.Button(frame, "Play as one story", 150, 24, function()
         if frame.story then
             frame:StopAudio()
@@ -673,29 +913,36 @@ local function BuildUI()
 
     -- Search and the quest filters.
     local searchBox = addon.UIK.EditBox(frame, LIST_WIDTH, "Search quest, NPC, zone, ID, race or sex...")
-    searchBox:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -78)
+    searchBox:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 16, -78)
     searchBox:SetMaxLetters(60)
     frame.searchBox = searchBox
     searchBox.Instructions = { SetText = function(_, text) searchBox:SetHint(text) end }
 
     -- Group by: how the tree is organised. Which choices there are depends on the tab.
     frame.groupBy = (SpeakStone_MainDB and SpeakStone_MainDB.guideGroupBy) or "expansion"
+    -- The Books section keeps its own choice (its groupings are not the quests').
+    frame.bookGroupBy = (SpeakStone_MainDB and SpeakStone_MainDB.guideBookGroupBy) or GROUPINGS.books[1][1]
     frame.groupButtons = {}
     local groupLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     groupLabel.ssRole = false
-    groupLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -111)
+    groupLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 18, -111)
     groupLabel:SetText("Group by")
     frame.groupLabel = groupLabel
     for i = 1, 4 do
         local button = addon.UIK.Button(frame, "", 70, 22, function(self)
-            frame.groupBy = self.value
-            if SpeakStone_MainDB then SpeakStone_MainDB.guideGroupBy = self.value end
+            if frame.mode == "books" then
+                frame.bookGroupBy = self.value
+                if SpeakStone_MainDB then SpeakStone_MainDB.guideBookGroupBy = self.value end
+            else
+                frame.groupBy = self.value
+                if SpeakStone_MainDB then SpeakStone_MainDB.guideGroupBy = self.value end
+            end
             frame.expanded = {}
             frame:UpdateFilters()
             frame.treeDirty = true
             frame:UpdateList()
         end)
-        button:SetPoint("TOPLEFT", frame, "TOPLEFT", 78 + (i - 1) * 74, -106)
+        button:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 78 + (i - 1) * 74, -106)
         frame.groupButtons[i] = button
     end
 
@@ -709,15 +956,15 @@ local function BuildUI()
             frame.treeDirty = true
             frame:UpdateList()
         end)
-        button:SetPoint("TOPLEFT", frame, "TOPLEFT", 16 + filterX, -134)
+        button:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 16 + filterX, -134)
         filterX = filterX + f[3] + 4
         button.value = f[1]
         frame.filterButtons[i] = button
     end
     frame.expandAll = addon.UIK.Button(frame, "Expand all", 78, 22, function() frame:SetAllOpen(true) end)
-    frame.expandAll:SetPoint("TOPRIGHT", frame, "TOPLEFT", 16 + 350 - 84, -134)
+    frame.expandAll:SetPoint("TOPRIGHT", frame, "TOPLEFT", RAIL_W + 16 + 350 - 84, -134)
     frame.collapseAll = addon.UIK.Button(frame, "Collapse all", 80, 22, function() frame:SetAllOpen(false) end)
-    frame.collapseAll:SetPoint("TOPRIGHT", frame, "TOPLEFT", 16 + 350, -134)
+    frame.collapseAll:SetPoint("TOPRIGHT", frame, "TOPLEFT", RAIL_W + 16 + 350, -134)
 
     function frame:SetAllOpen(open)
         wipe(self.expanded)
@@ -736,13 +983,14 @@ local function BuildUI()
     function frame:UpdateFilters()
         local mode = self.mode or "quests"
         local choices = addon.GuideGroupings[mode]
+        local field = mode == "books" and "bookGroupBy" or "groupBy"
         -- A grouping the tab does not offer falls back to its first.
         if choices then
             local offered = false
             for _, c in ipairs(choices) do
-                if c[1] == self.groupBy then offered = true end
+                if c[1] == self[field] then offered = true end
             end
-            if not offered then self.groupBy = choices[1][1] end
+            if not offered then self[field] = choices[1][1] end
         end
         for i, button in ipairs(self.groupButtons) do
             local c = choices and choices[i]
@@ -750,7 +998,7 @@ local function BuildUI()
             if c then
                 button.value = c[1]
                 button:SetText(c[2])
-                button:SetSelected(c[1] == self.groupBy)
+                button:SetSelected(c[1] == self[field])
             end
         end
         self.groupLabel:SetShown(choices ~= nil)
@@ -762,26 +1010,27 @@ local function BuildUI()
         self.expandAll:SetShown(tree)
         self.collapseAll:SetShown(tree)
         -- Open / close everything sits on the group row when there is no filter row, else beside the filters.
-        local controlsY = (mode == "books") and -106 or -134
+        local controlsY = -134
         self.expandAll:ClearAllPoints()
-        self.expandAll:SetPoint("TOPRIGHT", self, "TOPLEFT", 16 + 350 - 84, controlsY)
+        self.expandAll:SetPoint("TOPRIGHT", self, "TOPLEFT", RAIL_W + 16 + 350 - 84, controlsY)
         self.collapseAll:ClearAllPoints()
-        self.collapseAll:SetPoint("TOPRIGHT", self, "TOPLEFT", 16 + 350, controlsY)
+        self.collapseAll:SetPoint("TOPRIGHT", self, "TOPLEFT", RAIL_W + 16 + 350, controlsY)
         -- The list starts under whatever controls this tab has.
-        local top = (mode == "quests" or mode == "gossip") and -164 or (mode == "books" and -138 or -110)
+        local top = tree and -164 or -110
         self.listFrame:ClearAllPoints()
-        self.listFrame:SetPoint("TOPLEFT", self, "TOPLEFT", 16, top)
+        self.listFrame:SetPoint("TOPLEFT", self, "TOPLEFT", RAIL_W + 16, top)
         local rows = math.min(ROWS_MAX, math.floor((572 + top) / ROW_H))
         self.rowsShown = rows
         self.listFrame:SetSize(LIST_WIDTH, rows * ROW_H)
         self.scroll:SetHeight(rows * ROW_H)
-        -- The Voice packs tab replaces the list and the page with its own view.
-        local packs = mode == "packs"
-        self.listFrame:SetShown(not packs)
-        self.page:SetShown(not packs)
-        self.searchBox:SetShown(not packs)
-        self.countText:SetShown(not packs)
-        if packs then
+        -- The Voice packs tab replaces the list and the page with its own view; so do the two lore sections.
+        local packs, lore = mode == "packs", IsLore(mode)
+        local own = packs or lore
+        self.listFrame:SetShown(not own)
+        self.page:SetShown(not own)
+        self.searchBox:SetShown(not own)
+        self.countText:SetShown(not own)
+        if own then
             self.scroll:Hide()
             self.groupLabel:Hide()
             for _, button in ipairs(self.groupButtons) do button:Hide() end
@@ -790,11 +1039,12 @@ local function BuildUI()
             self.collapseAll:Hide()
         end
         self.packsView:SetShown(packs)
+        self.loreHost:SetShown(lore)
     end
 
     -- The list: rows of the tree, drawn a screenful at a time.
     local listFrame = CreateFrame("Frame", nil, frame)
-    listFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -164)
+    listFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 16, -164)
     listFrame:SetSize(LIST_WIDTH, ROWS_SHOWN * ROW_H)
     frame.rowsShown = ROWS_SHOWN
     listFrame.bg = listFrame:CreateTexture(nil, "BACKGROUND")
@@ -848,7 +1098,7 @@ local function BuildUI()
 
     -- Bottom bar
     local countText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    countText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 18, 18)
+    countText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", RAIL_W + 18, 18)
     countText:SetJustifyH("LEFT")
     countText.ssRole = false
     frame.countText = countText
@@ -866,7 +1116,7 @@ local function BuildUI()
 
     -- The page on the right
     local page = CreateFrame("Frame", nil, frame)
-    page:SetPoint("TOPLEFT", frame, "TOPLEFT", 392, -78)
+    page:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 392, -78)
     page:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 44)
     page.bg = page:CreateTexture(nil, "BACKGROUND")
     page.bg:SetAllPoints()
@@ -885,13 +1135,26 @@ local function BuildUI()
 
     -- The Voice packs tab: every pack there should be, per expansion, with a tick when it is installed.
     local packsView = CreateFrame("Frame", nil, frame)
-    packsView:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -78)
+    packsView:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 16, -78)
     packsView:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 44)
     packsView.bg = packsView:CreateTexture(nil, "BACKGROUND")
     packsView.bg:SetAllPoints()
     packsView.border = addon.UIK.MakeBorder(packsView)
     packsView:Hide()
     frame.packsView = packsView
+
+    -- The rail's column (Journal.lua fills it with the sections), and where the lore sections draw their list and
+    -- storybook page (LoreBook.lua): the same place the list and the page have.
+    local railArea = CreateFrame("Frame", nil, frame)
+    railArea:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -40)
+    railArea:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 12)
+    railArea:SetWidth(RAIL_W - 4)
+    frame.railArea = railArea
+    local loreHost = CreateFrame("Frame", nil, frame)
+    loreHost:SetPoint("TOPLEFT", frame, "TOPLEFT", RAIL_W + 16, -78)
+    loreHost:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 44)
+    loreHost:Hide()
+    frame.loreHost = loreHost
     packsView.summary = Text(packsView, "GameFontNormalLarge", 700)
     packsView.summary:SetPoint("TOPLEFT", packsView, "TOPLEFT", 20, -16)
     packsView.hint = Text(packsView, "GameFontHighlightSmall", 820)
@@ -929,8 +1192,12 @@ local function BuildUI()
     local PARTIAL = "Interface\\RaidFrame\\ReadyCheck-Waiting"
     function frame:RefreshPacks()
         local ui = Colours()
-        local index = addon.GetAudioIndex and addon.GetAudioIndex()
-        local rows, have, total, clips = addon.GuidePackRows(index and index.packs)
+        local installed = WalkPacks()
+        if not installed then
+            local index = addon.GetAudioIndex and addon.GetAudioIndex()
+            installed = index and index.packs
+        end
+        local rows, have, total, clips = addon.GuidePackRows(installed)
         packsView.bg:SetColorTexture(ui.inset[1], ui.inset[2], ui.inset[3], ui.inset[4])
         packsView.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 0.6)
         local good = addon.Theme().light and "|cff1b6b2a" or "|cff4fd16f"
@@ -956,11 +1223,17 @@ local function BuildUI()
                     row.stripe:SetColorTexture(0, 0, 0, 0)
                 end
                 local all, none = data.have == data.total, data.have == 0
-                row.icon:SetTexture(all and TICK or (none and CROSS or PARTIAL))
+                local extra = data.optional and data.parts[1] and data.parts[1].installed
+                row.icon:SetTexture(data.optional and (extra and TICK or PARTIAL) or all and TICK or (none and CROSS or PARTIAL))
                 row.name:SetText(data.label)
                 row.name:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
                 local parts = {}
-                if #data.parts > 1 or (data.parts[1] and data.parts[1].label) then
+                if data.optional then
+                    -- Optional: never "missing". Not installed says what it adds.
+                    local dim = string.format("|cff%02x%02x%02x", ui.dim[1] * 255, ui.dim[2] * 255, ui.dim[3] * 255)
+                    parts[1] = extra and (good .. "Installed|r")
+                        or (dim .. "Optional extra: a told story for zones, areas, dungeons and bosses|r")
+                elseif #data.parts > 1 or (data.parts[1] and data.parts[1].label) then
                     for _, part in ipairs(data.parts) do
                         local name = part.label or "Installed"
                         parts[#parts + 1] = part.installed and (good .. name .. "|r") or (bad .. name .. " (missing)|r")
@@ -999,7 +1272,7 @@ local function BuildUI()
         if DB_NoReadAlong and DB_NoReadAlong() then return end
         if not target.tokens then
             target.tokens, target.spoken, target.words = ReadTokens(target.plain,
-                addon.ClipNarrated and addon.ClipNarrated(self.playFile))
+                addon.ClipNarrated and addon.ClipNarrated(self.playFile, target.plain))
             target.times, target.starts = addon.SubtitleTiming(target.words, duration, self.playFile)
         end
         local elapsed = self:PlayClock() - started
@@ -1176,9 +1449,10 @@ local function BuildUI()
         return duration
     end
 
-    function frame:GetPageDuration(book, page)
-        if not addon.FindSound then return nil end
-        local _, _, duration = addon.FindSound({ book.base .. "_page" .. page })
+    function frame:GetPageDuration(book, index)
+        local leaf = book.leaves[index]
+        if not leaf or not addon.FindSound then return nil end
+        local _, _, duration = addon.FindSound({ leaf.base .. "_page" .. leaf.page })
         return duration
     end
 
@@ -1204,8 +1478,14 @@ local function BuildUI()
     -- the same packs to count clips. This used to repeat that walk with its
     -- own string match per clip -- tens of thousands of them -- for an answer
     -- the other pass had already worked out.
+    --
+    -- Memory (owner, 2026-12-08: "memory usage high", 75 MB with the Journal open): that index is some 15 MB with
+    -- a full pack set, and the lists made from it here were 6 MB more. So the Books section reads only the book
+    -- clips (isIndexed = "books"), the lore sections and Voice packs hold no index at all (DropIndex), and a saved
+    -- key is looked up when asked for (EntryFor), not kept in a map of every quest and greeting.
     function frame:BuildIndex(force)
-        if self.isIndexed and not force then
+        local want = (self.mode == "books") and "books" or "all"
+        if not force and (self.isIndexed == "all" or self.isIndexed == want) then
             return
         end
 
@@ -1213,8 +1493,10 @@ local function BuildUI()
 
         local quests = {}
         local gossip = {}
-        local books = {}
-        if addon.GetAudioIndex then
+        local rawBooks
+        if want == "books" then rawBooks = WalkBooks() end
+        if not rawBooks and addon.GetAudioIndex then
+            want = "all"
             local audioIndex = addon.GetAudioIndex()
             for _, entry in pairs(audioIndex.quests) do
                 table.insert(quests, entry)
@@ -1224,25 +1506,18 @@ local function BuildUI()
             for _, entry in ipairs(audioIndex.gossip) do
                 table.insert(gossip, entry)
             end
-            -- Books tab: one row per book. Its pages are shown in the book
-            -- view (owner, 2026-09-28: "a book with pages"). Only book clips.
-            for _, book in ipairs(audioIndex.books or {}) do
-                table.insert(books, { kind = "book", book = book })
-            end
+            rawBooks = audioIndex.books
         end
         table.sort(quests, function(a, b) return a.id < b.id end)
 
         self.allQuests = quests
         self.allGossip = gossip
-        self.allBooks = books
-        -- Lookups for the Favourites and Recent tabs, which hold keys.
-        local byKey = {}
-        for _, e in ipairs(quests) do byKey[EntryKey(e)] = e end
-        for _, e in ipairs(gossip) do byKey[EntryKey(e)] = e end
-        for _, e in ipairs(books) do byKey[EntryKey(e)] = e end
-        self.entryByKey = byKey
+        -- Books: one row per name, its pages in the book view (owner, 2026-09-28: "a book with pages"; 2026-12-08:
+        -- same-name books were one row each and copies of one text were listed twice).
+        self.allBooks, self.bookByBase = BuildBooks(rawBooks)
+        self.gossipByKey = nil
         self.keyedList = nil
-        self.isIndexed = true
+        self.isIndexed = want
         self.filteredList = nil
         -- A rebuilt index invalidates the narrowing below, which assumes the
         -- previous result was drawn from the same library.
@@ -1255,10 +1530,53 @@ local function BuildUI()
     local function KeyedList(keys)
         local out = {}
         for _, key in ipairs(keys or {}) do
-            local e = frame.entryByKey and frame.entryByKey[key]
+            local e = frame:EntryFor(key)
             if e then out[#out + 1] = e end
         end
         return out
+    end
+
+    -- The row a saved key ("q:<id>", "g:<npc>:<n>", "b:<book>") stands for, or nil when its clips are not installed.
+    -- Needs the whole index (the Favourites and Recent sections build it).
+    function frame:EntryFor(key)
+        if type(key) ~= "string" then return nil end
+        local base = key:match("^b:(.+)$")
+        if base then return self.bookByBase and self.bookByBase[base] end
+        if self.isIndexed ~= "all" then return nil end
+        local id = tonumber(key:match("^q:(%d+)$") or "")
+        if id then
+            local index = addon.GetAudioIndex and addon.GetAudioIndex()
+            return index and index.quests and index.quests[id] or nil
+        end
+        if key:find("^g:") then
+            -- Greetings have no lookup by key in the index: one is made the first time a greeting's key is asked.
+            if not self.gossipByKey then
+                local map = {}
+                for _, e in ipairs(self.allGossip or {}) do map[EntryKey(e)] = e end
+                self.gossipByKey = map
+            end
+            return self.gossipByKey[key]
+        end
+        return nil
+    end
+
+    -- Lets go of the lists and of SpeakStone_Main.lua's index: on closing, and on turning to a section that needs
+    -- neither (the lore sections, Voice packs).
+    function frame:DropIndex()
+        CancelFilter()
+        self.allQuests, self.allGossip, self.allBooks = nil, nil, nil
+        self.bookByBase, self.gossipByKey, self.keyedList = nil, nil, nil
+        self.filteredList, self.lastQuery, self.lastResult = nil, nil, nil
+        self.flat, self.tree, self.selectedEntry, self.selectedNode = nil, nil, nil, nil
+        -- The rows on screen point into the tree, and through it at every quest of the groups they showed.
+        for _, row in ipairs(self.rows or {}) do row.rowData = nil end
+        self.isIndexed = false
+        bookKindOf = nil
+        -- A search fills the title cache with every quest's title (34k on 2026-12-10); kept after closing, it held
+        -- megabytes for nothing.
+        wipe(titleCache)
+        wipe(titleMisses)
+        if addon.ReleaseAudioIndex then addon.ReleaseAudioIndex() end
     end
 
     -- The list BuildIndex/FilterList/UpdateList operate on for the current
@@ -1287,9 +1605,7 @@ local function BuildUI()
     -- of them and a client frozen for seconds, so the pass takes a slice of
     -- each frame and yields, filling the list in as it goes.
     function frame:FilterList(query)
-        if not self.allQuests then
-            self:BuildIndex()
-        end
+        self:BuildIndex()
         CancelFilter()
 
         if self.scroll then
@@ -1324,7 +1640,10 @@ local function BuildUI()
 
         local words = {}
         for word in cleanQuery:gmatch("%S+") do words[#words + 1] = word end
-        local state = { query = cleanQuery, words = words, source = startingList, index = 1, results = {} }
+        -- IDs are matched only by a query that is a number: index entries keep no ID string (memory, 2026-12-10), and
+        -- making one per entry on every keystroke would be garbage for nothing.
+        local state = { query = cleanQuery, words = words, source = startingList, index = 1, results = {},
+                        isNumber = cleanQuery:find("^%d+$") ~= nil }
         activeFilter = state
         self.filteredList = state.results
         self.filtering = true
@@ -1345,20 +1664,18 @@ local function BuildUI()
                 local entryKind = EntryKind(entry)
                 if entryKind == "book" then
                     -- A book matches by name; its page rows come with it.
-                    if BookName(entry.book.base):lower():find(needle, 1, true) then
+                    if (entry.sortKey or BookName(entry.book.base):lower()):find(needle, 1, true) then
                         results[#results + 1] = entry
                     end
                 elseif entryKind == "gossip" then
-                    local idStr = entry.npcIDStr or tostring(entry.npcID)
                     local name = SpeakStone_NPCNames and SpeakStone_NPCNames[entry.npcID]
-                    if idStr:find(needle, 1, true)
+                    if (state.isNumber and tostring(entry.npcID):find(needle, 1, true))
                         or (name and name:lower():find(needle, 1, true))
                         or VoiceMatches(GetVoice("npc", entry.npcID), state.words) then
                         results[#results + 1] = entry
                     end
                 else
-                    local idStr = entry.idStr or tostring(entry.id)
-                    if idStr:find(needle, 1, true) then
+                    if state.isNumber and tostring(entry.id):find(needle, 1, true) then
                         results[#results + 1] = entry
                     else
                         local title = GetQuestTitle(entry.id)
@@ -1492,6 +1809,9 @@ local function BuildUI()
     view:SetAllPoints()
     view:EnableMouse(true)
     view:Hide()
+    -- The paper. On a light theme (Parchment) the window is paper already, so the book lies on the page's own ground
+    -- as a quest does (owner 2026-12-08: a pale box on the parchment window "seems weird"); on a dark theme it is a
+    -- lit page, as it was.
     local parchment = view:CreateTexture(nil, "BACKGROUND")
     parchment:SetAllPoints()
     parchment:SetColorTexture(0.87, 0.79, 0.62, 1)
@@ -1499,52 +1819,78 @@ local function BuildUI()
     edge:SetPoint("TOPLEFT", 6, -6)
     edge:SetPoint("BOTTOMRIGHT", -6, 6)
     edge:SetColorTexture(0.93, 0.87, 0.73, 1)
+    -- The page's own size (its anchors in the window), as LoreBook.lua's page: the scroll range is worked out from it.
+    local BOOK_W, BOOK_H = WINDOW_W - RAIL_W - 392 - 16, WINDOW_H - 78 - 44
+    local BOOK_MARGIN = 24
+    local BOOK_TEXT_W = BOOK_W - 2 * BOOK_MARGIN - 12
     local bTitle = view:CreateFontString(nil, "OVERLAY", "QuestTitleFontBlackShadow")
     bTitle.ssRole = false
     bTitle:SetPoint("TOP", view, "TOP", 0, -18)
-    bTitle:SetWidth(380)
+    bTitle:SetWidth(BOOK_W - 2 * 40)      -- clear of the favourite star in the corner
     if bTitle.SetMaxLines then bTitle:SetMaxLines(2) end
     bTitle:SetWordWrap(true)
     bTitle:SetTextColor(0.25, 0.16, 0.06)
     local bStatus = view:CreateFontString(nil, "OVERLAY", "GameFontBlackSmall")
     bStatus.ssRole = false
     bStatus:SetPoint("TOP", bTitle, "BOTTOM", 0, -4)
-    bStatus:SetWidth(380)
+    bStatus:SetWidth(BOOK_W - 2 * 40)
+    bStatus:SetTextColor(0.42, 0.31, 0.17)
+    local bRule = view:CreateTexture(nil, "ARTWORK")
+    bRule:SetHeight(1)
+    bRule:SetColorTexture(0.45, 0.32, 0.17, 0.45)
 
-    local textScroll = CreateFrame("ScrollFrame", nil, view, "UIPanelScrollFrameTemplate")
-    textScroll:SetPoint("TOPLEFT", view, "TOPLEFT", 24, -58)
-    textScroll:SetPoint("BOTTOMRIGHT", view, "BOTTOMRIGHT", -40, 118)
+    -- The page's words: scrolled by the wheel, and by a thin bar of our own that is there only when a page runs past
+    -- the foot (the game's scroll bar showed its arrows on every page, owner 2026-12-08).
+    local textScroll = CreateFrame("ScrollFrame", nil, view)
     local textChild = CreateFrame("Frame", nil, textScroll)
-    textChild:SetSize(400, 10)
+    textChild:SetSize(BOOK_TEXT_W, 10)
     textScroll:SetScrollChild(textChild)
-    local bText = textChild:CreateFontString(nil, "OVERLAY", "QuestFont")
-    bText.ssRole = false
-    bText:SetPoint("TOPLEFT", 0, 0)
-    bText:SetWidth(400)
-    bText:SetJustifyH("LEFT")
-    bText:SetJustifyV("TOP")
-    bText:SetTextColor(0.18, 0.12, 0.05)
+    -- As on a lore page (LoreBook.lua): a book's first page opens with a drop capital.
+    local bStory = addon.UIK.StoryText(textChild, BOOK_TEXT_W, "QuestFont", 3)
+    bStory:SetInk(0.18, 0.12, 0.05, 0.5, 0.13, 0.08)
+    local textBar = addon.UIK.VScroll(view, 100)
+    local textRange = 0
+    textBar:SetScript("OnValueChanged", function(_, v)
+        textScroll:SetVerticalScroll(math.max(0, math.min(textRange, v or 0)))
+    end)
+    textBar:Hide()
+    textScroll:EnableMouseWheel(true)
+    textScroll:SetScript("OnMouseWheel", function(_, delta)
+        textBar:SetValue(math.max(0, math.min(textRange, (textBar:GetValue() or 0) - delta * 40)))
+    end)
+    -- The read-along moves the page itself: the bar follows.
+    local barAcc = 0
+    view:SetScript("OnUpdate", function(_, dt)
+        barAcc = barAcc + (dt or 0)
+        if barAcc < 0.1 then return end
+        barAcc = 0
+        if textRange > 0 then
+            local at = textScroll:GetVerticalScroll() or 0
+            if math.abs(at - (textBar:GetValue() or 0)) > 1 then textBar:SetValue(at) end
+        end
+    end)
 
-    local bPage = view:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    -- The foot: one row, as on a lore page.
+    local bPage = view:CreateFontString(nil, "OVERLAY", "GameFontBlackSmall")
     bPage.ssRole = false
-    bPage:SetPoint("BOTTOM", view, "BOTTOM", 0, 86)
-    bPage:SetTextColor(0.3, 0.2, 0.08)
+    bPage:SetPoint("BOTTOM", view, "BOTTOM", 0, 46)
+    bPage:SetTextColor(0.42, 0.31, 0.17)
     local function Btn(label, w, point, x, y)
         local b = addon.UIK.Button(view, label, w, 24)
         b:SetPoint(point, view, point, x, y)
         return b
     end
-    local prevBtn = Btn("< Prev", 80, "BOTTOMLEFT", 20, 80)
-    local nextBtn = Btn("Next >", 80, "BOTTOMRIGHT", -20, 80)
-    local playPageBtn = Btn("Play page", 100, "BOTTOM", -56, 46)
-    local readBtn = Btn("Read book", 100, "BOTTOM", 56, 46)
-    local backBtn = Btn("Close book", 120, "BOTTOM", 0, 12)
+    local prevBtn = Btn("< Prev", 80, "BOTTOMLEFT", 16, 14)
+    local nextBtn = Btn("Next >", 80, "BOTTOMRIGHT", -16, 14)
+    local playPageBtn = Btn("Play page", 100, "BOTTOM", -54, 14)
+    local readBtn = Btn("Read book", 100, "BOTTOM", 54, 14)
 
     -- Book text as the player would see it: $B line breaks, and the player's
     -- own name / class / race / gendered words filled in.
     local function PageText(book, index)
-        local pages = SpeakStone_BookTexts and SpeakStone_BookTexts[book.base]
-        local t = pages and pages[book.pages[index]]
+        local leaf = book.leaves[index]
+        local pages = leaf and SpeakStone_BookTexts and SpeakStone_BookTexts[leaf.base]
+        local t = pages and pages[leaf.page]
         if not t or t == "" then
             return "|cff7a6a50(No text on file for this page.)|r"
         end
@@ -1580,33 +1926,70 @@ local function BuildUI()
     function frame:RefreshBook()
         if not view.book then return end
         local book, idx = view.book, view.index
-        bTitle:SetText(BookName(book.base))
-        local top = 18 + math.ceil(bTitle:GetStringHeight() or 20) + 4 + 14 + 6
-        textScroll:SetPoint("TOPLEFT", view, "TOPLEFT", 22, -math.max(58, top))
-        bPage:SetText(string.format("Page %d of %d", idx, #book.pages))
+        local light = addon.ThemeIsLight ~= nil and addon.ThemeIsLight() == true
+        parchment:SetShown(not light)
+        edge:SetShown(not light)
+        local name = BookName(book.base)
+        local many = #book.leaves > 1
+        bTitle:SetText(name)
+        -- The heading (name, what is playing, a rule), then the words down to the foot.
+        local top = 18 + math.ceil(bTitle:GetStringHeight() or 20) + 4 + 12 + 8
+        bRule:ClearAllPoints()
+        bRule:SetPoint("TOPLEFT", view, "TOPLEFT", BOOK_MARGIN, -top)
+        bRule:SetPoint("TOPRIGHT", view, "TOPRIGHT", -BOOK_MARGIN, -top)
+        top = top + 14
+        local foot = many and 68 or 50
+        textScroll:ClearAllPoints()
+        textScroll:SetPoint("TOPLEFT", view, "TOPLEFT", BOOK_MARGIN, -top)
+        textScroll:SetPoint("BOTTOMRIGHT", view, "BOTTOMRIGHT", -(BOOK_MARGIN + 12), foot)
+        local leaf = book.leaves[idx]
+        bPage:SetText(string.format("Page %d of %d", idx, #book.leaves))
         if view.shownIndex ~= idx or view.shownBook ~= book then
             view.plain = PageText(book, idx)
-            bText:SetText(view.plain)
-            textChild:SetHeight(math.max(10, bText:GetStringHeight() + 8))
+            -- A text's opening page: its name is in the heading, so a first line that repeats it is not shown, and
+            -- the words start with a drop capital (a row of several texts has one each).
+            local first = leaf ~= nil and leaf.first == true
+            local from = first and TitleSkip(view.plain, name) or 1
+            bStory:Set(view.plain, first and #view.plain - from + 1 >= 120, from)
+            view.textFrom = from
+            textChild:SetHeight(math.max(10, bStory.height + 8))
             textScroll:SetVerticalScroll(0)
+            textBar:SetValue(0)
             view.shownIndex, view.shownBook = idx, book
         end
-        local page = book.pages[idx]
-        if view.plain and not view.plain:find("|", 1, true) then
-            frame.readTarget = { fs = bText, plain = view.plain, key = "b:" .. book.base .. ":" .. page, scroll = textScroll,
+        local viewH = BOOK_H - top - foot
+        textRange = math.max(0, bStory.height + 8 - viewH)
+        textBar:ClearAllPoints()
+        textBar:SetPoint("TOPRIGHT", view, "TOPRIGHT", -12, -top)
+        textBar:SetHeight(math.max(20, viewH))
+        textBar:SetMinMaxValues(0, textRange)
+        textBar:SetShown(textRange > 0)
+        view.textRange = textRange
+        if leaf and view.plain and not view.plain:find("|", 1, true) then
+            frame.readTarget = { fs = bStory.fs, plain = view.plain, key = "b:" .. leaf.base .. ":" .. leaf.page, scroll = textScroll,
                 child = textChild, ink = { 0.18, 0.12, 0.05 }, light = true }
         else
             frame.readTarget = nil
         end
         local reading = activeBook == book and activeBookWhole
-        if activeBook == book and activeBookPage == book.pages[idx] then
-            bStatus:SetText(reading and "Reading the book..." or "Playing this page")
+        local here = activeBook == book and activeBookPage == idx
+        if here then
+            bStatus:SetText(reading and "Reading the book..." or (many and "Playing this page" or "Playing"))
         else
             bStatus:SetText(" ")
         end
         readBtn:SetText(reading and "Stop" or "Read book")
+        -- A page played on its own can be stopped where it was started.
+        playPageBtn:SetText((here and not reading) and "Stop" or (many and "Play page" or "Play"))
+        -- A one-page writing has no pages to turn and no book to read through: one button.
+        prevBtn:SetShown(many)
+        nextBtn:SetShown(many)
+        bPage:SetShown(many)
+        readBtn:SetShown(many)
+        playPageBtn:ClearAllPoints()
+        playPageBtn:SetPoint("BOTTOM", view, "BOTTOM", many and -54 or 0, 14)
         if idx > 1 then prevBtn:Enable() else prevBtn:Disable() end
-        if idx < #book.pages then nextBtn:Enable() else nextBtn:Disable() end
+        if idx < #book.leaves then nextBtn:Enable() else nextBtn:Disable() end
     end
 
     function frame:OpenBook(book, index)
@@ -1623,7 +2006,7 @@ local function BuildUI()
     local function Turn(delta)
         local book = view.book
         if not book then return end
-        local idx = math.max(1, math.min(#book.pages, view.index + delta))
+        local idx = math.max(1, math.min(#book.leaves, view.index + delta))
         if idx == view.index then return end
         view.index = idx
         -- Turning the page while the book is being read jumps the reading there.
@@ -1635,7 +2018,13 @@ local function BuildUI()
     prevBtn:SetScript("OnClick", function() Turn(-1) end)
     nextBtn:SetScript("OnClick", function() Turn(1) end)
     playPageBtn:SetScript("OnClick", function()
-        if view.book then frame:PlayBookPage(view.book, view.book.pages[view.index]) end
+        local book = view.book
+        if not book then return end
+        if activeBook == book and activeBookPage == view.index and not activeBookWhole then
+            frame:StopAudio()
+        else
+            frame:PlayBookPage(book, view.index)
+        end
     end)
     readBtn:SetScript("OnClick", function()
         if not view.book then return end
@@ -1645,19 +2034,20 @@ local function BuildUI()
             frame:PlayBook(view.book, view.index)
         end
     end)
-    backBtn:SetScript("OnClick", function() frame:CloseBook() end)
     -- The wheel scrolls the page's text; Prev/Next turn pages.
 
+    -- `index` counts the row's pages (book.leaves); a page's clip is its own text's "<base>_page<n>".
     local function StartBookPage(book, index, whole)
-        local page = book.pages[index]
-        if not page then return false end
+        local leaf = book.leaves[index]
+        if not leaf then return false end
+        local page = index
         local soundPath, duration
         if addon.FindSound then
-            local _, path, len = addon.FindSound({ book.base .. "_page" .. page })
+            local _, path, len = addon.FindSound({ leaf.base .. "_page" .. leaf.page })
             soundPath, duration = path, len
         end
         if not soundPath then
-            print("SpeakStone Journal: page " .. page .. " of '" .. BookName(book.base) .. "' not found")
+            print("SpeakStone Journal: page " .. index .. " of '" .. BookName(book.base) .. "' not found")
             return false
         end
         local player = PlayClip(soundPath, "Dialog")
@@ -1665,7 +2055,7 @@ local function BuildUI()
         if addon.NoteRecent then addon.NoteRecent("b:" .. book.base) end
         activeDebugSound = player
         activeBook, activeBookPage, activeBookWhole = book, page, whole
-        frame.playKey, frame.playStarted, frame.playDuration = "b:" .. book.base .. ":" .. page, GetTime(), tonumber(duration)
+        frame.playKey, frame.playStarted, frame.playDuration = "b:" .. leaf.base .. ":" .. leaf.page, GetTime(), tonumber(duration)
         frame.playFile = soundPath
         if view.book == book then
             view.index = index
@@ -1674,7 +2064,7 @@ local function BuildUI()
         bookTimer = C_Timer.NewTimer((tonumber(duration) or 5) + 0.4, function()
             bookTimer = nil
             if activeBook ~= book or activeBookPage ~= page then return end
-            if whole and book.pages[index + 1] then
+            if whole and book.leaves[index + 1] then
                 StartBookPage(book, index + 1, true)
             else
                 activeBook, activeBookPage, activeBookWhole = nil, nil, false
@@ -1694,15 +2084,11 @@ local function BuildUI()
         self:UpdateList()
     end
 
-    function frame:PlayBookPage(book, page)
+    -- `index`: which of the row's pages (1 = the first).
+    function frame:PlayBookPage(book, index)
         self:StopAudio()
         if addon.StopCurrentSound then addon.StopCurrentSound() end
-        for i, p in ipairs(book.pages) do
-            if p == page then
-                StartBookPage(book, i, false)
-                break
-            end
-        end
+        StartBookPage(book, index, false)
         self:UpdateList()
     end
 
@@ -1775,6 +2161,28 @@ local function BuildUI()
     end
 
 
+    -- A lore story (the Places and Dungeons & bosses sections, LoreBook.lua): played here like any other line of the
+    -- Journal, so its words light on the page as they are read and Pause / Stop audio work on it.
+    function frame:PlayLore(entry)
+        self:StopAudio()
+        if addon.StopCurrentSound then
+            addon.StopCurrentSound()
+        end
+        local soundPath, length
+        if entry and addon.FindSound then
+            local _, path, duration = addon.FindSound({ entry.clip })
+            soundPath, length = path, duration
+        end
+        if not soundPath then return false end
+        local player = PlayClip(soundPath, "Dialog")
+        if not player then return false end
+        activeDebugSound = player
+        self.playKey, self.playStarted, self.playDuration = "l:" .. entry.clip, GetTime(), tonumber(length)
+        self.playFile = soundPath
+        self:UpdateList()
+        return true
+    end
+
     -- ----------------------------------------------------------------------
     -- The tree on screen
     -- ----------------------------------------------------------------------
@@ -1807,11 +2215,12 @@ local function BuildUI()
             self.tree = nil
             local rows = {}
             for _, entry in ipairs(list) do
-                rows[#rows + 1] = { kind = "leaf", entry = entry, depth = 0 }
+                rows[#rows + 1] = LeafRow(entry, 0)
             end
             self.flat = rows
         else
-            self.tree = BuildTree(mode, list, mode == "quests" and self.heardFilter or nil, self.groupBy)
+            self.tree = BuildTree(mode, list, mode == "quests" and self.heardFilter or nil,
+                mode == "books" and self.bookGroupBy or self.groupBy)
             local searching = self.searchBox:GetText() ~= ""
             self.flat = Flatten(self.tree, self.expanded, searching)
         end
@@ -1847,10 +2256,15 @@ local function BuildUI()
             self:RefreshPacks()
             return
         end
+        if IsLore(self.mode) then
+            if addon.LoreBookRefresh then addon.LoreBookRefresh() end
+            return
+        end
         do
             local list = self.filteredList or self:ActiveList()
             local signature = tostring(list) .. ":" .. (list and #list or 0) .. ":" .. tostring(self.mode)
-                .. ":" .. tostring(self.heardFilter) .. ":" .. tostring(self.groupBy) .. ":" .. tostring(self.searchBox:GetText() ~= "")
+                .. ":" .. tostring(self.heardFilter) .. ":" .. tostring(self.groupBy) .. ":" .. tostring(self.bookGroupBy)
+                .. ":" .. tostring(self.searchBox:GetText() ~= "")
             if signature ~= self.treeSignature then
                 self.treeSignature = signature
                 self.treeDirty = true
@@ -1888,9 +2302,17 @@ local function BuildUI()
                     local selected = selectedEntry == entry
                     row.sign:SetText("")
                     row.label:SetText(LeafLabel(entry))
-                    local heard = EntryKind(entry) == "quest" and IsHeard(entry.id)
-                    row.count:SetText(heard and "heard" or "")
-                    row.count:SetTextColor(ui.accent[1], ui.accent[2], ui.accent[3])
+                    local entryKind = EntryKind(entry)
+                    local heard = entryKind == "quest" and IsHeard(entry.id)
+                    local pages = entryKind == "book" and #(entry.book.leaves or {}) or 0
+                    if pages > 1 then
+                        -- A book says how long it is, so a long read can be told from a one-line plate.
+                        row.count:SetText(pages .. " pages")
+                        row.count:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
+                    else
+                        row.count:SetText(heard and "heard" or "")
+                        row.count:SetTextColor(ui.accent[1], ui.accent[2], ui.accent[3])
+                    end
                     row.label:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
                     row.barTrack:Hide()
                     row.barFill:Hide()
@@ -2023,13 +2445,23 @@ local function BuildUI()
                 self.story = nil
                 break
             end
-            self:PlaySpecificAudio(item.id, item.type)   -- stops what played before, which forgets the story
-            self.story = story
-            if self.playKey then
-                -- Show the quest being read, so its words follow along on the page.
-                self.selectedEntry, self.selectedNode = item.entry, nil
-                self:ShowPage()
-                break
+            if item.lore then
+                -- A lore page (LoreBook.lua's "Read on"): the page turns to the story being read.
+                local started = self:PlayLore(item.lore)
+                self.story = story
+                if started then
+                    if addon.LoreBookShowEntry then addon.LoreBookShowEntry(item.lore) end
+                    break
+                end
+            else
+                self:PlaySpecificAudio(item.id, item.type)   -- stops what played before, which forgets the story
+                self.story = story
+                if self.playKey then
+                    -- Show the quest being read, so its words follow along on the page.
+                    self.selectedEntry, self.selectedNode = item.entry, nil
+                    self:ShowPage()
+                    break
+                end
             end
         end
         self:UpdateStory()
@@ -2181,11 +2613,21 @@ local function BuildUI()
             info.barFill:Hide()
         end
     end
-    addon.ThemeRegister(function() if frame:IsShown() then frame:UpdateList() end end)
+    addon.ThemeRegister(function()
+        if frame:IsShown() then
+            frame:UpdateList()
+            frame:RefreshBook()
+        end
+    end)
 
 
     -- Main populate / toggle
     function frame:PopulateList()
+        -- The lore sections and Voice packs have no list here and hold no index: just redraw them.
+        if self.mode == "packs" or IsLore(self.mode) then
+            self:UpdateList()
+            return
+        end
         self:BuildIndex()
         self:FilterList(self.searchBox:GetText())
     end
@@ -2198,22 +2640,24 @@ local function BuildUI()
         self.flat = nil
         self.treeDirty = true
         self:StopAudio()
+        -- Leaving the lore sections drops their list (LoreBook.lua builds it afresh when one is opened).
+        if IsLore(self.mode) and not IsLore(mode) and addon.LorePanelHide then addon.LorePanelHide() end
         self.mode = mode
-        local hints = {
-            quests = "Search quest, NPC, zone, ID, race or sex...",
-            gossip = "Search NPC ID, name, race or sex...",
-            books = "Search book name...",
-            favourites = "Search favourites...",
-            recent = "Search recently played...",
-        }
-        searchBox:SetHint(hints[mode] or hints.quests)
+        searchBox:SetHint(SEARCH_HINTS[mode] or SEARCH_HINTS.quests)
         self:UpdateTabs()
         self:UpdateFilters()
         self:ShowPage()
         self.lastQuery = nil
         self.lastResult = nil
         if mode == "packs" then
+            self:DropIndex()
             self:RefreshPacks()
+            return
+        end
+        if IsLore(mode) then
+            self:DropIndex()
+            self.readTarget = nil
+            if addon.LorePanelShow then addon.LorePanelShow(self.loreHost, mode, self) end
             return
         end
         self:FilterList(self.searchBox:GetText())
@@ -2257,13 +2701,7 @@ local function BuildUI()
 
     frame:HookScript("OnShow", function(self)
         self:ClearAllPoints()
-        if self.ssPlaceAt then
-            -- The Journal's rail switched here from the Lore book: open where that window was.
-            self:SetPoint(unpack(self.ssPlaceAt))
-            self.ssPlaceAt = nil
-        else
-            self:SetPoint("CENTER")
-        end
+        self:SetPoint("CENTER")
         self:Raise()
         titleLoader:RegisterEvent("QUEST_DATA_LOAD_RESULT")
         wipe(titleMisses)
@@ -2271,10 +2709,14 @@ local function BuildUI()
         self.lastQuery = nil
         self.lastResult = nil
         self.mode = self.mode or "quests"
+        searchBox:SetHint(SEARCH_HINTS[self.mode] or SEARCH_HINTS.quests)
         self:UpdateTabs()
         self:UpdateFilters()
         if self.mode == "packs" then
             self:RefreshPacks()
+        elseif IsLore(self.mode) then
+            -- A lore section: its own list, and the quest index is not built for it.
+            if addon.LorePanelShow then addon.LorePanelShow(self.loreHost, self.mode, self) end
         else
             self:PopulateList()
             self:ShowPage()
@@ -2290,15 +2732,11 @@ local function BuildUI()
         CancelFilter()
         self:StopAudio()
         self:CloseBook()
-        self.allQuests, self.allGossip, self.allBooks = nil, nil, nil
-        self.entryByKey, self.keyedList = nil, nil
-        self.filteredList, self.lastQuery, self.lastResult = nil, nil, nil
-        self.flat, self.tree, self.selectedEntry, self.selectedNode = nil, nil, nil, nil
-        self.isIndexed = false
-        if addon.ReleaseAudioIndex then addon.ReleaseAudioIndex() end
+        if addon.LorePanelHide then addon.LorePanelHide() end
+        self:DropIndex()
     end)
 
-    -- The rail of sections down the left side (Journal.lua), when it is loaded.
+    -- The rail of sections in the window's left column (Journal.lua), when it is loaded.
     if addon.JournalRailHook then addon.JournalRailHook(frame, "journal") end
     return frame
 end
@@ -2336,9 +2774,15 @@ function addon.FavouritesChanged()
     if addon.SpeechFrameRefreshStar then addon.SpeechFrameRefreshStar() end
 end
 
--- `mode` ("quests", "gossip", "books", "favourites", "recent" or "packs") opens straight onto that section.
+-- `mode` ("quests", "gossip", "books", "places", "dungeons", "favourites", "recent" or "packs") opens straight onto
+-- that section.
 function addon.OpenAudioLibrary(mode)
     local frame = EnsureUI()
+    if type(mode) == "string" and frame.SECTION_TITLES[mode] and not frame:IsShown() then
+        -- A closed window opens on the section asked for; the one it was left on is not filled first (the quest
+        -- index is big, and a lore section does not need it).
+        frame.mode = mode
+    end
     frame:Show()
     if type(mode) == "string" then
         frame:SetMode(mode)
@@ -2373,16 +2817,15 @@ end
 -- With no key, or a line whose clips are not installed (a pack removed since), it opens the section and returns false.
 function addon.OpenJournalAt(key, mode)
     mode = mode or "recent"
-    -- Through the rail when it is loaded: it closes the Lore book and opens the Journal where that window was.
     if addon.JournalGo then addon.JournalGo(mode) else addon.OpenAudioLibrary(mode) end
     local frame = EnsureUI()
-    if frame.mode == "packs" then return false end
+    if frame.mode == "packs" or IsLore(frame.mode) then return false end
     -- The list on screen may predate the line (a window already open on Recently played keeps the list it was
     -- opened with) or be narrowed by an old search that hides it: show the whole section, read afresh.
     if frame.searchBox:GetText() ~= "" then frame.searchBox:SetText("") end
     frame.keyedList, frame.lastQuery, frame.lastResult = nil, nil, nil
     frame:FilterList("")
-    local entry = key and frame.entryByKey and frame.entryByKey[key]
+    local entry = key and frame:EntryFor(key)
     if not entry then return false end
     frame.selectedEntry, frame.selectedNode = entry, nil
     frame:ShowPage()
@@ -2394,7 +2837,7 @@ function addon.ToggleAudioLibrary()
     EnsureUI():ToggleVisibility()
 end
 
--- The Journal window if it has been built (Journal.lua's rail docks to it), and the call that builds it.
+-- The Journal window if it has been built (Journal.lua's rail sits in it), and the call that builds it.
 function addon.JournalWindow()
     return UI
 end

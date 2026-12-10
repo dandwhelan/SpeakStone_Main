@@ -96,7 +96,7 @@ local function Bind(sd)
         return nil
     end
     -- A clip whose narrator reads the stage directions (addon.ClipNarrated): their paragraphs are read too.
-    local narrated = addon.ClipNarrated and addon.ClipNarrated(sd.soundFile)
+    local narrated = addon.ClipNarrated and addon.ClipNarrated(sd.soundFile, sd.text)
     local found, missed = {}, {}
     local wholeInner = spoken:match("^<(.*)>$")
     local wholePassage = wholeInner and not wholeInner:find("[<>]")

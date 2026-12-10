@@ -76,7 +76,8 @@ StaticPopupDialogs["SPEAKSTONE_CONFIRM_CLEAR_HARVEST"] = {
     preferredIndex = 3,
 }
 
--- Every pack a complete install has, per family.
+-- Every pack a complete install has, per family. optional: packs listed on the Voice packs tab as an extra, never
+-- counted or reported as missing (owner 2026-12-10: "lore isnt essential").
 local EXPECTED_PACK_FAMILIES = {
     {
         prefix = "SpeakStone_Pack_",
@@ -87,10 +88,12 @@ local EXPECTED_PACK_FAMILIES = {
             "Dragonflight", "TheWarWithin", "Midnight", "Chatter_Part1", "Chatter_Part2",
             "Chatter_Part3",
         },
+        optional = { "Lore" },
     },
     {
         prefix = "SpeakStone_Forever_",
         packs = { "Audio_Pack1", "Audio_Pack2", "Audio_Pack3", "Chatter" },
+        optional = { "Pack_Lore" },
     },
 }
 addon.EXPECTED_PACK_FAMILIES = EXPECTED_PACK_FAMILIES
@@ -117,6 +120,14 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.3.0", "2026-12-10", {
+        "Delves, old raids and their bosses now have stories to hear when you arrive (with the Lore pack). A zone's story plays as you arrive, with no button to press.",
+        "Story cards show the game's own pictures, and the big picture slowly moves while a story plays (Settings > Zone lore turns it off).",
+        "New: \"Tell a place's story every time you arrive\" in Settings > Zone lore (off unless you turn it on).",
+        "The Journal and the Lore book are one window. Books are one row per name, grouped by kind, length or A to Z.",
+        "The speech bar comes in Small and Large (Settings > Speech bar), and its X now stops the voice too.",
+        "A quest opened from the tracker shows the quest giver on the speech bar, not your own character.",
+        "The Voice packs tab lists the new SpeakStone Lore pack, an optional extra. Choose which stories play in Settings > Zone lore." } },
     { "6.2.1", "2026-12-07", {
         "Right-click the minimap icon to see the lines you played last. Click one to open it in the Journal, with its words and a Play button for each part." } },
     { "6.2.0", "2026-12-06", {
@@ -867,7 +878,9 @@ function SpeakStone:CreateWindow()
             end },
             { title = "Zone lore", page = "lore", status = function()
                 return (SpeakStone_MainDB.zoneLoreBanner and "Banner as you arrive" or "No banner")
-                    .. "\n" .. (SpeakStone_MainDB.loreNarrateZones and "Stories read aloud" or "Stories not read")
+                    .. "\n" .. (SpeakStone_MainDB.loreNarrateZones
+                        and (SpeakStone_MainDB.loreRepeat and "Stories on every visit" or "Stories read aloud")
+                        or "Stories not read")
             end },
         }
         local tiles = {}
@@ -1069,8 +1082,15 @@ function SpeakStone:CreateWindow()
         local rBarChecks2 = MakeCheckPair(p,
             { option = "speechHideOnTaxi", label = "Step aside on flight paths", tooltip = "The bar hides while you fly; the voice keeps playing.", keywords = "taxi hide" },
             { option = "speechFrameLocked", label = "Lock the bar in place", tooltip = "The bar can't be dragged by accident.", keywords = "move drag" })
-        local rTrial = MakeCheckPair(p, { option = "speechSmallerTrial", label = "Trial: a smaller speech bar",
-            tooltip = "Trial: a narrower, shorter speech bar (580 wide) with a smaller head and three lines of text, for every line. Switches at once; tick it while a line plays to compare." }, nil)
+        -- Small / Large (owner 2026-12-08: the smaller bar is the default; it was the trial switch until then).
+        local rBarSize = MakeSegmentRow(p, "Speech bar", {
+            { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and three lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
+            { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
+        }, function() return SpeakStone_MainDB.speechBar == "large" and "large" or "small" end,
+           function(v)
+               SpeakStone_MainDB.speechBar = v
+               NotifySetting("speechBar")
+           end, nil, nil, "bar small large smaller trial")
 
         -- Subtitles
         local hSub = MakeHeader(p, "Subtitles")
@@ -1134,12 +1154,12 @@ function SpeakStone:CreateWindow()
         FinishPage({
             rTitle, hStyle, rCards, rPreview, 10,
             { frame = hBar,        when = isBar, reveal = true },
+            { frame = rBarSize,    when = isBar, reveal = true },
             { frame = rLayout,     when = isBar, reveal = true },
             { frame = rPortrait,   when = isBar, reveal = true },
             { frame = rBarCombat,  when = isBar, reveal = true },
             { frame = rBarChecks1, when = isBar, reveal = true },
             { frame = rBarChecks2, when = isBar, reveal = true },
-            { frame = rTrial,      when = isBar, reveal = true },
             { frame = hSub,        when = isSub, reveal = true },
             { frame = rSubChecks1, when = isSub, reveal = true },
             { frame = rSubChecks2, when = isSub, reveal = true },
@@ -1276,9 +1296,12 @@ function SpeakStone:CreateWindow()
         local p = NewPage()
         local rTitle = MakePageTitle(p)
         local hLore = MakeHeader(p, "When you arrive",
-            "Voiced stories of zones, areas, dungeons and bosses (Lore pack). The banner offers each zone once instead of telling it.")
+            "Voiced stories of zones, areas, dungeons and bosses (Lore pack), told the first time you find each place.")
         local rLoreBanner = MakeCheckPair(p, { option = "zoneLoreBanner", label = "Show a banner when entering a new zone",
-            tooltip = "Offers the zone's story once per zone as you enter it." }, nil)
+            tooltip = "For a zone whose story is not read aloud (no clip installed, or Zones switched off below): shows its name and the opening of its story as you enter it, with Listen when there is a clip. A zone with a story to read is read, on the speech bar." }, nil)
+        local rLoreRepeat = MakeCheckPair(p, { option = "loreRepeat", label = "Tell a place's story every time you arrive",
+            tooltip = "Zones, areas and dungeons are told again each time you come back to them, not just the first time; never the same place twice within 15 minutes, and not after a /reload. Bosses are told once. Off: each story plays once, and the Journal plays any of them again.",
+            keywords = "repeat again every visit" }, nil)
         local rLoreNarrate = CreateFrame("Frame", nil, p)
         rLoreNarrate:SetSize(CONTENT_WIDTH, 28)
         local loreChecks = {
@@ -1295,13 +1318,17 @@ function SpeakStone:CreateWindow()
         local rLoreGap = MakeSliderRow(p, {
             option = "loreAreaGap", min = 0, max = 10, step = 1, default = 3, low = "None", high = "10 min",
             title = "Gap between area stories",
-            tooltip = "After an area's story, areas you find within this time are remembered but not told, so a busy zone does not chain one story after another. Zones, dungeons and bosses have no gap. Every story can still be played from the Lore window.",
+            tooltip = "After an area's story, areas you find within this time are remembered but not told, so a busy zone does not chain one story after another. Zones, dungeons and bosses have no gap. Every story can still be played from the Journal.",
             describe = function(v) return v == 0 and "Gap between area stories: none" or ("Gap between area stories: " .. v .. " min") end,
         })
+        local rLoreMotion = MakeCheckPair(p, { option = "loreMotion", label = "Living painting: the picture drifts while a story plays",
+            tooltip = "A story's big picture pans and zooms slowly while it is told, and settles on its usual view at the end. Off: the picture stays still." }, nil)
+        local rLorePlate = MakeCheckPair(p, { option = "loreZonePlate", label = "Trial: a zone's picture as a framed plate beside its story",
+            tooltip = "A zone's story shows its loading screen, or its world map, in a frame on the left of the card with the story beside it, instead of the picture across the top. Areas are unchanged. Boss and dungeon stories have their plate either way." }, nil)
         local hBook = MakeHeader(p, "Every story")
         local rLoreBtns = MakeButtonRow(p, {
-            { label = "Open the Lore book", w = 150, onClick = function() if addon.LoreBookOpen then addon.LoreBookOpen() end end,
-              tooltip = "Every place and boss you have found, with its story. Also /sslore." },
+            { label = "Open the lore stories", w = 160, onClick = function() if addon.LoreBookOpen then addon.LoreBookOpen() end end,
+              tooltip = "Every place and boss you have found, with its story: the Journal's Places and Dungeons sections. Also /sslore." },
             { label = "Test a lore story", w = 140, tooltip = "Plays the story of where you stand on the speech bar, as it comes up when you find a place. Not counted as found. Needs the Lore pack.",
               onClick = function()
                   if addon.LoreTestPlay and not addon.LoreTestPlay() then
@@ -1309,7 +1336,7 @@ function SpeakStone:CreateWindow()
                   end
               end },
         })
-        FinishPage({ rTitle, hLore, rLoreBanner, rLoreNarrate, rLoreGap, 12, hBook, rLoreBtns })
+        FinishPage({ rTitle, hLore, rLoreBanner, rLoreNarrate, rLoreRepeat, rLoreGap, rLoreMotion, rLorePlate, 12, hBook, rLoreBtns })
     end
 
     -- ======================================================================
@@ -1922,10 +1949,11 @@ end
 
 local SLASH_HELP = {
     "|cffffd100SpeakStone|r commands:",
-    "  /ss  open settings      /ss journal  every voiced line      /ss lore  the Lore book",
+    "  /ss  open settings      /ss journal  every voiced line      /ss lore  the lore stories",
     "  /ss pause  pause or resume      /ss replay  the last line again      /ss stop  stop and clear the queue",
     "  /ss report  report the line playing      /ss welcome  first-time setup      /ss whatsnew",
     "  /ss find <words>  search the settings      /ss forget  forget heard quests",
+    "  /ss forget lore  tell every place's story again, as if never found",
 }
 
 SLASH_SPEAKSTONE1, SLASH_SPEAKSTONE2, SLASH_SPEAKSTONE3, SLASH_SPEAKSTONE4 = '/qr', '/questreader', '/ss', '/speakstone'
@@ -1958,6 +1986,15 @@ SlashCmdList.SPEAKSTONE = function(msg)
         return
     elseif msg:match("^find%s") or msg:match("^search%s") then
         addon:OpenSettingsPage(nil, raw:match("^%S+%s+(.+)$"))
+        return
+    elseif msg == "forget lore" then
+        -- Owner 2026-12-07: "how do I reset the new zone stuff to show me it again".
+        if SpeakStone_MainDB then
+            SpeakStone_MainDB.loreFound = {}
+            SpeakStone_MainDB.zoneLoreHeard = {}
+        end
+        if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
+        print("SpeakStone: forgot every place you have found. Their stories are told again as you arrive.")
         return
     elseif msg == "forget" then
         if SpeakStone_MainDB and SpeakStone_MainDB.heardQuests then

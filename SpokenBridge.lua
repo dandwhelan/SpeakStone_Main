@@ -9,6 +9,11 @@ local addonName, addon = ...
 -- hold); Spoken only plays it. Spoken's stopCallback, not SpeakStone's length timer, says when a line is over, since
 -- Spoken may hold a line behind another or through combat.
 --
+-- Checked 2026-12-08 against rusty's master after PRs 1478 + 1532 merged: RegisterSource, the source's PlayNow /
+-- Continue / Remove, the clip fields and stopCallback(clip, finished) are unchanged; master asserts on a key
+-- registered twice, which GetSource below already handles. Master's Retail loads only Spoken's player (its quests,
+-- places, readables and bosses modules leave Retail out), so on Retail this bridge is how SpeakStone's lines reach it.
+--
 -- Spoken:RegisterSource and the clip table are Spoken's "Module" tier (docs/spoken/API.md): not frozen. So every
 -- call is guarded, and anything unexpected (a refusal, an error, a changed shape) returns nil and SpeakStone plays the
 -- line on its own player as before. A player never loses a line to this bridge.
@@ -156,7 +161,7 @@ function Bridge.Play(soundData, fromSeconds, onEnd)
         end
     end
 
-    local creatureID = CreatureID(soundData.npcGUID)
+    local creatureID = CreatureID(soundData.npcGUID) or tonumber(soundData.npcID)
     local present = {
         header = Plain(soundData.npcName),
         label = Plain(soundData.title),

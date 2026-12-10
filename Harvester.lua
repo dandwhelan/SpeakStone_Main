@@ -725,6 +725,17 @@ local function OnHarvestEvent(_, event, ...)
             local ok, rawItem = pcall(ItemTextGetItem)
             if ok and type(rawItem) == "string" then itemName = rawItem end
         end
+        -- A letter copied out of the mailbox (owner, 2026-12-10). Every copy
+        -- is the item "Plain Letter" (8383), whoever wrote it, so captures of
+        -- unrelated NPC letters fought over one clip and players' own mail
+        -- ("en xtra", "re") reached the site and was voiced. Text a player
+        -- wrote carries a creator; game text never does.
+        local okC, creator = pcall(ItemTextGetCreator)
+        if itemID == 8383 or itemName == "Plain Letter"
+            or (okC and type(creator) == "string" and creator ~= "" and not IsSecret(creator)) then
+            DebugPrint("SpeakStone: copied mail letter, not captured.")
+            return
+        end
         RecordItemText(itemID, itemName, ItemTextGetPage() or 1, ItemTextGetText())
         return
     end

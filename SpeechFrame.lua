@@ -96,9 +96,9 @@ end
 -- TV / Sofa size: bigger bar, large text, gliding lines. Active whenever
 -- "TV / Sofa" layout is chosen (speechTVAlways) or automatically while a
 -- controller is in use (speechTVOnPad).
--- The trial smaller bar ignores the TV sizes altogether (owner 2026-12-05): the ordinary size and text size apply.
+-- The small bar (speechBar, the trial until 2026-12-08) ignores the TV sizes altogether (owner 2026-12-05): the ordinary size and text size apply.
 local function TVNow()
-    if DB().speechSmallerTrial == true then return false end
+    if DB().speechBar == "small" then return false end
     return DB().speechTVAlways == true or (DB().speechTVOnPad and addon.padActive)
 end
 
@@ -122,9 +122,9 @@ local function CurrentTextKey()
 end
 
 local function SizeScale()
-    -- The trial smaller bar is never scaled up (owner 2026-12-05: "probably getting overwritten by larging things":
+    -- The small bar is never scaled up (owner 2026-12-05: "probably getting overwritten by larging things":
     -- the TV size's 1.25 made the 580 trial bar as big as the normal one).
-    if DB().speechSmallerTrial == true then
+    if DB().speechBar == "small" then
         local key = CurrentSizeKey()
         for _, size in ipairs(SIZES) do
             if size.key == key then return math.min(size.scale, 1) end
@@ -144,8 +144,8 @@ local function TextAdd()
     local key = CurrentTextKey()
     for _, size in ipairs(TEXT_SIZES) do
         if size.key == key then
-            -- The trial bar keeps normal-size text at most (see SizeScale).
-            return DB().speechSmallerTrial == true and math.min(size.add, 0) or size.add
+            -- The small bar keeps normal-size text at most (see SizeScale).
+            return DB().speechBar == "small" and math.min(size.add, 0) or size.add
         end
     end
     return 0
@@ -160,11 +160,11 @@ end
 
 -- The player's "Lines at a time" pick wins in compact and on a controller too (until 2026-11-25 those forced 4
 -- and the menu's 3 did nothing).
--- Trial smaller bar (owner 2026-12-05, "I need to test it first"): 580 wide, a 60 px head, three lines, never grown
+-- The small bar (owner 2026-12-05, "I need to test it first"; the default since 2026-12-08, speechBar = "small"): 580 wide, a 60 px head, three lines, never grown
 -- to fit the text. Switched on and off live (ApplyLayout); until 2026-12-05 it was read once at build time and the
 -- player's 4 lines put the height straight back, so it looked like the big bar.
 local function Trial()
-    return DB().speechSmallerTrial == true
+    return DB().speechBar == "small"
 end
 
 local function Lines()
@@ -247,7 +247,7 @@ local function UpdateFades(scroll)
     local range = scroll:GetVerticalScrollRange() or 0
     -- Faded for combat the paper is see-through, and the edges (paper-coloured strips over the text) stood out
     -- as solid bands across it (owner's screenshot, 2026-11-23): no edges then.
-    -- The trial smaller bar has no soft edges: its lines always show whole (LayoutSegments), owner 2026-12-06.
+    -- The small bar has no soft edges: its lines always show whole (LayoutSegments), owner 2026-12-06.
     if range <= 0 or frame.combatFaded or Trial() then
         fades.top:SetAlpha(0)
         fades.bottom:SetAlpha(0)
@@ -383,7 +383,7 @@ end
 local function LayoutSegments(texts)
     local child, width = frame.scrollChild, frame.textWidth or 1
     local line = frame.lineHeight or 15
-    -- The trial smaller bar lays every block on whole lines, with no gap between paragraphs (owner 2026-12-06: its
+    -- The small bar lays every block on whole lines, with no gap between paragraphs (owner 2026-12-06: its
     -- top and bottom "the fading stuff" looked wrong). Its three lines then always show whole: the 0.6-line paragraph
     -- gaps had put the whole-line scroll steps between lines, a line cut in half at each edge under the fades.
     local grid = Trial()
@@ -650,24 +650,306 @@ addon.SpeechFrameKinds = KINDS
 local Pause, Resume, StopNarration, Replay, Dismiss, OpenMenu
 local CaptureModel   -- defined with the moving head, used by SpeechFrameCapturePortrait above it
 
+-- Lore stories (owner 2026-12-07, of an area story rolling past two lines at a time: "show it in a square with all
+-- the text readable and not in the scrolling form ... if we can't get art, don't show a little picture"): a
+-- narrower card with no picture and the whole story on show at once (up to MAX_FIT_LINES), whatever the compact,
+-- trial and lines settings say. With the game's own art for the place (Lore.lua LoreArtFor; owner 2026-12-07: "I love
+-- the big picture"): its loading-screen painting across the top of the card ("wide", sd.loreBanner), else its round
+-- picture where the head goes ("ring", sd.portraitArt).
+local LORE_WIDTH = { plain = 480, ring = 580, wide = 560, plate = 700 }
+local BANNER_H = 170
+local loreLayout = false     -- false: the bar; else the card's kind, "plain", "ring", "wide" or "plate"
+-- Storybook plate (owner 2026-12-08, idea 3; Lore.lua LorePlateFor): a framed picture on the card's left, the text
+-- right of it, the card at least as tall as the plate. The boss's portrait as a medallion in the plate's corner.
+local PLATE_W, PLATE_LEFT, PLATE_TOP, MEDAL = 216, 12, 12, 68
+
+local function LoreCard(sd)
+    return sd ~= nil and sd.textType == "lore"
+end
+
+local function LoreMode(sd)
+    if not LoreCard(sd) then return false end
+    if type(sd.lorePlate) == "table" then return "plate" end
+    if sd.loreBanner then return "wide" end
+    if sd.portraitArt then return "ring" end
+    return "plain"
+end
+
+-- No round picture: a story without art, or one with the big picture on top or the plate beside it instead.
+local function NoPicture(sd)
+    local mode = LoreMode(sd)
+    return mode == "plain" or mode == "wide" or mode == "plate"
+end
+
+-- How far the header, buttons and head sit below the top: the big picture's height on a "wide" card.
+local function TopInset()
+    return loreLayout == "wide" and BANNER_H + 4 or 0
+end
+
 local function LayoutSizes()
+    if loreLayout then return LORE_WIDTH[loreLayout] or 480, 146, loreLayout == "ring" and 84 or 0 end
     if Trial() then return 580, 132, 60 end
     return 720, 146, 84
 end
 
--- Width, head size and where the head and the line-kind mark sit, for the big bar or the trial one.
+-- Where the picture starts, and where the name and text start right of it (no picture: near the left edge).
+local function PortraitLeft()
+    if loreLayout == "plate" then return PLATE_LEFT + PLATE_W + 1 end
+    return PORTRAIT > 0 and 12 or 2
+end
+
+local function TextLeft()
+    return PortraitLeft() + math.max(PORTRAIT, 1) + 14
+end
+
+-- Width, head size and where the head and the line-kind mark sit, for the big bar, the trial one or a lore card.
 local function ApplyLayout()
     WIDTH, HEIGHT, PORTRAIT = LayoutSizes()
+    local p = math.max(PORTRAIT, 1)
     frame:SetWidth(WIDTH)
-    frame.portraitArea:SetSize(PORTRAIT, PORTRAIT)
+    frame.portraitArea:SetSize(p, p)
     frame.portraitArea:ClearAllPoints()
-    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -(HEIGHT - PORTRAIT) / 2)
-    frame.ringHalo:SetSize(PORTRAIT + 4, PORTRAIT + 4)
-    frame.ring:SetSize(PORTRAIT - 2, PORTRAIT - 2)
-    frame.portrait:SetSize(PORTRAIT - 6, PORTRAIT - 6)
+    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", PortraitLeft(), -(HEIGHT - p) / 2 - TopInset())
+    frame.ringHalo:SetSize(p + 4, p + 4)
+    frame.ring:SetSize(math.max(p - 2, 1), math.max(p - 2, 1))
+    frame.portrait:SetSize(math.max(p - 6, 1), math.max(p - 6, 1))
     frame.kind:ClearAllPoints()
     frame.kind:SetPoint("RIGHT", frame.progress, "LEFT", -(14 + PORTRAIT - 16), 0)
+    -- The buttons and the X under the big picture, not over it.
+    frame.close:ClearAllPoints()
+    frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10 - TopInset())
+    frame.controls:ClearAllPoints()
+    frame.controls:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -36, -8 - TopInset())
+    if loreLayout == "wide" and not frame.loreBanner then
+        local tex = frame:CreateTexture(nil, "ARTWORK")
+        tex:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -3)
+        tex:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -3, -3)
+        tex:SetHeight(BANNER_H)
+        frame.loreBanner = tex
+        local line = frame:CreateTexture(nil, "ARTWORK")
+        line:SetPoint("TOPLEFT", tex, "BOTTOMLEFT", 0, 0)
+        line:SetPoint("TOPRIGHT", tex, "BOTTOMRIGHT", 0, 0)
+        line:SetHeight(1)
+        frame.loreBannerLine = line
+        -- Moves the living painting every frame (the bar's own tick is 0.1 s, too coarse for a slow pan).
+        frame.loreMover = CreateFrame("Frame", nil, frame)
+        frame.loreMover:SetScript("OnUpdate", function() addon.SpeechFrameMoveBanner() end)
+    end
+    if frame.loreBanner then
+        frame.loreBanner:SetShown(loreLayout == "wide")
+        frame.loreBannerLine:SetShown(loreLayout == "wide")
+    end
+    if loreLayout == "plate" and not frame.lorePlate then
+        local plate = CreateFrame("Frame", nil, frame)
+        plate:SetPoint("TOPLEFT", frame, "TOPLEFT", PLATE_LEFT, -PLATE_TOP)
+        plate:SetSize(PLATE_W, PLATE_W)
+        frame.lorePlate = plate
+        plate.picture = plate:CreateTexture(nil, "ARTWORK")
+        plate.picture:SetAllPoints(plate)
+        plate.tiles = {}
+        -- A screen or a map gets a frame in the theme's line (a painting has its torn frame in the file).
+        plate.edges = {}
+        for i, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+            local e = plate:CreateTexture(nil, "OVERLAY")
+            if i <= 2 then
+                e:SetPoint(side .. "LEFT", plate, side .. "LEFT", -2, i == 1 and 2 or -2)
+                e:SetPoint(side .. "RIGHT", plate, side .. "RIGHT", 2, i == 1 and 2 or -2)
+                e:SetHeight(2)
+            else
+                e:SetPoint("TOP" .. side, plate, "TOP" .. side, i == 3 and -2 or 2, 2)
+                e:SetPoint("BOTTOM" .. side, plate, "BOTTOM" .. side, i == 3 and -2 or 2, -2)
+                e:SetWidth(2)
+            end
+            plate.edges[i] = e
+        end
+        -- The boss's portrait: a round medallion in the plate's lower right corner, ringed in the theme's accent.
+        local function Round(layer, sub, size)
+            local t = plate:CreateTexture(nil, layer, nil, sub)
+            t:SetSize(size, size)
+            t:SetPoint("CENTER", plate, "BOTTOMRIGHT", -MEDAL / 2 + 4, MEDAL / 2 - 4)
+            local m = plate:CreateMaskTexture()
+            m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(t)
+            t:AddMaskTexture(m)
+            return t
+        end
+        plate.medalHalo = Round("OVERLAY", 0, MEDAL + 6)
+        plate.medalRing = Round("OVERLAY", 1, MEDAL)
+        plate.medal = Round("OVERLAY", 2, MEDAL - 6)
+    end
+    if frame.lorePlate then
+        frame.lorePlate:SetShown(loreLayout == "plate")
+    end
+    -- A plate that moves (a delve's painting) needs the same every-frame mover as the big picture.
+    if loreLayout == "plate" and not frame.loreMover then
+        frame.loreMover = CreateFrame("Frame", nil, frame)
+        frame.loreMover:SetScript("OnUpdate", function() addon.SpeechFrameMoveBanner() end)
+    end
     frame.filledFor = nil
+end
+
+-- Living painting (owner 2026-12-08: "1Living painting first", idea 1 of docs/lore_art_ideas_20261208.html): while
+-- the story plays, the view drifts across the painting, a slow pan with a gentle zoom out, eased in and out, and
+-- comes to rest exactly on the band (the last frame is the static band). It starts as a smaller window INSIDE the
+-- band, so nothing above the band's top ever shows (a framed screen's logo stays out) and the whole run stays inside
+-- the picture. It follows the clip: still while paused, the band at once with no clip length or with the motion
+-- switched off (loreMotion).
+local LORE_ZOOM = 1.25
+
+-- The view at `progress` (0 = start, 1 = the band) of a run from a window 1 / LORE_ZOOM the band's size, placed at
+-- (ax, ay) inside it (0 = left / top edge, 1 = right / bottom edge). Returns left, right, top, bottom.
+function addon.LoreBannerRect(band, progress, ax, ay)
+    local p = math.max(0, math.min(1, tonumber(progress) or 1))
+    if p >= 1 then return band[1], band[2], band[3], band[4] end
+    local e = p * p * (3 - 2 * p)
+    local bw, bh = band[2] - band[1], band[4] - band[3]
+    local w0, h0 = bw / LORE_ZOOM, bh / LORE_ZOOM
+    local l0, t0 = band[1] + (bw - w0) * (ax or 0.5), band[3] + (bh - h0) * (ay or 0.5)
+    local l, t = l0 + (band[1] - l0) * e, t0 + (band[3] - t0) * e
+    local w, h = w0 + (bw - w0) * e, h0 + (bh - h0) * e
+    return l, l + w, t, t + h
+end
+
+-- Where a story's run starts: from the clip's name, so one place always moves the same way and places vary.
+local function BannerAnchor(sd)
+    local key, h = tostring(sd.soundFile or sd.questID or sd.title or ""), 0
+    for i = 1, #key do h = (h * 31 + key:byte(i)) % 1000003 end
+    return (h % 2 == 0) and 0 or 1, ({ 0.15, 0.5, 0.85 })[math.floor(h / 2) % 3 + 1]
+end
+
+local function BannerProgress(sd)
+    local duration = Duration(sd)
+    if DB().loreMotion == false or not duration then return 1 end
+    return Elapsed(sd) / duration
+end
+
+function addon.SpeechFrameMoveBanner()
+    if loreLayout == "plate" then
+        -- A living plate (a delve's painting, owner 2026-12-09): the same run as the big picture, inside its cut.
+        local plate, cut, now = frame and frame.lorePlate, frame and frame.plateBand, current
+        if plate and cut and now and frame.plateBandFor == now then
+            plate.picture:SetTexCoord(addon.LoreBannerRect(cut, BannerProgress(now), frame.plateAnchorX,
+                frame.plateAnchorY))
+        end
+        return
+    end
+    local tex, band, sd = frame and frame.loreBanner, frame and frame.loreBand, current
+    if loreLayout ~= "wide" or not tex or not band or not sd or frame.loreBandFor ~= sd then return end
+    tex:SetTexCoord(addon.LoreBannerRect(band, BannerProgress(sd), frame.loreAnchorX, frame.loreAnchorY))
+end
+
+-- The big picture: the loading screen's painting, a band across it cut to the card's shape. The band sits in the
+-- middle unless the art says where (loreBannerCentre: a Legion / Battle for Azeroth screen, whose logo hangs into
+-- the top of the painting).
+local function FillBanner(sd)
+    local tex = frame.loreBanner
+    if loreLayout ~= "wide" or not tex then return end
+    tex:SetTexture(sd.loreBanner)
+    local strip = (WIDTH - 6) / BANNER_H
+    local aspect = tonumber(sd.loreBannerAspect) or 16 / 9
+    if aspect < strip then
+        local v = aspect / strip
+        local top = (tonumber(sd.loreBannerCentre) or 0.5) - v / 2
+        top = math.max(0, math.min(1 - v, top))
+        frame.loreBand = { 0, 1, top, top + v }
+    else
+        local u = strip / aspect
+        frame.loreBand = { (1 - u) / 2, (1 + u) / 2, 0, 1 }
+    end
+    frame.loreBandFor = sd
+    frame.loreAnchorX, frame.loreAnchorY = BannerAnchor(sd)
+    addon.SpeechFrameMoveBanner()
+    local line = addon.Theme().line
+    frame.loreBannerLine:SetColorTexture(line[1], line[2], line[3], line[4] or 1)
+end
+
+-- A texture drawn between pixels (a map's tiles meet without seams; a scaled painting keeps its edge).
+local function Unsnapped(t)
+    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+    if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+end
+
+-- The plate: its picture cut to the plate (a painting's part of its file, a loading screen's crop) or a zone's whole
+-- world map laid out tile by tile, each edge tile cut to the part the map uses. Its height follows its shape.
+local function FillPlate(sd)
+    local plate, spec = frame.lorePlate, sd.lorePlate
+    if loreLayout ~= "plate" or not plate or type(spec) ~= "table" then return end
+    local height = math.floor(PLATE_W / (tonumber(spec.aspect) or addon.LORE_PLATE_ASPECT or 1.17) + 0.5)
+    plate:SetSize(PLATE_W, height)
+    frame.plateHeight = height
+    frame.plateTiles = nil
+    frame.plateBand = nil
+    for _, t in ipairs(plate.tiles) do t:Hide() end
+    if spec.kind == "map" then
+        plate.picture:Hide()
+        local scale = PLATE_W / spec.layerWidth
+        local cols = math.ceil(spec.layerWidth / spec.tileWidth)
+        local rows = math.ceil(spec.layerHeight / spec.tileHeight)
+        local placed = {}
+        for row = 1, rows do
+            for col = 1, cols do
+                local i = (row - 1) * cols + col
+                local t = plate.tiles[i]
+                if not t then
+                    t = plate:CreateTexture(nil, "ARTWORK")
+                    Unsnapped(t)
+                    plate.tiles[i] = t
+                end
+                local usedW = math.min(spec.tileWidth, spec.layerWidth - (col - 1) * spec.tileWidth)
+                local usedH = math.min(spec.tileHeight, spec.layerHeight - (row - 1) * spec.tileHeight)
+                t:SetTexture(spec.files[i])
+                t:SetTexCoord(0, usedW / spec.tileWidth, 0, usedH / spec.tileHeight)
+                t:ClearAllPoints()
+                local x, y = (col - 1) * spec.tileWidth * scale, (row - 1) * spec.tileHeight * scale
+                t:SetPoint("TOPLEFT", plate, "TOPLEFT", x, -y)
+                t:SetSize(usedW * scale, usedH * scale)
+                t:Show()
+                placed[#placed + 1] = { x = x, y = y, w = usedW * scale, h = usedH * scale }
+            end
+        end
+        frame.plateTiles = placed
+    else
+        plate.picture:SetTexture(spec.file)
+        plate.picture:SetTexCoord(unpack(spec.coords))
+        Unsnapped(plate.picture)
+        plate.picture:Show()
+        if spec.moves then
+            frame.plateBand, frame.plateBandFor = spec.coords, sd
+            frame.plateAnchorX, frame.plateAnchorY = BannerAnchor(sd)
+            addon.SpeechFrameMoveBanner()
+        end
+    end
+    local theme = addon.Theme()
+    local framed = spec.kind ~= "painting"
+    for _, e in ipairs(plate.edges) do
+        e:SetColorTexture(theme.line[1], theme.line[2], theme.line[3], 1)
+        e:SetShown(framed)
+    end
+    local medal = spec.medal
+    frame.plateFramed, frame.plateMedal = framed, medal ~= nil
+    plate.medal:SetShown(medal ~= nil)
+    plate.medalRing:SetShown(medal ~= nil)
+    plate.medalHalo:SetShown(medal ~= nil)
+    if medal then
+        plate.medal:SetTexture(medal)
+        plate.medal:SetTexCoord(unpack(spec.medalCoords or { 0, 1, 0, 1 }))
+        plate.medalRing:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], 1)
+        plate.medalHalo:SetColorTexture(0, 0, 0, 0.45)
+    end
+end
+
+-- For the tests: the plate as laid out (its size, picture, tiles and medallion), or nil.
+function addon.SpeechFramePlateNow()
+    local plate = frame and frame.lorePlate
+    if loreLayout ~= "plate" or not plate then return nil end
+    return { width = PLATE_W, height = frame.plateHeight, left = PLATE_LEFT, top = PLATE_TOP,
+             tiles = frame.plateTiles, medal = frame.plateMedal, textLeft = TextLeft(), framed = frame.plateFramed,
+             moving = frame.plateBand ~= nil }
+end
+
+-- For the tests: the layout in force.
+function addon.SpeechFrameLayoutNow()
+    return WIDTH, PORTRAIT, loreLayout, TopInset()
 end
 
 local function Build()
@@ -766,7 +1048,7 @@ local function Build()
 
     -- Close: a bare X in the theme's ink, faint like the other icons (was a boxed "X" button, and before that
     -- Blizzard's red-and-gold one).
-    frame.close = IconButton(frame, nil, function() Dismiss() end, "Close. The voice carries on.")
+    frame.close = IconButton(frame, nil, function() Dismiss() end, "Stop the voice and close.")
     frame.close:SetSize(14, 14)
     frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
     local crossParts = {}
@@ -1108,6 +1390,19 @@ local function HideCapturedPortraits()
     end
 end
 
+-- The unit showing a line's speaker right now, or nil: the quest window's NPC, else the same NPC targeted, under the
+-- mouse or on a nameplate (addon.UnitWithGUID).
+local function SpeakerUnit(sd)
+    if not (sd and sd.npcGUID) then
+        return nil
+    end
+    if addon.UnitWithGUID then
+        return addon.UnitWithGUID(sd.npcGUID)
+    end
+    local ok, same = pcall(function() return UnitExists("npc") and UnitGUID("npc") == sd.npcGUID end)
+    return ok and same and "npc" or nil
+end
+
 local function LineStillHeld(owner)
     if owner == addon.activeSound or owner == current then return true end
     if addon.pausedSound and addon.pausedSound.sd == owner then return true end
@@ -1120,14 +1415,15 @@ local function LineStillHeld(owner)
 end
 
 function addon.SpeechFrameCapturePortrait(sd)
-    if not sd or not sd.npcGUID or sd.portraitTex or not UnitExists("npc") then
+    if not sd or not sd.npcGUID or sd.portraitTex then
+        return
+    end
+    -- The quest window's NPC, or the same NPC targeted or on a nameplate (a quest opened from the tracker).
+    local unit = SpeakerUnit(sd)
+    if not unit then
         return
     end
     Build()
-    local ok, same = pcall(function() return UnitGUID("npc") == sd.npcGUID end)
-    if not ok or not same then
-        return
-    end
     frame.captured = frame.captured or {}
     local tex
     for _, t in ipairs(frame.captured) do
@@ -1149,7 +1445,7 @@ function addon.SpeechFrameCapturePortrait(sd)
     -- The moving head too, while the NPC is still here to load it from.
     CaptureModel(sd)
     tex:Hide()
-    if pcall(SetPortraitTexture, tex, "npc") then
+    if pcall(SetPortraitTexture, tex, unit) then
         tex.owner = sd
         sd.portraitTex = tex
     end
@@ -1208,8 +1504,8 @@ function CaptureModel(sd)
     if sd.modelFrame and sd.modelFrame.owner == sd then
         return sd.modelFrame
     end
-    local ok, same = pcall(function() return UnitExists("npc") and UnitGUID("npc") == sd.npcGUID end)
-    if not ok or not same then
+    local unit = SpeakerUnit(sd)
+    if not unit then
         return nil
     end
     frame.lineModels = frame.lineModels or {}
@@ -1227,7 +1523,7 @@ function CaptureModel(sd)
     if m.owner and m.owner.modelFrame == m then
         m.owner.modelFrame = nil
     end
-    if not pcall(function() m:ClearModel(); m:SetUnit("npc") end) then
+    if not pcall(function() m:ClearModel(); m:SetUnit(unit) end) then
         return nil
     end
     m:Hide()
@@ -1240,7 +1536,8 @@ addon.SpeechFrameCaptureModel = CaptureModel
 local function ShowModel(sd)
     -- The preview (/ss frame) shows the player's own head, so /ss face can be tried anywhere.
     -- Only when chosen: the still picture is the default (owner, 2026-11-07).
-    if not (frame.baseModel and sd and (sd.npcGUID or sd.preview)) or sd.textType == "item" or DB().speechPortrait3D ~= true then
+    if not (frame.baseModel and sd and (sd.npcGUID or sd.npcID or sd.preview)) or sd.textType == "item"
+        or DB().speechPortrait3D ~= true then
         return false
     end
     -- The line's own model when it has one (or can take one now); the shared one otherwise.
@@ -1248,10 +1545,12 @@ local function ShowModel(sd)
     -- /ssdebug: which creature the head comes from, and how (a follower or a troll standing nearby being the
     -- quest window's "npc" would show here as an ID that is not the speaker's).
     if addon.DebugPrint and not sd.preview then
-        local id = addon.CreatureIDFromGUID and sd.npcGUID and addon.CreatureIDFromGUID(sd.npcGUID)
+        local id = addon.CreatureIDFromGUID and sd.npcGUID and addon.CreatureIDFromGUID(sd.npcGUID) or sd.npcID
         addon.DebugPrint(("SpeakStone head: %s, creature %s, %s"):format(tostring(sd.npcName), tostring(id),
-            own and "captured from the NPC" or ((UnitExists("npc") and UnitGUID("npc") == sd.npcGUID)
-                and "from the NPC now" or "rebuilt from the creature ID")))
+            own and "captured from the NPC" or (SpeakerUnit(sd) and "from the NPC now"
+                or (sd.npcGUID and "rebuilt from the creature ID"
+                    or ("the quest giver, display " .. tostring(SpeakStone_GiverDisplay
+                        and sd.npcName and SpeakStone_GiverDisplay[sd.npcName]))))))
     end
     for _, other in ipairs(frame.lineModels or {}) do
         if other ~= own then other:Hide() end
@@ -1274,13 +1573,24 @@ local function ShowModel(sd)
         if sd.preview then
             m:SetUnit("player")
             shown = true
-        elseif UnitExists("npc") and UnitGUID("npc") == sd.npcGUID then
-            m:SetUnit("npc")
+        elseif SpeakerUnit(sd) then
+            m:SetUnit(SpeakerUnit(sd))
             shown = true
-        elseif m.SetCreature and addon.CreatureIDFromGUID then
-            local id = addon.CreatureIDFromGUID(sd.npcGUID)
-            if id then
+        elseif sd.npcGUID then
+            -- An NPC the player met (so the client has it cached), gone now: rebuilt from the ID in its GUID.
+            local id = addon.CreatureIDFromGUID and addon.CreatureIDFromGUID(sd.npcGUID)
+            if id and m.SetCreature then
                 m:SetCreature(id)
+                shown = true
+            end
+        else
+            -- sd.npcID: a quest opened from the tracker, voiced by its giver (addon.QuestSpeaker), who is not nearby.
+            -- By display ID (GiverDisplays.lua), never SetCreature: for a creature the client has not cached that
+            -- showed another NPC's head (owner, 2026-12-08: Scrollmaster Ruma, a tortollan, as a blood elf).
+            -- No display known: the still picture.
+            local display = SpeakStone_GiverDisplay and sd.npcName and tonumber(SpeakStone_GiverDisplay[sd.npcName])
+            if display and m.SetDisplayInfo then
+                m:SetDisplayInfo(display)
                 shown = true
             end
         end
@@ -1303,7 +1613,7 @@ function addon.SpeechTalkPlan(text, duration, soundFile)
     if not (addon.SubtitleWords and addon.SubtitleTiming and duration and duration > 0) then
         return nil
     end
-    local narrated = addon.ClipNarrated and addon.ClipNarrated(soundFile)
+    local narrated = addon.ClipNarrated and addon.ClipNarrated(soundFile, text)
     local words = addon.SubtitleWords(text or "", narrated)
     if #words == 0 then
         return nil
@@ -1366,7 +1676,24 @@ local function UpdateTalk(sd, elapsed, duration, playing)
     end
 end
 
+-- A lore story with no art of its own: no picture at all (owner 2026-12-07).
+local function HidePicture()
+    HideCapturedPortraits()
+    frame.model:Hide()
+    for _, other in ipairs(frame.lineModels or {}) do
+        other:Hide()
+    end
+    frame.portrait:Hide()
+    frame.ring:Hide()
+    frame.ringHalo:Hide()
+end
+
 local function ShowStill(sd)
+    if NoPicture(sd) then
+        HidePicture()
+        return
+    end
+    frame.portrait:SetTexCoord(0, 1, 0, 1)
     frame.ring:Show()
     frame.ringHalo:Show()
     HideCapturedPortraits()
@@ -1377,23 +1704,30 @@ local function ShowStill(sd)
         return
     end
     local done = false
-    if sd.npcGUID and UnitExists("npc") then
+    local unit = SpeakerUnit(sd)
+    if unit then
         pcall(function()
-            if UnitGUID("npc") == sd.npcGUID then
-                SetPortraitTexture(frame.portrait, "npc")
-                done = true
-            end
+            SetPortraitTexture(frame.portrait, unit)
+            done = true
         end)
     end
     if not done then
-        frame.portrait:SetTexture(sd.portraitIcon or (sd.textType == "item" and "Interface\\Icons\\INV_Misc_Book_09"
-            or "Interface\\Icons\\INV_Misc_Note_01"))
+        frame.portrait:SetTexture(sd.portraitArt or sd.portraitIcon
+            or (sd.textType == "item" and "Interface\\Icons\\INV_Misc_Book_09" or "Interface\\Icons\\INV_Misc_Note_01"))
+        -- A lore picture cut to its kind (Lore.lua LORE_CROP): an achievement's frame away, a boss's bust.
+        if sd.portraitArt and type(sd.portraitCoords) == "table" then
+            frame.portrait:SetTexCoord(unpack(sd.portraitCoords))
+        end
     end
 end
 
 -- The moving head when there is one to show, else the still picture in its ring.
 local function SetPortrait(sd)
     frame.ShowStill = ShowStill
+    if NoPicture(sd) then
+        HidePicture()
+        return
+    end
     if ShowModel(sd) then
         HideCapturedPortraits()
         frame.portrait:Hide()
@@ -1469,7 +1803,7 @@ local function HeaderFits()
     local left, right = LeftmostControl():GetLeft(), frame:GetRight()
     if type(left) ~= "number" or type(right) ~= "number" then return false end
     local inset = right - left + 10
-    local room = WIDTH - inset - (12 + PORTRAIT + 14)
+    local room = WIDTH - inset - TextLeft()
     local need = Unbounded(frame.name) + (frame.subtitle:GetText() ~= "" and (10 + Unbounded(frame.subtitle)) or 0)
     return need <= room, inset
 end
@@ -1479,14 +1813,14 @@ local function PlaceHeader(inline, inset)
     frame.headerInset = inline and inset or nil
     frame.name:ClearAllPoints()
     frame.name:SetPoint("LEFT", frame.portraitArea, "RIGHT", 14, 0)
-    frame.name:SetPoint("TOP", frame, "TOP", 0, inline and -9 or -32)
+    frame.name:SetPoint("TOP", frame, "TOP", 0, (inline and -9 or -32) - TopInset())
     frame.subtitle:ClearAllPoints()
     frame.subtitle:SetPoint("BOTTOMLEFT", frame.name, "BOTTOMRIGHT", 10, 1)
     frame.subtitle:SetPoint("RIGHT", frame, "RIGHT", -(inline and inset or 16), 0)
     -- The head stays centred on the shorter bar.
     frame.portraitArea:ClearAllPoints()
-    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", 12,
-        -(HEIGHT - (inline and HEADER_ROW or 0) - PORTRAIT) / 2)
+    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", PortraitLeft(),
+        -(HEIGHT - (inline and HEADER_ROW or 0) - math.max(PORTRAIT, 1)) / 2 - TopInset())
 end
 
 -- The name's width and the header's place for the room the buttons leave. The name keeps at most 60% of the row
@@ -1496,16 +1830,17 @@ local function FitHeader()
     -- short one ("Bob", then "Archmage Khadgar") came out as "Ar...".
     frame.name:SetWidth(0)
     local hasTitle = (frame.subtitle:GetText() or "") ~= ""
-    local row = WIDTH - PORTRAIT - 12 - 14 - 16
+    local row = WIDTH - TextLeft() - 16
     local natural = frame.name:GetStringWidth() or 0
     frame.name:SetWidth(natural > 0 and math.min(natural + 2, row * (hasTitle and 0.6 or 1)) or row * 0.6)
-    -- On the buttons' row whenever the row can be measured (inset is nil only before the bar has been laid out).
+    -- On the buttons' row whenever the row can be measured (inset is nil only before the bar has been laid out). A
+    -- lore card is narrow: a header that does not fit beside its buttons gets its own row, whole, under them.
     local fits, inset = HeaderFits()
-    local inline = inset ~= nil
+    local inline = inset ~= nil and (fits or not loreLayout)
     if fits then
         frame.name:SetWidth(natural + 2)
     elseif inline then
-        local room = WIDTH - inset - (12 + PORTRAIT + 14)
+        local room = WIDTH - inset - TextLeft()
         frame.name:SetWidth(math.max(40, math.min(natural + 2, room * (hasTitle and 0.6 or 1))))
     end
     PlaceHeader(inline, inset)
@@ -1513,6 +1848,13 @@ end
 
 -- Text and header, once per clip.
 local function Fill(sd)
+    -- A lore card or the bar, laid out before anything is measured.
+    if LoreMode(sd) ~= loreLayout then
+        loreLayout = LoreMode(sd)
+        ApplyLayout()
+    end
+    FillBanner(sd)
+    FillPlate(sd)
     local name, title = HeaderParts(sd)
     frame.name:SetWidth(0)
     frame.name:SetText(name)
@@ -1524,18 +1866,21 @@ local function Fill(sd)
     else
         text = "|cff9d9d9d(No text for this line.)|r"
     end
+    -- The text area's width as laid out; the layout's own sum when the client has not caught up with a width change
+    -- (a lore card after a quest line, or back).
     local width = frame.scroll:GetWidth()
-    if not width or width <= 0 then
-        width = WIDTH - PORTRAIT - 12 - 14 - 16
+    local expected = WIDTH - TextLeft() - 16
+    if not width or width <= 0 or math.abs(width - expected) > 4 then
+        width = expected
     end
     frame.textWidth = width
     frame.plain, frame.litIndex, frame.readKey, frame.spokenY = text, nil, nil, nil
     frame.segs = Segments(text)
     local textHeight = LayoutSegments(PlainSegTexts())
     frame.textHeight = textHeight
-    -- Fixed lines, or grown to fit the whole text (capped); never grown when compact.
+    -- Fixed lines, or grown to fit the whole text (capped); never grown when compact. A lore story always shows whole.
     local lines = Lines()
-    if DB().speechFitText and not Compact() and not Trial() then
+    if LoreCard(sd) or (DB().speechFitText and not Compact() and not Trial()) then
         lines = math.max(lines, math.min(MAX_FIT_LINES, math.ceil(textHeight / frame.lineHeight)))
     end
     local scrollHeight = frame.lineHeight * lines
@@ -1545,14 +1890,15 @@ local function Fill(sd)
     local pad = 0
     if textHeight > scrollHeight then
         pad = math.max(0, math.floor(scrollHeight / 2 - frame.lineHeight / 2 + 0.5))
-        -- Whole lines on the trial bar, so the last scroll step also lands on a line.
+        -- Whole lines on the small bar, so the last scroll step also lands on a line.
         if Trial() then pad = frame.lineHeight * math.floor(lines / 2) end
     end
     frame.scrollChild:SetSize(width, textHeight + pad)
     -- Never shorter than the portrait needs.
     local saved = frame.headerInline and HEADER_ROW or 0
     SetBarHeight(math.max(HEIGHT - BASE_LINE - saved, PORTRAIT + 24,
-        HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES - saved))
+        HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES - saved,
+        loreLayout == "plate" and (frame.plateHeight or 0) + 2 * PLATE_TOP or 0) + TopInset())
     frame.scroll:SetVerticalScroll(0)
     frame.scrollTarget = 0
     frame.filledFor = sd
@@ -1586,7 +1932,7 @@ local function Refresh()
             if frame.readKey ~= key then
                 frame.readKey = key
                 frame.readTokens, frame.readSpoken, frame.readWords = addon.ReadTokens(frame.plain,
-                    addon.ClipNarrated and addon.ClipNarrated(sd.soundFile))
+                    addon.ClipNarrated and addon.ClipNarrated(sd.soundFile, frame.plain))
                 frame.readTimes, frame.readStarts = addon.SubtitleTiming(frame.readWords, duration, sd.soundFile)
                 frame.litIndex = nil
             end
@@ -2106,17 +2452,11 @@ function StopNarration()
     Clear()
 end
 
--- Close the frame but let the line finish. A paused line has nothing left
--- to finish, so closing it is the same as Stop.
+-- The X stops the voice and closes the bar, the same as Stop (owner 2026-12-08: clicking X "doesn't stop the
+-- audio, it just keeps going"). It used to close the bar and let the line finish, an agent's choice from 2026-10-05.
+-- To hide the bar and keep the voice, switch the bar off (Settings) or use the combat / flight-path hiding.
 function Dismiss()
-    if current and (paused or current.preview) then
-        StopNarration()
-        return
-    end
-    if current then
-        current.frameDismissed = true
-    end
-    HideBar()
+    StopNarration()
 end
 
 -- Global on purpose: Bindings.xml calls it by name.
@@ -2396,7 +2736,7 @@ function addon.SpeechSettingChanged(key)
     if addon.FontPreviewRefresh then
         addon.FontPreviewRefresh()
     end
-    if key == "speechSmallerTrial" and frame then
+    if key == "speechBar" and frame then
         ApplyLayout()
         addon.SpeechFrameApplyFont()
         ApplyPosition()
@@ -2412,6 +2752,13 @@ function addon.SpeechSettingChanged(key)
     elseif key == "queueQuestSpeech" and not DB().queueQuestSpeech and addon.ClearSpeechQueue then
         addon.ClearSpeechQueue()
     end
+end
+
+-- The bar itself, built (hidden) and placed where the player keeps it if it was not yet: the zone banner opens in the
+-- same spot (owner 2026-12-07: "the first time it appears it should be where speechbar normally goes").
+function addon.SpeechFrameAnchor()
+    Build()
+    return frame
 end
 
 local function Notify(event, sd)

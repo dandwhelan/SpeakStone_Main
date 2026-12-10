@@ -1057,7 +1057,7 @@ function addon.SubtitleNotify(event, sd)
         if not addon.SubtitlesEnabled() or not sd or sd.preview then
             return
         end
-        local words = addon.SubtitleWords(sd.text, addon.ClipNarrated and addon.ClipNarrated(sd.soundFile))
+        local words = addon.SubtitleWords(sd.text, addon.ClipNarrated and addon.ClipNarrated(sd.soundFile, sd.text))
         if #words == 0 then
             return
         end
