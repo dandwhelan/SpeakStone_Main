@@ -545,7 +545,7 @@ local function RecordGossip(speaker, text)
             end
             DebugPrint("SpeakStone: gossip from " .. tostring(npcName or key)
                 .. " already captured (seen " .. entry.seen[i].count .. "x).")
-            return
+            return entry
         end
     end
     table.insert(entry.texts, text)
@@ -553,6 +553,28 @@ local function RecordGossip(speaker, text)
     entry.chars[i] = CurrentCharIndex()
     entry.seen[i] = { count = 1, first = now, last = now }
     DebugPrint("SpeakStone: captured gossip from " .. tostring(npcName or key) .. ".")
+    return entry
+end
+
+-- The choices on an NPC's gossip window, by the server's gossipOptionID (6.4). The greeting alone says nothing about
+-- what lies behind each option, and a line behind one is only captured if somebody clicks it. With the ids the site
+-- can list, per NPC, which options nobody has opened yet and send harvesters straight there. The option text is the
+-- player's own line, not the NPC's, so it is kept for the list and never voiced. Kept on the gossip entry, so it
+-- travels and is cleared with the greeting it was seen beside.
+local MAX_OPTIONS = 32
+local function RecordGossipOptions(entry)
+    if type(entry) ~= "table" or not C_GossipInfo or not C_GossipInfo.GetOptions then return end
+    local ok, options = pcall(C_GossipInfo.GetOptions)
+    if not ok or type(options) ~= "table" then return end
+    for i, option in ipairs(options) do
+        if i > MAX_OPTIONS then break end
+        local id, name = option.gossipOptionID, option.name
+        if type(id) == "number" and not IsSecret(id) and id > 0
+            and type(name) == "string" and name ~= "" and not IsSecret(name) then
+            entry.options = entry.options or {}
+            entry.options[id] = Detokenize(name)
+        end
+    end
 end
 
 -- NPC chat lines. Same bucket shape as gossip ({ npcName, npcID, texts }),
@@ -674,6 +696,7 @@ frame:RegisterEvent("QUEST_DETAIL")
 frame:RegisterEvent("QUEST_PROGRESS")
 frame:RegisterEvent("QUEST_COMPLETE")
 frame:RegisterEvent("GOSSIP_SHOW")
+frame:RegisterEvent("QUEST_GREETING")
 frame:RegisterEvent("ITEM_TEXT_READY")
 frame:RegisterEvent("CHAT_MSG_MONSTER_SAY")
 frame:RegisterEvent("CHAT_MSG_MONSTER_YELL")
@@ -706,6 +729,22 @@ local function OnHarvestEvent(_, event, ...)
             DebugPrint("SpeakStone: gossip from " .. who .. " has no greeting text.")
         elseif addon.GossipTextKnown and addon.GossipTextKnown(speaker.id, text) then
             DebugPrint("SpeakStone: gossip from " .. who .. " already voiced, not captured.")
+        else
+            RecordGossipOptions(RecordGossip(speaker, text))
+        end
+        return
+    end
+
+    -- A quest giver offering several quests opens a greeting window instead of gossip, and its text
+    -- (GetGreetingText) is the NPC speaking just the same. Never captured before 6.4: filed as that NPC's gossip, so
+    -- the site, the export and the clip lookup treat it like any other greeting.
+    if event == "QUEST_GREETING" then
+        local speaker = CurrentSpeaker()
+        local ok, text = pcall(GetGreetingText)
+        if not ok or IsSecret(text) or type(text) ~= "string" or text == "" then
+            return
+        elseif addon.GossipTextKnown and addon.GossipTextKnown(speaker.id, text) then
+            DebugPrint("SpeakStone: quest greeting already voiced, not captured.")
         else
             RecordGossip(speaker, text)
         end

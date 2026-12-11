@@ -3088,7 +3088,10 @@ end
 
 -- skipDelay: a play button, not the window opening. Plays now, and plays a
 -- blind-tier greeting again even if this window already heard it.
-local function PlayGossipAudio(skipDelay)
+-- `greeting` (optional): the text of a quest-giver's greeting window (QUEST_GREETING, GetGreetingText), which the
+-- Harvester files as that NPC's gossip from 6.4. It plays only on an exact text match, never the blind gossip1
+-- guess: an NPC with no text on file may have a gossip greeting that is not this one.
+local function PlayGossipAudio(skipDelay, greeting)
     local guid = UnitGUID("npc")
     if not guid or IsSecret(guid) then
         return
@@ -3113,14 +3116,17 @@ local function PlayGossipAudio(skipDelay)
     --
     -- All three only govern AUTOPLAY. Every clip stays reachable by hand
     -- from the Audio Library's Gossip tab, which bypasses this.
-    local liveText
-    do
+    local liveText = greeting
+    if not greeting then
         local ok, text = pcall(C_GossipInfo.GetText)
         if ok then
             liveText = text
         end
     end
     local variant, tier = ResolveGossipVariant(npcID, liveText)
+    if greeting and tier ~= "matched" then
+        return
+    end
     if tier == "nomatch" then
         local key = "gossip-nomatch-" .. npcID
         if not addon.reportedMissing[key] then
@@ -3177,7 +3183,9 @@ local function PlayGossipAudio(skipDelay)
         npcGUID = guid,
         npcName = UnitName("npc"),
     }
-    do
+    if greeting then
+        soundData.text = greeting
+    else
         local ok, text = pcall(C_GossipInfo.GetText)
         if ok and type(text) == "string" and not IsSecret(text) and text ~= "" then
             soundData.text = text
@@ -3931,6 +3939,7 @@ questEventFrame:RegisterEvent("QUEST_PROGRESS")
 questEventFrame:RegisterEvent("QUEST_COMPLETE")
 questEventFrame:RegisterEvent("QUEST_FINISHED")
 questEventFrame:RegisterEvent("GOSSIP_SHOW")
+questEventFrame:RegisterEvent("QUEST_GREETING")
 questEventFrame:RegisterEvent("GOSSIP_CLOSED")
 questEventFrame:RegisterEvent("ITEM_TEXT_READY")
 questEventFrame:RegisterEvent("ITEM_TEXT_CLOSED")
@@ -3998,6 +4007,15 @@ local function OnQuestEvent(self, event, ...)
         UpdateBookButton()
         if AutoPlayAllowed("autoPlayItemText") then
             PlayItemAudio()
+        end
+        return
+    elseif event == "QUEST_GREETING" then
+        -- A quest giver offering several quests opens this window instead of gossip.
+        if AutoPlayAllowed("autoPlayGossip") and not QuestQueueHolds() then
+            local ok, text = pcall(GetGreetingText)
+            if ok and type(text) == "string" and text ~= "" and not IsSecret(text) then
+                PlayGossipAudio(nil, text)
+            end
         end
         return
     elseif event == "ITEM_TEXT_CLOSED" then
