@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Text capture
+
+- **Quest givers' greetings are captured**: an NPC offering several quests opens a greeting window instead of gossip, and its text was never collected. It is now filed as that NPC's gossip, and plays once a voice exists for it, only when the text matches exactly.
+- **Gossip choices are recorded**: the options on an NPC's gossip window are kept with their ids beside the greeting, so the site can see which options nobody has opened yet. They are your own lines and are never voiced.
+
 ## 6.3.0 (2026-12-10)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
