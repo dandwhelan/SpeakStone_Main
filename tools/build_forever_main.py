@@ -27,6 +27,10 @@ DATA_FILES = {
     # workspace's tools/build_speaker_gaps.py at release). Copying retail's put 972 retail quest IDs into
     # Forever (sync PR #12, 2026-11-23).
     "SpeakerGaps.lua",
+    # Quest givers' creature displays and the Lore pack's picture IDs: each built from its own game's client tables
+    # (tools/build_giver_displays.py, tools/lore/build_lore_art.py). Copying retail's put retail's 8,000 givers and
+    # retail art IDs into Forever (sync PR #18, 2026-12-11).
+    "GiverDisplays.lua", "LoreArt.lua",
 }
 COPY_DIRS = ["Art", "Libs"]
 COPY_FILES = ["Bindings.xml", "cs_icon.tga"]
