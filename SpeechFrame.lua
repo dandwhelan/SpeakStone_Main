@@ -2641,7 +2641,7 @@ function OpenMenu(owner)
         end
         root:CreateCheckbox("Hide on flight paths",
             function() return db.speechHideOnTaxi == true end,
-            function() db.speechHideOnTaxi = not (db.speechHideOnTaxi == true) end)
+            function() db.speechHideOnTaxi = db.speechHideOnTaxi ~= true end)
         root:CreateCheckbox("TV size while using a controller",
             function() return db.speechTVOnPad end,
             function()

@@ -33,7 +33,7 @@ local function RepaintOnEnable(widget, paint)
 end
 
 local function RepaintAll()
-    for widget, paint in pairs(widgets) do
+    for _, paint in pairs(widgets) do
         local ok, err = pcall(paint)
         if not ok then
             geterrorhandler()(err)

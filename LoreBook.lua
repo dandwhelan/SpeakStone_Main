@@ -379,7 +379,8 @@ local function PaintPage()
     panel.barTrack:SetWidth(headW)
     panel.barWidth = headW
 
-    local text, dropCap, ink = "", false, INK_DIM
+    local text
+    local dropCap, ink = false, INK_DIM
     local hasClip, length = false, nil
     if not e then
         panel.title:SetText(TITLES[tab] or "Lore")
@@ -580,7 +581,7 @@ local function Make(host)
     panel.everything:SetPoint("LEFT", panel.onlyFound, "RIGHT", 4, 0)
     Tip(panel.everything, "Everything", "Every story can be read and heard, found or not. Playing one counts as finding it.")
     panel.here = UIK.Button(panel, "Where I am", 96, 22, function()
-        local entry, where = Here()
+        local entry = Here()
         if not entry then
             print("|cff33ff99SpeakStone:|r there is no story for this place yet.")
             return

@@ -1,8 +1,5 @@
 local _, addon = ...
 
--- Where the list starts: below the Quests / Gossip / Books tabs and the
--- search box (owner, 2026-09-28: a Books button across the top).
-local LIST_TOP = -86
 -- Typing in the search box used to re-filter on every keystroke, and filtering
 -- by name means resolving a title for every quest in the library. Held back by
 -- this much, a burst of typing costs one pass instead of one per character.
@@ -2386,7 +2383,7 @@ local function BuildUI()
     -- The page: what is selected
     -- ----------------------------------------------------------------------
     function frame:ShowPage()
-        local entry, node = self.selectedEntry, self.selectedNode
+        local entry = self.selectedEntry
         self.infoView:Hide()
         self.questView:Hide()
         self.gossipView:Hide()

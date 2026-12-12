@@ -1615,7 +1615,7 @@ function SpeakStone:CreateWindow()
 
     local function ShowResults(text)
         shownMatches = addon.SettingsSearchMatches(index, text)
-        for i, c in ipairs(pageContents) do c:Hide() end
+        for _, c in ipairs(pageContents) do c:Hide() end
         results:Show()
         scroll:SetScrollChild(results)
         local n = #shownMatches
