@@ -1,0 +1,13 @@
+# Text files are stored with LF line endings. Harvester.lua arrived with CRLF in 4d27811, which made that commit's
+# diff rewrite all 1,530 lines for a 60-line change.
+* text=auto
+
+# Binary assets: never touched by line-ending conversion.
+*.tga binary
+*.png binary
+*.blp binary
+*.ttf binary
+*.otf binary
+*.ogg binary
+*.wav binary
+*.zip binary
