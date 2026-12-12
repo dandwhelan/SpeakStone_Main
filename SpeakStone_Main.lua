@@ -2762,18 +2762,43 @@ end
 -- trimmed. No case folding: Lua's lower() is ASCII-only and would disagree
 -- with the Python side on accented names.
 local PLAYER_NAME_SPOKEN = "adventurer"
-local gossipPlayerNamePattern = nil
+
+-- Whole-word, plain-text swap of `word` for `replacement`. The player's name has to be swapped the way the
+-- Harvester stored the corpus (Detokenize, whole words only), or a short name like "Co" turns "Come" into
+-- "adventurerme" and the live text never matches. Bytes >= 128 count as letters, so an accented name is one word.
+-- Shared with Harvester.lua, which loads after this file.
+local function IsWordByte(b)
+    return b ~= nil and (b >= 128 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+        or (b >= 48 and b <= 57) or b == 95)
+end
+local function ReplaceWholeWord(text, word, replacement)
+    local wordLen = #word
+    if wordLen == 0 then return text end
+    local out, pos, last = nil, 1, 1
+    while true do
+        local s, e = text:find(word, pos, true)
+        if not s then break end
+        if not IsWordByte(text:byte(s - 1)) and not IsWordByte(text:byte(e + 1)) then
+            out = out or {}
+            out[#out + 1] = text:sub(last, s - 1)
+            out[#out + 1] = replacement
+            last = e + 1
+            pos = e + 1
+        else
+            pos = s + 1
+        end
+    end
+    if not out then return text end
+    out[#out + 1] = text:sub(last)
+    return table.concat(out)
+end
+addon.ReplaceWholeWord = ReplaceWholeWord
 
 local function DetokenizePlayerName(text)
     if not text or text == "" then return text end
-    if not gossipPlayerNamePattern then
-        local name = UnitName("player")
-        if not name or name == "" then return text end
-        local ok, escaped = pcall(function() return (name:gsub("(%W)", "%%%1")) end)
-        if not (ok and escaped) then return text end
-        gossipPlayerNamePattern = escaped
-    end
-    local ok, res = pcall(function() return (text:gsub(gossipPlayerNamePattern, PLAYER_NAME_SPOKEN)) end)
+    local name = UnitName("player")
+    if type(name) ~= "string" or name == "" or IsSecret(name) then return text end
+    local ok, res = pcall(ReplaceWholeWord, text, name, PLAYER_NAME_SPOKEN)
     return (ok and res) or text
 end
 
@@ -4134,11 +4159,13 @@ local function HashText(text)
 end
 addon.HashText = HashText
 
-local voicedNamePattern
+local voicedName
 
+-- Whole words only (ReplaceWholeWord): BroadcastText has "$n" only where the name goes, so a player called "Storm"
+-- must not turn "Stormwind" into "$nwind".
 local function VoicedLineHash(text)
-    if voicedNamePattern then
-        text = text:gsub(voicedNamePattern, "$n")
+    if voicedName then
+        text = ReplaceWholeWord(text, voicedName, "$n")
     end
     text = text:gsub("[ \t\r\n]+", " "):gsub("^ ", ""):gsub(" $", "")
     return HashText(text)
@@ -4156,10 +4183,10 @@ local function IsKnownVoicedLine(text)
         or type(text) ~= "string" or IsSecret(text) or text == "" then
         return false
     end
-    if not voicedNamePattern then
+    if not voicedName then
         local name = UnitName("player")
-        if name and not IsSecret(name) and name ~= "" then
-            voicedNamePattern = name:gsub("(%W)", "%%%1")
+        if type(name) == "string" and not IsSecret(name) and name ~= "" then
+            voicedName = name
         end
     end
     if text == lastVoicedText then

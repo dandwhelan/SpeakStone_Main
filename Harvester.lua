@@ -248,36 +248,12 @@ local function SelfNameList()
     return nameList
 end
 
-local function IsWordByte(b)
-    if not b then return false end
-    return b >= 128 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
-        or (b >= 48 and b <= 57) or b == 95
-end
-
 -- Replace whole-word occurrences of `name` with "$n" so a short character name
--- like "Co" never turns "Come" or "Cooking" into "$nme" or "$noking".
+-- like "Co" never turns "Come" or "Cooking" into "$nme" or "$noking". The one
+-- copy lives in SpeakStone_Main.lua, which loads first: the live gossip and
+-- voiced-line lookups there must swap the name exactly the way this stores it.
 local function ReplaceWholeWord(text, name)
-    local nlen = #name
-    if nlen == 0 then return text end
-    local out, pos, last = nil, 1, 1
-    while true do
-        local s, e = text:find(name, pos, true)
-        if not s then break end
-        local before = s > 1 and text:byte(s - 1) or nil
-        local after = e < #text and text:byte(e + 1) or nil
-        if not IsWordByte(before) and not IsWordByte(after) then
-            out = out or {}
-            out[#out + 1] = text:sub(last, s - 1)
-            out[#out + 1] = "$n"
-            last = e + 1
-            pos = e + 1
-        else
-            pos = s + 1
-        end
-    end
-    if not out then return text end
-    out[#out + 1] = text:sub(last)
-    return table.concat(out)
+    return addon.ReplaceWholeWord(text, name, "$n")
 end
 
 local function Detokenize(text)
