@@ -1,0 +1,31 @@
+name: Lint
+
+# Catches what would otherwise only show up in game: a syntax error in any .lua file (the add-on stops loading at
+# that file), and in the hand-written code a typo'd global, an unused or duplicated local, and the like (.luacheckrc).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Lua 5.1 and luacheck
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q lua5.1 lua-check
+
+      - name: Syntax check every .lua file (WoW runs Lua 5.1)
+        run: git ls-files -z '*.lua' | xargs -0 -n 50 luac5.1 -p
+
+      - name: luacheck the hand-written code
+        run: luacheck .
+
+      - name: Compile the build tools
+        run: python3 -m py_compile tools/*.py

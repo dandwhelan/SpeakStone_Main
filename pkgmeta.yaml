@@ -28,6 +28,8 @@ ignore:
   - .github
   - .git
   - .gitignore
+  - .gitattributes
+  - .luacheckrc
   - Sounds
   - packs
   - packs_build

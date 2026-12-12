@@ -6,7 +6,8 @@
 Copies every code file from retail into Forever and renames the saved
 variables (SpeakStone_MainDB -> SpeakStone_ForeverMainDB). Forever keeps its
 own game data (quest/gossip/NPC tables), CHANGELOG, README, pkgmeta and .toc
-header; only the .toc's Version and file list follow retail.
+header; only the .toc's Version and file list follow retail. A code file (or
+one under Art/ or Libs/) that retail no longer has is removed from Forever.
 
 --check: change nothing, exit 1 if Forever is out of date (for CI).
 """
@@ -27,9 +28,15 @@ DATA_FILES = {
     # workspace's tools/build_speaker_gaps.py at release). Copying retail's put 972 retail quest IDs into
     # Forever (sync PR #12, 2026-11-23).
     "SpeakerGaps.lua",
+    # Quest givers' creature displays and the Lore pack's picture IDs: each built from its own game's client tables
+    # (tools/build_giver_displays.py, tools/lore/build_lore_art.py). Copying retail's put retail's 8,000 givers and
+    # retail art IDs into Forever (sync PR #18, 2026-12-11).
+    "GiverDisplays.lua", "LoreArt.lua",
 }
 COPY_DIRS = ["Art", "Libs"]
 COPY_FILES = ["Bindings.xml", "cs_icon.tga"]
+# Code files only Forever has, which a sync must never remove. None yet.
+FOREVER_ONLY = set()
 
 
 def rename(text):
@@ -70,14 +77,29 @@ def plan(retail, forever):
     yield FOREVER_TOC, build_toc(retail_toc, forever_toc).encode("utf-8")
 
 
+def stale(forever, wanted):
+    """Files a sync owns in Forever (root .lua code files, everything under COPY_DIRS) that retail no longer has."""
+    for name in sorted(os.listdir(forever)):
+        if (name.endswith(".lua") and name not in DATA_FILES and name not in FOREVER_ONLY
+                and name not in wanted):
+            yield name
+    for d in COPY_DIRS:
+        for root, _, files in os.walk(os.path.join(forever, d)):
+            for name in sorted(files):
+                rel = os.path.relpath(os.path.join(root, name), forever)
+                if rel not in wanted:
+                    yield rel
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     check = "--check" in sys.argv
     if len(args) != 2:
         sys.exit(__doc__)
     retail, forever = args
-    changed = []
+    changed, wanted = [], set()
     for rel, data in plan(retail, forever):
+        wanted.add(rel)
         dst = os.path.join(forever, rel)
         if os.path.exists(dst):
             with open(dst, "rb") as f:
@@ -88,8 +110,15 @@ def main():
             os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
             with open(dst, "wb") as f:
                 f.write(data)
+    removed = list(stale(forever, wanted))
+    if not check:
+        for rel in removed:
+            os.remove(os.path.join(forever, rel))
     for rel in changed:
         print(("out of date: " if check else "updated: ") + rel)
+    for rel in removed:
+        print(("no longer in retail: " if check else "removed: ") + rel)
+    changed += removed
     if check and changed:
         sys.exit(1)
     if not changed:

@@ -1615,7 +1615,7 @@ function SpeakStone:CreateWindow()
 
     local function ShowResults(text)
         shownMatches = addon.SettingsSearchMatches(index, text)
-        for i, c in ipairs(pageContents) do c:Hide() end
+        for _, c in ipairs(pageContents) do c:Hide() end
         results:Show()
         scroll:SetScrollChild(results)
         local n = #shownMatches
@@ -1744,14 +1744,18 @@ function SpeakStone:CreateWindow()
         end
 
         if addon.HarvestCounts then
-            local capturedQuests, passages, _, npcs, glines, items, pages, _, _, _, _, bugs = addon.HarvestCounts()
+            local capturedQuests, passages, _, npcs, glines, items, pages, _, _, _, _, bugs, _, optionNPCs =
+                addon.HarvestCounts()
             bugs = bugs or 0
+            optionNPCs = optionNPCs or 0
             local function Count(n, one, many) return n .. " " .. (n == 1 and one or many) end
             local parts = {}
             if npcs > 0 then table.insert(parts, (glines == 1 and "greeting" or "greetings") .. " from " .. Count(npcs, "NPC", "NPCs")) end
             if items > 0 then table.insert(parts, Count(pages, "page", "pages") .. " in " .. Count(items, "book", "books")) end
             if capturedQuests > 0 then table.insert(parts, Count(passages, "passage", "passages") .. " from " .. Count(capturedQuests, "quest", "quests")) end
             if bugs > 0 then table.insert(parts, Count(bugs, "reported line", "reported lines")) end
+            -- Not in `entries`: options alone never make the store "ready to send in" (Harvester.lua HarvestEntryCount).
+            if optionNPCs > 0 then table.insert(parts, "gossip choices from " .. Count(optionNPCs, "NPC", "NPCs")) end
 
             local entries = capturedQuests + npcs + items + bugs
             local headline = glines > 0 and glines or entries

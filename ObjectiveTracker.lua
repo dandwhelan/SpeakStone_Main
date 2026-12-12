@@ -174,7 +174,7 @@ end
 
 -- The settings toggle (showKTTrackerButton) and the packs registering after login.
 function addon.RefreshObjectiveTracker()
-    for block, b in pairs(buttons) do
+    for _, b in pairs(buttons) do
         if not Enabled() then b:Hide() end
     end
     if Enabled() then pcall(Sweep) end

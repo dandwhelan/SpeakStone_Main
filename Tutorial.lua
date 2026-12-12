@@ -208,7 +208,7 @@ local function PlayTestClip()
     end
     for packName, soundLengths in pairs(addon.soundSources or {}) do
         if packName ~= addonName and type(soundLengths) == "table" then
-            for file in pairs(soundLengths) do
+            for file in pairs(soundLengths) do -- luacheck: ignore 512 (the first clip found will do)
                 -- addon.PlayClip: the file may be stored in chunks (ClipChunks.lua).
                 testHandle = addon.PlayClip and addon.PlayClip("Interface\\AddOns\\" .. packName .. "\\Sounds\\" .. file, "Dialog")
                 return true

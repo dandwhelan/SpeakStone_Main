@@ -61,7 +61,6 @@ end
 -- Returns the decoded string, or nil and a reason when the data is not valid DEFLATE.
 function addon.Inflate(data)
     local pos, bitbuf, bitcnt = 1, 0, 0
-    local size = #data
     local out, n = {}, 0
 
     local function Bits(need)
@@ -148,7 +147,7 @@ function addon.Inflate(data)
                 idx = idx + 1
                 all[idx] = sym
             else
-                local prev, rep = 0, 0
+                local prev, rep = 0
                 if sym == 16 then
                     if idx == 0 then error("repeat with nothing before it") end
                     prev = all[idx]

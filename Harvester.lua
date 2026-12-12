@@ -84,24 +84,9 @@ end
 -- strings used to be; touching one throws, so everything from a unit is
 -- checked before use.
 -- --------------------------------------------------------------------------
-local function IsSecret(val)
-    if val == nil then return false end
-    if issecretvalue and issecretvalue(val) then return true end
-    if SecretUtil and SecretUtil.IsSecretValue and SecretUtil.IsSecretValue(val) then return true end
-    return false
-end
-
--- "Creature-0-<server>-<instance>-<zone>-<creatureID>-<spawn>"
-local function CreatureIDFromGUID(guid)
-    if not guid or IsSecret(guid) or type(guid) ~= "string" then
-        return nil
-    end
-    local ok, unitType, _, _, _, _, creatureID = pcall(strsplit, "-", guid)
-    if ok and (unitType == "Creature" or unitType == "Vehicle") then
-        return tonumber(creatureID)
-    end
-    return nil
-end
+-- Both live in SpeakStone_Main.lua, which loads first.
+local IsSecret = addon.IsSecret
+local CreatureIDFromGUID = addon.CreatureIDFromGUID
 
 -- Resolve who is actually speaking, or admit that it cannot.
 --
@@ -248,36 +233,12 @@ local function SelfNameList()
     return nameList
 end
 
-local function IsWordByte(b)
-    if not b then return false end
-    return b >= 128 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
-        or (b >= 48 and b <= 57) or b == 95
-end
-
 -- Replace whole-word occurrences of `name` with "$n" so a short character name
--- like "Co" never turns "Come" or "Cooking" into "$nme" or "$noking".
+-- like "Co" never turns "Come" or "Cooking" into "$nme" or "$noking". The one
+-- copy lives in SpeakStone_Main.lua, which loads first: the live gossip and
+-- voiced-line lookups there must swap the name exactly the way this stores it.
 local function ReplaceWholeWord(text, name)
-    local nlen = #name
-    if nlen == 0 then return text end
-    local out, pos, last = nil, 1, 1
-    while true do
-        local s, e = text:find(name, pos, true)
-        if not s then break end
-        local before = s > 1 and text:byte(s - 1) or nil
-        local after = e < #text and text:byte(e + 1) or nil
-        if not IsWordByte(before) and not IsWordByte(after) then
-            out = out or {}
-            out[#out + 1] = text:sub(last, s - 1)
-            out[#out + 1] = "$n"
-            last = e + 1
-            pos = e + 1
-        else
-            pos = s + 1
-        end
-    end
-    if not out then return text end
-    out[#out + 1] = text:sub(last)
-    return table.concat(out)
+    return addon.ReplaceWholeWord(text, name, "$n")
 end
 
 local function Detokenize(text)
@@ -851,14 +812,21 @@ local REMIND_INTERVAL = 3 * 24 * 60 * 60
 -- Top-level entries only -- quests, NPCs and books -- which is the same thing
 -- the export counts. Deliberately not the full per-passage walk HarvestCounts
 -- does: this runs at login, where the cheap answer is the right one.
+-- An NPC with gossip options but no captured greeting does not count: every
+-- vendor, flight master and banker has options, and this number drives a
+-- reminder about lines waiting to be voiced. The options still go out with the
+-- next export.
 function addon.HarvestEntryCount()
     local h = Store()
     local count = 0
     for _ in pairs(h.quests) do count = count + 1 end
-    for _ in pairs(h.gossip) do count = count + 1 end
+    for _, entry in pairs(h.gossip) do
+        if entry.texts and #entry.texts > 0 then count = count + 1 end
+    end
     for _ in pairs(h.itemText) do count = count + 1 end
     for _ in pairs(h.npcChat) do count = count + 1 end
     for _ in pairs(h.bugs) do count = count + 1 end
+    for _ in pairs(h.speakers) do count = count + 1 end
     return count
 end
 
@@ -944,10 +912,15 @@ function addon.HarvestCounts()
             end
         end
     end
-    local npcs, lines = 0, 0
+    -- npcs: NPCs with at least one captured greeting. optionNPCs: NPCs with
+    -- gossip options recorded (most also have no new greeting; see
+    -- HarvestEntryCount).
+    local npcs, lines, optionNPCs = 0, 0, 0
     for _, entry in pairs(h.gossip) do
-        npcs = npcs + 1
-        lines = lines + #entry.texts
+        local n = entry.texts and #entry.texts or 0
+        if n > 0 then npcs = npcs + 1 end
+        lines = lines + n
+        if entry.options and next(entry.options) then optionNPCs = optionNPCs + 1 end
     end
     local items, pages = 0, 0
     for _, entry in pairs(h.itemText) do
@@ -967,7 +940,8 @@ function addon.HarvestCounts()
     for _ in pairs(h.bugs) do bugs = bugs + 1 end
     local speakers = 0
     for _ in pairs(h.speakers) do speakers = speakers + 1 end
-    return quests, passages, unvoiced, npcs, lines, items, pages, missing, chatNPCs, chatLines, sent, bugs, speakers
+    return quests, passages, unvoiced, npcs, lines, items, pages, missing, chatNPCs, chatLines, sent, bugs, speakers,
+        optionNPCs
 end
 
 -- Minimal Lua-table serialiser. The website's parser only cares about the
