@@ -2825,9 +2825,6 @@ function addon.GossipClipAutoplayState(npcID)
     return "legacy"
 end
 
--- "Creature-0-<server>-<instance>-<zone>-<creatureID>-<spawn>"
--- Mirrors the harvester's own copy: the two never load together, so sharing
--- code between them is not an option without a third file just for this.
 -- Whether this NPC's live greeting is one already matched to a voiced clip.
 -- The harvester asks, so it doesn't keep recording text the corpus has.
 -- Greetings that name the player's class or race ("Welcome, druid") are
@@ -2958,6 +2955,7 @@ function addon.GossipTextKnown(npcID, text)
     return LookupGossipVariant(known, text, SpeakStone_GossipTranscribed and SpeakStone_GossipTranscribed[npcID]) ~= nil
 end
 
+-- "Creature-0-<server>-<instance>-<zone>-<creatureID>-<spawn>". Harvester.lua uses this one too.
 local function CreatureIDFromGUID(guid)
     if not guid or IsSecret(guid) or type(guid) ~= "string" then
         return nil

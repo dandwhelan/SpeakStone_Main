@@ -84,24 +84,9 @@ end
 -- strings used to be; touching one throws, so everything from a unit is
 -- checked before use.
 -- --------------------------------------------------------------------------
-local function IsSecret(val)
-    if val == nil then return false end
-    if issecretvalue and issecretvalue(val) then return true end
-    if SecretUtil and SecretUtil.IsSecretValue and SecretUtil.IsSecretValue(val) then return true end
-    return false
-end
-
--- "Creature-0-<server>-<instance>-<zone>-<creatureID>-<spawn>"
-local function CreatureIDFromGUID(guid)
-    if not guid or IsSecret(guid) or type(guid) ~= "string" then
-        return nil
-    end
-    local ok, unitType, _, _, _, _, creatureID = pcall(strsplit, "-", guid)
-    if ok and (unitType == "Creature" or unitType == "Vehicle") then
-        return tonumber(creatureID)
-    end
-    return nil
-end
+-- Both live in SpeakStone_Main.lua, which loads first.
+local IsSecret = addon.IsSecret
+local CreatureIDFromGUID = addon.CreatureIDFromGUID
 
 -- Resolve who is actually speaking, or admit that it cannot.
 --
