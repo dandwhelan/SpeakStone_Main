@@ -827,14 +827,21 @@ local REMIND_INTERVAL = 3 * 24 * 60 * 60
 -- Top-level entries only -- quests, NPCs and books -- which is the same thing
 -- the export counts. Deliberately not the full per-passage walk HarvestCounts
 -- does: this runs at login, where the cheap answer is the right one.
+-- An NPC with gossip options but no captured greeting does not count: every
+-- vendor, flight master and banker has options, and this number drives a
+-- reminder about lines waiting to be voiced. The options still go out with the
+-- next export.
 function addon.HarvestEntryCount()
     local h = Store()
     local count = 0
     for _ in pairs(h.quests) do count = count + 1 end
-    for _ in pairs(h.gossip) do count = count + 1 end
+    for _, entry in pairs(h.gossip) do
+        if entry.texts and #entry.texts > 0 then count = count + 1 end
+    end
     for _ in pairs(h.itemText) do count = count + 1 end
     for _ in pairs(h.npcChat) do count = count + 1 end
     for _ in pairs(h.bugs) do count = count + 1 end
+    for _ in pairs(h.speakers) do count = count + 1 end
     return count
 end
 
@@ -920,10 +927,15 @@ function addon.HarvestCounts()
             end
         end
     end
-    local npcs, lines = 0, 0
+    -- npcs: NPCs with at least one captured greeting. optionNPCs: NPCs with
+    -- gossip options recorded (most also have no new greeting; see
+    -- HarvestEntryCount).
+    local npcs, lines, optionNPCs = 0, 0, 0
     for _, entry in pairs(h.gossip) do
-        npcs = npcs + 1
-        lines = lines + #entry.texts
+        local n = entry.texts and #entry.texts or 0
+        if n > 0 then npcs = npcs + 1 end
+        lines = lines + n
+        if entry.options and next(entry.options) then optionNPCs = optionNPCs + 1 end
     end
     local items, pages = 0, 0
     for _, entry in pairs(h.itemText) do
@@ -943,7 +955,8 @@ function addon.HarvestCounts()
     for _ in pairs(h.bugs) do bugs = bugs + 1 end
     local speakers = 0
     for _ in pairs(h.speakers) do speakers = speakers + 1 end
-    return quests, passages, unvoiced, npcs, lines, items, pages, missing, chatNPCs, chatLines, sent, bugs, speakers
+    return quests, passages, unvoiced, npcs, lines, items, pages, missing, chatNPCs, chatLines, sent, bugs, speakers,
+        optionNPCs
 end
 
 -- Minimal Lua-table serialiser. The website's parser only cares about the
