@@ -459,7 +459,6 @@ local defaultSettings = {
     speechHideOnTaxi = false,
     controllerRumble = true,
     controllerShowLegend = true,
-    fadeOtherParagraphs = true,
     -- On by default (2026-11-14, was off): a new quest line waits its turn behind
     -- the one being read instead of cutting it off. The speech frame shows "1/2"
     -- and a Next button.
@@ -1945,10 +1944,6 @@ local function NotifySpeechFrame(event, soundData)
     if not ok then
         geterrorhandler()(err)
     end
-end
-
-local function GetCurrentSound()
-    return addon.activeSound
 end
 
 -- The one place a clip is looked up, for all three playback paths. Returns
