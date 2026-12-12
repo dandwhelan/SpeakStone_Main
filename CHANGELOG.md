@@ -1,7 +1,6 @@
 # Changelog
 
-## Unreleased
-
+## 6.3.1
 ### Text capture
 
 - **Quest givers' greetings are captured**: an NPC offering several quests opens a greeting window instead of gossip, and its text was never collected. It is now filed as that NPC's gossip, and plays once a voice exists for it, only when the text matches exactly.

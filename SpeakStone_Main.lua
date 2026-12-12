@@ -1861,8 +1861,8 @@ local RECENT_MAX = 50
 function addon.ClipItemKey(soundFile)
     if type(soundFile) ~= "string" then return nil end
     -- A both-sex NPC's second take ("<clip>_f" / "<clip>_m") and a per-NPC take ("<clip>_npc<id>") are the same
-    -- line: one key for all.
-    local base = soundFile:gsub("%.%a+$", ""):gsub("_npc%d+$", ""):gsub("_[mf]$", "")
+    -- line: one key for all. So is a quest passage's second text ("<clip>_t<k>", QuestTextTakeSuffix).
+    local base = soundFile:gsub("%.%a+$", ""):gsub("_npc%d+$", ""):gsub("_[mf]$", ""):gsub("_t%d+$", "")
     local questID = base:match("^(%d+)_%a+$")
     if questID then return "q:" .. questID end
     local npcID, variant = base:match("^npc(%d+)_gossip(%d+)$")
@@ -1997,12 +1997,11 @@ local FACTION_TAKE_NPCS = {
     Alliance = { 256390, 81492 },  -- Marcy Baker (Forever), Bodrick Grey (retail)
 }
 
-local function QuestTakeCandidates(baseName)
-    local list = {}
+local function AppendQuestTakes(list, baseName)
     local okGUID, guid = pcall(UnitGUID, "npc")
     local npcID = okGUID and addon.CreatureIDFromGUID and addon.CreatureIDFromGUID(guid)
     if npcID then
-        list[1] = baseName .. "_npc" .. npcID
+        list[#list + 1] = baseName .. "_npc" .. npcID
     else
         local okFaction, faction = pcall(UnitFactionGroup, "player")
         if okFaction and addon.IsSecret and not addon.IsSecret(faction) and type(faction) == "string" then
@@ -2014,6 +2013,17 @@ local function QuestTakeCandidates(baseName)
     for _, name in ipairs(SexTakeCandidates(baseName)) do
         list[#list + 1] = name
     end
+end
+
+-- questID / textType: when the passage has a second text ("<clip>_t<k>", addon.QuestTextTakeSuffix), the take whose
+-- words are on screen comes first. The plain clip follows it, so a pack that does not carry the take yet still plays.
+local function QuestTakeCandidates(baseName, questID, textType)
+    local list = {}
+    local suffix = questID and textType and addon.QuestTextTakeSuffix and addon.QuestTextTakeSuffix(questID, textType)
+    if suffix and suffix ~= "" then
+        AppendQuestTakes(list, baseName .. suffix)
+    end
+    AppendQuestTakes(list, baseName)
     return list
 end
 
@@ -2023,7 +2033,7 @@ function addon.QuestClipFor(questID, textType)
     if not questID or not textType then
         return nil
     end
-    return FindSound(QuestTakeCandidates(questID .. "_" .. textType))
+    return FindSound(QuestTakeCandidates(questID .. "_" .. textType, questID, textType))
 end
 
 -- The clip has run its course, or never started. Distinct from
@@ -2594,7 +2604,7 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
         -- size of the original PCM library and is what the game itself uses.
         -- Both are accepted so a pack can mix them while it is converted over.
         local baseName = questID .. "_" .. textType
-        local soundFile, soundPath, duration = FindSound(QuestTakeCandidates(baseName))
+        local soundFile, soundPath, duration = FindSound(QuestTakeCandidates(baseName, questID, textType))
 
         if not soundPath then
             -- Report the gap so players can tell "not recorded yet" apart from
@@ -2955,6 +2965,43 @@ function addon.GossipTextKnown(npcID, text)
     return LookupGossipVariant(known, text, SpeakStone_GossipTranscribed and SpeakStone_GossipTranscribed[npcID]) ~= nil
 end
 
+-- A quest passage whose words change with the player's progress has a take per text: the plain clip and
+-- "<clip>_t<k>" (owner, 2026-12-11: retail 99509 "Seeking Knowledge: Archival Logic" opens "Since its restoration..."
+-- the first time and "With the revelation that the Void..." later). SpeakStone_QuestTextTakes (QuestTexts.lua, built
+-- by tools/build_quest_texts.py) holds each take's words, lower-case with the punctuation gone:
+--   SpeakStone_QuestTextTakes[questID][passage] = { [""] = "<plain clip's words>", ["_t2"] = "<second text's words>" }
+-- The words on screen pick the take by word overlap. The takes are different lines, not rewordings (the owner keeps
+-- one only for a capture the site held as a different text), so a clear winner is required, and anything unsure plays
+-- the plain clip, as every add-on before this one did.
+local QUEST_TAKE_MIN_SCORE, QUEST_TAKE_MARGIN = 0.5, 0.15
+
+function addon.QuestTextTakeSuffix(questID, textType)
+    local byQuest = SpeakStone_QuestTextTakes and SpeakStone_QuestTextTakes[tonumber(questID)]
+    local takes = byQuest and byQuest[textType]
+    if type(takes) ~= "table" or not addon.CaptureQuestText then return "" end
+    local ok, live = pcall(addon.CaptureQuestText, questID, textType)
+    if not ok or type(live) ~= "string" or IsSecret(live) or live == "" then return "" end
+    local okNorm, key = pcall(NormalizeGossipText, live)
+    if not okNorm or not key then return "" end
+    local liveWords, liveCount = WordsSet(CanonicalGossip(key))
+    local best, bestScore, secondScore = "", -1, -1
+    for suffix, words in pairs(takes) do
+        if type(words) == "string" then
+            local w, n = WordsSet(words)
+            local score = WordJaccard(liveWords, liveCount, w, n)
+            if score > bestScore then
+                best, secondScore, bestScore = suffix, bestScore, score
+            elseif score > secondScore then
+                secondScore = score
+            end
+        end
+    end
+    if bestScore >= QUEST_TAKE_MIN_SCORE and bestScore - secondScore >= QUEST_TAKE_MARGIN then
+        return best
+    end
+    return ""
+end
+
 -- "Creature-0-<server>-<instance>-<zone>-<creatureID>-<spawn>". Harvester.lua uses this one too.
 local function CreatureIDFromGUID(guid)
     if not guid or IsSecret(guid) or type(guid) ~= "string" then
@@ -3074,6 +3121,30 @@ local function QuestQueueHolds()
         or #addon.speechQueue > 0
 end
 
+-- Gossip clips keyed by their text alone (GossipTextClips.lua, tools/build_gossip_text_clips.py). Some lines are known
+-- only from the game's own text cache (BroadcastText rows players' caches send to the site, 2026-12-11), which gives the
+-- words and an id but not the NPC that says them: Forever's mount descriptions, race introductions, guard directions.
+-- Those clips are named after the text (bt<BroadcastTextID>), and this table maps the text, in the canonical form
+-- NormalizeGossipText gives (the form tools/build_gossip_texts.py stores), to the clip.
+-- Exact text only: no canonical / word-overlap matching, and never a blind guess. It is the fallback for an NPC with no
+-- matched clip of its own, so an NPC's own matched clip always wins. Returns the clip's FindSound results, or nil.
+local function GossipTextClipSound(liveText)
+    local clips = SpeakStone_GossipTextClips
+    if type(clips) ~= "table" or type(liveText) ~= "string" or IsSecret(liveText) then
+        return nil
+    end
+    local ok, key = pcall(NormalizeGossipText, liveText)
+    if not ok or type(key) ~= "string" or key == "" then
+        return nil
+    end
+    local clip = clips[key]
+    if type(clip) ~= "string" or clip == "" then
+        return nil
+    end
+    return FindSound({ clip })
+end
+addon.GossipTextClipSound = GossipTextClipSound
+
 -- Which gossip clip an NPC's live text calls for. Returns the variant number,
 -- or nil, and which tier decided: "matched", "nomatch", "suppressed", "blind".
 -- The rules are explained in PlayGossipAudio below.
@@ -3096,12 +3167,26 @@ local function ResolveGossipVariant(npcID, liveText)
 end
 
 -- The clip an NPC's gossip would play, or nil (DialogueUIVoice.lua).
+-- Same order as PlayGossipAudio: the NPC's own matched clip, then a clip keyed by the exact text, then the blind gossip1.
 function addon.GossipClipFor(npcID, liveText)
-    local variant = npcID and ResolveGossipVariant(npcID, liveText)
-    if not variant then
-        return nil
+    local variant, tier
+    if npcID then
+        variant, tier = ResolveGossipVariant(npcID, liveText)
     end
-    return FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip" .. variant))
+    if tier == "matched" then
+        local soundFile = FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip" .. variant))
+        if soundFile then
+            return soundFile
+        end
+    end
+    local textClip = GossipTextClipSound(liveText)
+    if textClip then
+        return textClip
+    end
+    if tier == "blind" then
+        return FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip" .. variant))
+    end
+    return nil
 end
 
 -- skipDelay: a play button, not the window opening. Plays now, and plays a
@@ -3142,7 +3227,20 @@ local function PlayGossipAudio(skipDelay, greeting)
         end
     end
     local variant, tier = ResolveGossipVariant(npcID, liveText)
-    if greeting and tier ~= "matched" then
+    local soundFile, soundPath, duration
+    if tier == "matched" then
+        soundFile, soundPath, duration = FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip" .. variant))
+    end
+    -- 0. No matched clip of the NPC's own: a clip keyed by this exact text (GossipTextClipSound) plays, whatever the
+    --    tier, since exact words are proof it is the line on screen. Ahead of the blind gossip1 guess, never inside it.
+    if not soundPath then
+        local textFile, textPath, textDuration = GossipTextClipSound(liveText)
+        if textPath then
+            soundFile, soundPath, duration = textFile, textPath, textDuration
+            tier = "text"
+        end
+    end
+    if greeting and tier ~= "matched" and tier ~= "text" then
         return
     end
     if tier == "nomatch" then
@@ -3174,8 +3272,10 @@ local function PlayGossipAudio(skipDelay, greeting)
         addon.blindGossipPlayedGUID = guid
     end
 
-    local baseName = "npc" .. npcID .. "_gossip" .. variant
-    local soundFile, soundPath, duration = FindSound(SexTakeCandidates(baseName))
+    local baseName = soundFile or ("npc" .. npcID .. "_gossip" .. tostring(variant))
+    if tier == "blind" then
+        soundFile, soundPath, duration = FindSound(SexTakeCandidates(baseName))
+    end
 
     if not soundPath then
         -- Same dedup as the quest path: report once per session, not once
