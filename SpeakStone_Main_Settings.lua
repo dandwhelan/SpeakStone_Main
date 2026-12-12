@@ -120,6 +120,10 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.3.2", "2026-12-12", {
+        "Playing the game in another language (French, German and others)? Many characters' greetings and the zone stories now play too. Quests already did.",
+        "A quest whose text changes as you progress now plays the words you see.",
+        "More greetings play: quest givers' greeting windows, and some lines the game shows without a name on record." } },
     { "6.3.0", "2026-12-10", {
         "Delves, old raids and their bosses now have stories to hear when you arrive (with the Lore pack). A zone's story plays as you arrive, with no button to press.",
         "Story cards show the game's own pictures, and the big picture slowly moves while a story plays (Settings > Zone lore turns it off).",

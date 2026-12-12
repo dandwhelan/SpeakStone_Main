@@ -3145,8 +3145,33 @@ local function GossipTextClipSound(liveText)
 end
 addon.GossipTextClipSound = GossipTextClipSound
 
+-- Other languages (player report ae14943f, 2026-12-11: "no audio from NPC gossips" on a non-English client, quests
+-- fine). The captured texts are English, so on another language the live text never matches and every NPC with text
+-- on file went silent (quests are keyed by ID, so they played). The client gives no BroadcastText ID for gossip, so
+-- the words cannot be matched; what is known is how many lines the NPC has. An NPC with exactly ONE voiced line, not on
+-- the dynamic list, plays it ("localized" tier): no worse a guess than the blind gossip1 every client already plays for
+-- an NPC with no text on file, and latched once per window like it, so the reply to a chosen option does not replay
+-- it. An NPC with several lines, or one whose line varies, stays silent: there is no telling which is on screen.
+-- English clients never reach this tier (a miss there is proof the line is not on screen).
+local function ClientIsEnglish()
+    local ok, locale = pcall(function() return GetLocale() end)
+    return not ok or type(locale) ~= "string" or locale:sub(1, 2) == "en"
+end
+addon.ClientIsEnglish = ClientIsEnglish
+
+local function OnlyGossipVariant(knownTexts)
+    local only
+    for _, variant in pairs(knownTexts) do
+        if only ~= nil and variant ~= only then
+            return nil
+        end
+        only = variant
+    end
+    return only
+end
+
 -- Which gossip clip an NPC's live text calls for. Returns the variant number,
--- or nil, and which tier decided: "matched", "nomatch", "suppressed", "blind".
+-- or nil, and which tier decided: "matched", "localized", "nomatch", "suppressed", "blind".
 -- The rules are explained in PlayGossipAudio below.
 local function ResolveGossipVariant(npcID, liveText)
     local knownTexts = SpeakStone_GossipTexts and SpeakStone_GossipTexts[npcID]
@@ -3159,6 +3184,12 @@ local function ResolveGossipVariant(npcID, liveText)
         if variant then
             return variant, "matched"
         end
+        if not ClientIsEnglish() and not (SpeakStone_DynamicGossipNPCs and SpeakStone_DynamicGossipNPCs[npcID]) then
+            local only = OnlyGossipVariant(knownTexts)
+            if only then
+                return only, "localized"
+            end
+        end
         return nil, "nomatch"
     elseif SpeakStone_DynamicGossipNPCs and SpeakStone_DynamicGossipNPCs[npcID] then
         return nil, "suppressed"
@@ -3167,7 +3198,8 @@ local function ResolveGossipVariant(npcID, liveText)
 end
 
 -- The clip an NPC's gossip would play, or nil (DialogueUIVoice.lua).
--- Same order as PlayGossipAudio: the NPC's own matched clip, then a clip keyed by the exact text, then the blind gossip1.
+-- Same order as PlayGossipAudio: the NPC's own matched clip, then a clip keyed by the exact text, then the blind gossip1
+-- (or, on a non-English client, the NPC's only line).
 function addon.GossipClipFor(npcID, liveText)
     local variant, tier
     if npcID then
@@ -3183,7 +3215,7 @@ function addon.GossipClipFor(npcID, liveText)
     if textClip then
         return textClip
     end
-    if tier == "blind" then
+    if tier == "blind" or tier == "localized" then
         return FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip" .. variant))
     end
     return nil
@@ -3259,8 +3291,8 @@ local function PlayGossipAudio(skipDelay, greeting)
         end
         YieldToSilentWindow()
         return
-    elseif tier == "blind" then
-        -- Blind tier: nothing proves gossip1 matches what is on screen. Picking
+    elseif tier == "blind" or tier == "localized" then
+        -- Blind tier (and the localized one, ResolveGossipVariant): nothing proves the clip matches what is on screen. Picking
         -- a gossip option re-fires GOSSIP_SHOW with the NPC's reply, which would
         -- replay the greeting over it. So it plays once per open window; the
         -- latch is cleared on GOSSIP_CLOSED. A play button is asked for, so it
@@ -3273,7 +3305,7 @@ local function PlayGossipAudio(skipDelay, greeting)
     end
 
     local baseName = soundFile or ("npc" .. npcID .. "_gossip" .. tostring(variant))
-    if tier == "blind" then
+    if tier == "blind" or tier == "localized" then
         soundFile, soundPath, duration = FindSound(SexTakeCandidates(baseName))
     end
 

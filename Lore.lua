@@ -36,6 +36,56 @@ local function Norm(s)
 end
 L.Norm = Norm
 
+-- Other languages (player report ae14943f, 2026-12-11: "lore part didn't show up when i go to a new place" on a
+-- non-English client). The game names a place in the player's language (GetZoneText, GetSubZoneText), and Norm()
+-- matched only the English titles, so an area story never fired there (zones matched by map ID did). The pack lists
+-- each zone's and area's AreaTable IDs (areaIDs, tools/lore/build_lore_pack.py), and C_Map.GetAreaInfo(id) gives the
+-- client's own name for one: those names are indexed too, on a non-English client only (an English one keeps exactly
+-- the old matching, and spends nothing on it). LocalKey keeps letters outside ASCII, which Norm() turns to spaces
+-- (a Russian or Chinese name would be nothing at all).
+local function ClientIsEnglish()
+    local ok, locale = pcall(function() return GetLocale() end)
+    return not ok or type(locale) ~= "string" or locale:sub(1, 2) == "en"
+end
+L.ClientIsEnglish = ClientIsEnglish
+
+local function LocalKey(s)
+    if type(s) ~= "string" or (addon.IsSecret and addon.IsSecret(s)) then return nil end
+    s = s:lower():gsub("\226\128\153", ""):gsub("'", ""):gsub("[%s%p%c]+", " "):gsub("^ +", ""):gsub(" +$", "")
+    return s ~= "" and s or nil
+end
+L.LocalKey = LocalKey
+L.localZone, L.localAreaIn, L.localDirty = {}, {}, true
+
+-- Builds the client-language indexes once after the packs register (and again if another registers later).
+local function LocalNames()
+    if not L.localDirty then return end
+    L.localDirty = false
+    L.localZone, L.localAreaIn = {}, {}
+    if ClientIsEnglish() or not (C_Map and C_Map.GetAreaInfo) then return end
+    local function Index(entry, into)
+        entry.localKeys = {}
+        for _, id in ipairs(entry.areaIDs or {}) do
+            local ok, name = pcall(C_Map.GetAreaInfo, id)
+            local key = ok and LocalKey(name)
+            if key then
+                entry.localKeys[key] = true
+                into[key] = into[key] or entry
+            end
+        end
+    end
+    for _, zone in ipairs(L.zones) do
+        Index(zone, L.localZone)
+    end
+    for _, area in ipairs(L.areas) do
+        if area.parent then
+            L.localAreaIn[area.parent] = L.localAreaIn[area.parent] or {}
+            Index(area, L.localAreaIn[area.parent])
+        end
+    end
+end
+L.LocalNames = LocalNames
+
 local function Found()
     if not SpeakStone_MainDB then return {} end
     SpeakStone_MainDB.loreFound = SpeakStone_MainDB.loreFound or {}
@@ -61,7 +111,8 @@ local function AddZone(z, fromPack)
         end
     end
     local entry = { kind = "zone", map = z.map, title = z.title, text = z.text, clip = z.clip or ("zonelore_" .. z.map),
-                    group = z.region ~= "" and z.region or "Other places", children = {} }
+                    group = z.region ~= "" and z.region or "Other places", children = {}, areaIDs = z.areaIDs }
+    L.localDirty = true
     L.zones[#L.zones + 1] = entry
     L.zoneByMap[entry.map] = entry
     if key then L.zoneByName[key] = L.zoneByName[key] or entry end
@@ -78,7 +129,7 @@ function SpeakStone_RegisterLore(packName, data)
         local zone = L.zoneByMap[a.map] or L.zoneByName[Norm(a.zone) or ""]
         if zone then
             local entry = { kind = "area", map = a.map, key = a.key, title = a.title, text = a.text, clip = a.clip,
-                            parent = zone }
+                            parent = zone, areaIDs = a.areaIDs }
             zone.children[#zone.children + 1] = entry
             L.areas[#L.areas + 1] = entry
             L.areaIn[zone] = L.areaIn[zone] or {}
@@ -122,6 +173,7 @@ function SpeakStone_RegisterLore(packName, data)
         L.byClip[entry.clip] = L.byClip[entry.clip] or entry
     end
     L.packs = (L.packs or 0) + 1
+    L.localDirty = true
     if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
 end
 
@@ -149,13 +201,21 @@ function addon.LoreZoneFor(mapID, zoneName)
         guard = guard + 1
     end
     local key = Norm(zoneName)
-    return key and L.zoneByName[key] or nil
+    local zone = key and L.zoneByName[key]
+    if zone then return zone end
+    LocalNames()
+    local localKey = LocalKey(zoneName)
+    return localKey and L.localZone[localKey] or nil
 end
 
 function addon.LoreAreaFor(zone, subzoneName)
+    if not zone then return nil end
     local key = Norm(subzoneName)
-    local areas = zone and L.areaIn[zone]
-    return key and areas and areas[key] or nil
+    local area = key and L.areaIn[zone] and L.areaIn[zone][key]
+    if area then return area end
+    LocalNames()
+    local localKey = LocalKey(subzoneName)
+    return localKey and L.localAreaIn[zone] and L.localAreaIn[zone][localKey] or nil
 end
 
 function addon.LoreDungeonFor(instanceID, name)
@@ -515,7 +575,7 @@ local function ZoneChain()
         guard = guard + 1
     end
     if not chain[1] then
-        local zone = L.zoneByName[Norm(Text(GetZoneText)) or ""]
+        local zone = addon.LoreZoneFor(nil, Text(GetZoneText))
         if zone then chain[1] = zone end
     end
     return chain
@@ -531,13 +591,17 @@ end
 -- The area you stand in, looked for in the innermost place first. An "area" that is one of the places themselves
 -- (the area Northshire inside Elwynn Forest while you stand on Northshire's own map) is not told twice.
 local function AreaHere(chain)
-    local key = Norm(Text(GetSubZoneText))
-    if not key then return nil end
+    local name = Text(GetSubZoneText)
+    local key, localKey = Norm(name), LocalKey(name)
+    if not key and not localKey then return nil end
+    LocalNames()
     for _, zone in ipairs(chain) do
-        if Norm(zone.title) == key then return nil end
+        if (key and Norm(zone.title) == key) or (localKey and zone.localKeys and zone.localKeys[localKey]) then
+            return nil
+        end
     end
     for i = #chain, 1, -1 do
-        local area = addon.LoreAreaFor(chain[i], key)
+        local area = addon.LoreAreaFor(chain[i], name)
         if area then return area end
     end
     return nil
