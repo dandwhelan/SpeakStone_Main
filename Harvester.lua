@@ -88,6 +88,16 @@ end
 local IsSecret = addon.IsSecret
 local CreatureIDFromGUID = addon.CreatureIDFromGUID
 
+-- Signposts, portals and some books open a gossip window too. Their GUID is a
+-- GameObject's, which CreatureIDFromGUID rightly refuses, so their lines were
+-- kept under "name:<object name>" with no ID to tell two same-named objects apart.
+local function ObjectIDFromGUID(guid)
+    if type(guid) ~= "string" or IsSecret(guid) then return nil end
+    local ok, unitType, _, _, _, _, objectID = pcall(strsplit, "-", guid)
+    if ok and unitType == "GameObject" then return tonumber(objectID) end
+    return nil
+end
+
 -- Resolve who is actually speaking, or admit that it cannot.
 --
 -- The "npc" unit token is only meaningful while an interaction is genuinely
@@ -168,6 +178,8 @@ local function CurrentSpeaker()
 
     return {
         id = CreatureIDFromGUID(guid),
+        objectID = ObjectIDFromGUID(guid),
+        guid = guid,
         name = name,
         sex = sex,
         race = raceName,
@@ -479,10 +491,178 @@ local function GossipEntry(speaker, key, npcID)
     entry.npcRaceToken = speaker.raceToken or entry.npcRaceToken
     entry.npcModelFileID = speaker.modelFileID or entry.npcModelFileID
     entry.npcCreatureType = speaker.creatureType or entry.npcCreatureType
+    entry.objectID = speaker.objectID or entry.objectID
     return entry
 end
 
-local function RecordGossip(speaker, text)
+-- --------------------------------------------------------------------------
+-- What decided the line (owner, 2026-12-13).
+--
+-- The server picks an NPC's words from the player's quest progress, phase,
+-- zone, level and timeline, and only ever sends the result. The text alone
+-- cannot say why a greeting changed, or which of an NPC's lines is the reply
+-- to which option -- a reply arrives as a fresh GOSSIP_SHOW and used to be
+-- filed as one more greeting. So each line keeps, parallel to texts:
+--   via[i]      the gossipOptionIDs clicked to reach it (empty: never seen as a reply)
+--   direct[i]   true once seen as the window's opening greeting
+--   ctx[i]      where and at what stage it was first seen: uiMapID, instance and
+--               difficulty when inside one, level, Chromie Time, and the quests
+--               the window itself offered and was taking in
+--   allChars[i] every kind of character that has seen it, not only the first
+--               (chars[i]), so a class- or race-only line can be told apart
+-- Lists are capped: they describe a line, they are not a log of every visit.
+-- --------------------------------------------------------------------------
+local MAX_VIA, MAX_CHARS, MAX_QUESTS = 8, 16, 25
+
+local function SafeNumber(v)
+    if type(v) == "number" and not IsSecret(v) then return v end
+    return nil
+end
+
+local function QuestIDs(list, field)
+    local out
+    for _, q in ipairs(type(list) == "table" and list or {}) do
+        local id = SafeNumber(type(q) == "table" and q[field or "questID"] or q)
+        if id and id > 0 then
+            out = out or {}
+            out[#out + 1] = id
+            if #out >= MAX_QUESTS then break end
+        end
+    end
+    return out
+end
+
+-- The quests a quest giver's greeting window (QUEST_GREETING) offers and takes
+-- back. The gossip window answers the same question through C_GossipInfo.
+local function GreetingQuestIDs()
+    local available, active
+    local okA, nA = pcall(GetNumAvailableQuests)
+    for i = 1, (okA and SafeNumber(nA) or 0) do
+        local ok, id = pcall(function() return select(5, GetAvailableQuestInfo(i)) end)
+        id = ok and SafeNumber(id)
+        if id and id > 0 then available = available or {}; available[#available + 1] = id end
+        if available and #available >= MAX_QUESTS then break end
+    end
+    local okB, nB = pcall(GetNumActiveQuests)
+    for i = 1, (okB and SafeNumber(nB) or 0) do
+        local ok, id = pcall(GetActiveQuestID, i)
+        id = ok and SafeNumber(id)
+        if id and id > 0 then active = active or {}; active[#active + 1] = id end
+        if active and #active >= MAX_QUESTS then break end
+    end
+    return available, active
+end
+
+local function CaptureContext(isGreetingWindow)
+    local ctx = {}
+    if C_Map and C_Map.GetBestMapForUnit then
+        local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+        ctx.map = ok and SafeNumber(map) or nil
+    end
+    local ok, _, instanceType, difficultyID, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+    if ok and instanceType and instanceType ~= "none" and not IsSecret(instanceType) then
+        ctx.inst = SafeNumber(instanceID)
+        ctx.diff = SafeNumber(difficultyID)
+    end
+    local okL, level = pcall(UnitLevel, "player")
+    ctx.lvl = okL and SafeNumber(level) or nil
+    if UnitChromieTimeID then
+        local okC, ct = pcall(UnitChromieTimeID, "player")
+        ct = okC and SafeNumber(ct)
+        if ct and ct > 0 then ctx.ct = ct end
+    end
+    if isGreetingWindow then
+        ctx.aq, ctx.act = GreetingQuestIDs()
+    elseif C_GossipInfo then
+        if C_GossipInfo.GetAvailableQuests then
+            local okA, list = pcall(C_GossipInfo.GetAvailableQuests)
+            if okA then ctx.aq = QuestIDs(list) end
+        end
+        if C_GossipInfo.GetActiveQuests then
+            local okB, list = pcall(C_GossipInfo.GetActiveQuests)
+            if okB then ctx.act = QuestIDs(list) end
+        end
+    end
+    return ctx
+end
+
+-- The option the player just clicked, so the reply it brings can point back at
+-- it. Set by the hooks below, spent by the next GOSSIP_SHOW from the same NPC,
+-- and dropped when the window closes or it goes stale: clicking an option can
+-- just as well open a vendor or a quest, or close the window, and the next
+-- gossip window after that is a greeting, not this option's reply.
+local pendingChoice
+local shownOptions = {}       -- orderIndex -> gossipOptionID, from the window on screen
+local CHOICE_TTL = 10
+
+local function NoteChoice(optionID)
+    optionID = SafeNumber(optionID)
+    if not optionID or optionID <= 0 then pendingChoice = nil; return end
+    local guid = UnitGUID and UnitGUID("npc")
+    if IsSecret(guid) then guid = nil end
+    pendingChoice = { id = optionID, guid = guid, at = GetTime() }
+end
+
+local function TakeChoice(speaker)
+    local choice = pendingChoice
+    pendingChoice = nil
+    if not choice or GetTime() - choice.at > CHOICE_TTL then return nil end
+    -- Only the same NPC's next window is the reply. Without a GUID on either
+    -- side there is nothing to compare, and a wrong link is worse than none.
+    if not choice.guid or choice.guid ~= speaker.guid then return nil end
+    return choice.id
+end
+
+local function RememberShownOptions()
+    shownOptions = {}
+    if not (C_GossipInfo and C_GossipInfo.GetOptions) then return end
+    local ok, options = pcall(C_GossipInfo.GetOptions)
+    if not ok or type(options) ~= "table" then return end
+    for i, option in ipairs(options) do
+        local id = SafeNumber(option.gossipOptionID)
+        local index = SafeNumber(option.orderIndex) or i
+        if id then shownOptions[index] = id end
+    end
+end
+
+if C_GossipInfo and hooksecurefunc then
+    -- Post-hooks only: they run after Blizzard's call and cannot taint it.
+    if C_GossipInfo.SelectOption then
+        hooksecurefunc(C_GossipInfo, "SelectOption", function(optionID) NoteChoice(optionID) end)
+    end
+    if C_GossipInfo.SelectOptionByIndex then
+        hooksecurefunc(C_GossipInfo, "SelectOptionByIndex", function(index)
+            NoteChoice(shownOptions[SafeNumber(index) or -1])
+        end)
+    end
+end
+
+local function AddDistinct(list, value, cap)
+    for _, v in ipairs(list) do
+        if v == value then return end
+    end
+    if #list < cap then list[#list + 1] = value end
+end
+
+-- One more sighting of variant i: how it was reached, by whom, and (the first
+-- time) in what circumstances.
+local function NoteSighting(entry, i, via, ctx)
+    entry.via = entry.via or {}
+    entry.direct = entry.direct or {}
+    entry.ctx = entry.ctx or {}
+    entry.allChars = entry.allChars or {}
+    if via then
+        entry.via[i] = entry.via[i] or {}
+        AddDistinct(entry.via[i], via, MAX_VIA)
+    else
+        entry.direct[i] = true
+    end
+    entry.allChars[i] = entry.allChars[i] or {}
+    AddDistinct(entry.allChars[i], CurrentCharIndex(), MAX_CHARS)
+    if ctx and not entry.ctx[i] then entry.ctx[i] = ctx end
+end
+
+local function RecordGossip(speaker, text, via, ctx)
     if not text or text == "" then return end
     -- With no way to say who spoke, the line cannot be voiced by anyone in
     -- particular, so there is nothing worth storing.
@@ -519,6 +699,7 @@ local function RecordGossip(speaker, text)
             else
                 entry.seen[i] = { count = 1, first = now, last = now }
             end
+            NoteSighting(entry, i, via, ctx)
             DebugPrint("SpeakStone: gossip from " .. tostring(npcName or key)
                 .. " already captured (seen " .. entry.seen[i].count .. "x).")
             return entry
@@ -528,6 +709,7 @@ local function RecordGossip(speaker, text)
     local i = #entry.texts
     entry.chars[i] = CurrentCharIndex()
     entry.seen[i] = { count = 1, first = now, last = now }
+    NoteSighting(entry, i, via, ctx)
     DebugPrint("SpeakStone: captured gossip from " .. tostring(npcName or key) .. ".")
     return entry
 end
@@ -679,6 +861,7 @@ frame:RegisterEvent("QUEST_DETAIL")
 frame:RegisterEvent("QUEST_PROGRESS")
 frame:RegisterEvent("QUEST_COMPLETE")
 frame:RegisterEvent("GOSSIP_SHOW")
+frame:RegisterEvent("GOSSIP_CLOSED")
 frame:RegisterEvent("QUEST_GREETING")
 frame:RegisterEvent("ITEM_TEXT_READY")
 frame:RegisterEvent("CHAT_MSG_MONSTER_SAY")
@@ -700,8 +883,16 @@ local function OnHarvestEvent(_, event, ...)
         return
     end
 
+    if event == "GOSSIP_CLOSED" then
+        pendingChoice = nil
+        return
+    end
+
     if event == "GOSSIP_SHOW" then
         local speaker = CurrentSpeaker()
+        -- Before RememberShownOptions: this window's list replaces the one the choice was made from.
+        local via = TakeChoice(speaker)
+        RememberShownOptions()
         local ok, text = pcall(C_GossipInfo.GetText)
         -- A greeting already matched to a voiced clip is already in the
         -- corpus; recording it again only grows the store.
@@ -713,7 +904,7 @@ local function OnHarvestEvent(_, event, ...)
         elseif addon.GossipTextKnown and addon.GossipTextKnown(speaker.id, text) then
             DebugPrint("SpeakStone: gossip from " .. who .. " already voiced, not captured.")
         else
-            RecordGossip(speaker, text)
+            RecordGossip(speaker, text, via, CaptureContext(false))
         end
         RecordGossipOptions(speaker)
         return
@@ -730,7 +921,9 @@ local function OnHarvestEvent(_, event, ...)
         elseif addon.GossipTextKnown and addon.GossipTextKnown(speaker.id, text) then
             DebugPrint("SpeakStone: quest greeting already voiced, not captured.")
         else
-            RecordGossip(speaker, text)
+            -- A greeting window is opened, never reached through a gossip option.
+            pendingChoice = nil
+            RecordGossip(speaker, text, nil, CaptureContext(true))
         end
         return
     end
@@ -1264,14 +1457,19 @@ function addon.HarvestMarkSent(snap)
         end
     end
     for key, entry in pairs(h.gossip) do
-        -- texts, chars and seen are parallel lists; they move together.
+        -- texts and every list beside it (chars, seen, via, direct, ctx, allChars) are parallel; they move together.
         local kept, keptChars, keptSeen = {}, {}, {}
+        local keptVia, keptDirect, keptCtx, keptAll = {}, {}, {}, {}
         for i, text in ipairs(entry.texts or {}) do
             if not Take(SentKey("g", key, text)) then
                 local n = #kept + 1
                 kept[n] = text
                 keptChars[n] = entry.chars and entry.chars[i]
                 keptSeen[n] = entry.seen and entry.seen[i]
+                keptVia[n] = entry.via and entry.via[i]
+                keptDirect[n] = entry.direct and entry.direct[i]
+                keptCtx[n] = entry.ctx and entry.ctx[i]
+                keptAll[n] = entry.allChars and entry.allChars[i]
             end
         end
         for id in pairs(entry.options or {}) do
@@ -1286,6 +1484,7 @@ function addon.HarvestMarkSent(snap)
             h.gossip[key] = nil
         else
             entry.texts, entry.chars, entry.seen = kept, keptChars, keptSeen
+            entry.via, entry.direct, entry.ctx, entry.allChars = keptVia, keptDirect, keptCtx, keptAll
         end
     end
     for key, entry in pairs(h.itemText) do
