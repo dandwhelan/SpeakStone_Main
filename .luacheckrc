@@ -41,7 +41,7 @@ read_globals = {
     "SpeakStoneSoundLengths", "SpeakStone_BookTexts", "SpeakStone_BookTitles", "SpeakStone_DynamicGossipNPCs",
     "SpeakStone_GiverDisplay", "SpeakStone_GossipTexts", "SpeakStone_GossipTranscribed", "SpeakStone_NPCNames",
     "SpeakStone_QuestContinentOf", "SpeakStone_QuestGiverOf", "SpeakStone_QuestNames", "SpeakStone_QuestTextChunk",
-    "SpeakStone_QuestTexts", "SpeakStone_QuestTitles", "SpeakStone_QuestZoneOf", "SpeakStone_SpeakerGaps",
+    "SpeakStone_QuestTextTakes", "SpeakStone_QuestTexts", "SpeakStone_QuestTitles", "SpeakStone_QuestZoneOf", "SpeakStone_SpeakerGaps",
     "SpeakStone_VoicedLines", "SpeakStone_VoicedLinesLocale",
     "SpeakStoneAudioLibraryUI", "SpeakStoneSettingsFrame", "SpeakStoneTutorialFrame",
 
@@ -56,7 +56,8 @@ read_globals = {
     "C_NamePlate", "C_QuestLog", "C_TalkingHead", "C_Texture", "C_Timer", "CinematicFrame", "ColorPickerFrame",
     "CreateColor", "CreateFont", "CreateFrame", "EventUtil", "GameFontHighlight", "GameFontHighlightLarge",
     "GameTooltip", "GameTooltip_Hide", "GetBindingKey", "GetBuildInfo", "GetCVar", "GetGreetingText",
-    "GetInstanceInfo", "GetItemInfo", "GetLocale", "GetProgressText", "GetQuestID", "GetQuestLogQuestText",
+    "GetActiveQuestID", "GetAvailableQuestInfo", "GetInstanceInfo", "GetItemInfo", "GetLocale",
+    "GetNumActiveQuests", "GetNumAvailableQuests", "GetProgressText", "GetQuestID", "GetQuestLogQuestText",
     "GetQuestText", "GetRewardText", "GetSubZoneText", "GetTime", "GetTitleText", "GetZoneText", "GossipFrame",
     "HideUIPanel", "InCinematic", "InCombatLockdown", "IsAddOnLoaded", "IsControlKeyDown", "IsInInstance",
     "IsMouseButtonDown", "IsShiftKeyDown", "ItemTextFrame", "ItemTextGetCreator", "ItemTextGetItem",
@@ -66,7 +67,7 @@ read_globals = {
     "SecretUtil", "SelectGossipOption", "SetCVar", "SetPortraitTexture", "Settings", "SettingsPanel",
     "StaticPopup_Hide", "StaticPopup_Show", "StopSound", "UIParent", "UNKNOWN", "UNKNOWNOBJECT",
     "UnitAffectingCombat", "UnitCanAttack", "UnitClass", "UnitCreatureType", "UnitExists", "UnitFactionGroup",
-    "UnitGUID", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitName", "UnitOnTaxi", "UnitRace", "UnitSex",
+    "UnitChromieTimeID", "UnitGUID", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitLevel", "UnitName", "UnitOnTaxi", "UnitRace", "UnitSex",
     "WorldFrame", "YES", "debugprofilestop", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strlower",
     "strsplit", "strtrim", "time", "tinsert", "wipe",
 }

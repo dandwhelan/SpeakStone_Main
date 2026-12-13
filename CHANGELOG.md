@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+### Text capture
+
+- **Replies are linked to the option you clicked**: a line an NPC says after you pick a gossip option is kept with that option's id, instead of looking like one more greeting. Lines seen when the window opens are marked as greetings.
+- **When and where a line was heard**: each new gossip line keeps the map, instance and difficulty (inside one), your level, Chromie Time, and the quests the window was offering and taking back, so the site can tell why an NPC says different things at different times.
+- **Every kind of character that heard a line**, not just the first, so lines only one class or race gets can be told apart.
+- **Gossip from objects** (signposts, portals and the like) keeps the object's id.
+
 ## 6.3.1
 ### Text capture
 
