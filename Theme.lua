@@ -248,12 +248,11 @@ watchFrame:SetScript("OnEvent", function(self)
         Repaint()
     end
     C_Timer.NewTicker(2, function()
+        if not addon.ThemeFollowsDialogueUI() then return end
         local now = DialogueUITheme()
         if now ~= lastDialogueUITheme then
             lastDialogueUITheme = now
-            if addon.ThemeFollowsDialogueUI() then
-                Repaint()
-            end
+            Repaint()
         end
     end)
 end)

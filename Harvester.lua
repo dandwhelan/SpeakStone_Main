@@ -130,9 +130,11 @@ local function CurrentSpeaker()
 
     local guid = UnitGUID("npc")
     local name = UnitName("npc")
+    local playerName = UnitName("player")
     if IsSecret(guid) then guid = nil end
     if IsSecret(name) then name = nil end
-    if name == UnitName("player") then
+    if IsSecret(playerName) then playerName = nil end
+    if name and playerName and name == playerName then
         return {}
     end
 
@@ -346,7 +348,8 @@ end
 -- quest is frequently not the one who takes it back, and voicing the turn-in
 -- in the giver's voice is a mistake that can only be fixed by regenerating.
 local function RecordPassage(questID, passage, text, wasMissing)
-    if not questID or questID == 0 or not text or text == "" then return end
+    if IsSecret(questID) or not questID or questID == 0
+        or IsSecret(text) or type(text) ~= "string" or text == "" then return end
 
     local h = Store()
     text = Detokenize(text)
@@ -358,7 +361,10 @@ local function RecordPassage(questID, passage, text, wasMissing)
         entry = {}
         h.quests[questID] = entry
     end
-    entry.title = GetTitleText() or entry.title
+    local okT, title = pcall(GetTitleText)
+    if okT and not IsSecret(title) and type(title) == "string" and title ~= "" then
+        entry.title = title
+    end
 
     local speaker = CurrentSpeaker()
     local traits = {
@@ -602,7 +608,9 @@ end
 
 -- Books, letters, scrolls and dungeon plaques, read through ItemTextFrame.
 local function RecordItemText(itemID, itemName, page, text)
-    if not text or text == "" then return end
+    if IsSecret(text) or type(text) ~= "string" or text == "" then return end
+    if IsSecret(itemName) then itemName = nil end
+    if IsSecret(itemID) then itemID = nil end
     local h = Store()
     local items = h.itemText
     -- Plaques and world objects come through the same frame as books but
@@ -737,6 +745,7 @@ local function OnHarvestEvent(_, event, ...)
 
     if event == "ITEM_TEXT_READY" then
         local itemLink = ItemTextGetItem()
+        if IsSecret(itemLink) then itemLink = nil end
         local itemID, itemName
         if itemLink then
             pcall(function()
@@ -746,7 +755,7 @@ local function OnHarvestEvent(_, event, ...)
         end
         if not itemName then
             local ok, rawItem = pcall(ItemTextGetItem)
-            if ok and type(rawItem) == "string" then itemName = rawItem end
+            if ok and not IsSecret(rawItem) and type(rawItem) == "string" then itemName = rawItem end
         end
         -- A letter copied out of the mailbox (owner, 2026-12-10). Every copy
         -- is the item "Plain Letter" (8383), whoever wrote it, so captures of
@@ -755,15 +764,19 @@ local function OnHarvestEvent(_, event, ...)
         -- wrote carries a creator; game text never does.
         local okC, creator = pcall(ItemTextGetCreator)
         if itemID == 8383 or itemName == "Plain Letter"
-            or (okC and type(creator) == "string" and creator ~= "" and not IsSecret(creator)) then
+            or (okC and not IsSecret(creator) and type(creator) == "string" and creator ~= "") then
             DebugPrint("SpeakStone: copied mail letter, not captured.")
             return
         end
-        RecordItemText(itemID, itemName, ItemTextGetPage() or 1, ItemTextGetText())
+        local okTxt, body = pcall(ItemTextGetText)
+        if okTxt and not IsSecret(body) and type(body) == "string" and body ~= "" then
+            RecordItemText(itemID, itemName, ItemTextGetPage() or 1, body)
+        end
         return
     end
 
     local questID = GetQuestID()
+    if IsSecret(questID) then return end
     -- Same for quest text: audio for a passage means its text was already
     -- in hand when the clip was made.
     local passage = (event == "QUEST_DETAIL" and "description")
@@ -849,6 +862,7 @@ function addon.HarvestMarkOffered()
     Store().lastReminder = time()
 end
 
+local remindCombatWaiter
 function addon.HarvestRemindIfLarge()
     if not Enabled() then return end
 
@@ -863,12 +877,14 @@ function addon.HarvestRemindIfLarge()
     -- Not over a fight: a dialog popping up mid-pull is how a reminder gets
     -- dismissed unread. Try again once combat ends instead.
     if InCombatLockdown() then
-        local waiter = CreateFrame("Frame")
-        waiter:RegisterEvent("PLAYER_REGEN_ENABLED")
-        waiter:SetScript("OnEvent", function(self)
-            self:UnregisterAllEvents()
-            addon.HarvestRemindIfLarge()
-        end)
+        if not remindCombatWaiter then
+            remindCombatWaiter = CreateFrame("Frame")
+            remindCombatWaiter:SetScript("OnEvent", function(self)
+                self:UnregisterAllEvents()
+                addon.HarvestRemindIfLarge()
+            end)
+        end
+        remindCombatWaiter:RegisterEvent("PLAYER_REGEN_ENABLED")
         return
     end
     h.lastReminder = now
@@ -1495,7 +1511,8 @@ function addon.HarvestMigrate()
         DebugPrint("SpeakStone: " .. cleared .. " captured line(s) already sent by SpeakStone Worker cleared.")
     end
 
-    -- Imported captures were never scrubbed; see ScrubStore.
+    -- Imported captures (and any lines recorded while UnitName("player") was still "Unknown") must be scrubbed
+    -- at login, because SpeakStone Worker reads SavedVariables directly without running the in-game export scrub.
     ScrubStore(h)
 
     if moved > 0 then

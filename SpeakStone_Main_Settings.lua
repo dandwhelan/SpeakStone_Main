@@ -120,6 +120,12 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.0", "2026-12-14", {
+        "Smoother play: the speech bar, subtitles, tracker buttons and the Journal only redraw when something changes, and the Journal's search waits until you stop typing.",
+        "Fewer errors on the newest game client when a quest, character or book name is hidden by the game.",
+        "Safer in combat: the controller and the quest tracker buttons no longer touch the game's own frames during a fight.",
+        "With Spoken: pressing Skip there now stops the line here too, instead of moving on to the next one.",
+        "New: /ss export opens the window with the quest and book text you have gathered." } },
     { "6.3.2", "2026-12-12", {
         "Playing the game in another language (French, German and others)? Many characters' greetings and the zone stories now play too. Quests already did.",
         "A quest whose text changes as you progress now plays the words you see.",
@@ -659,7 +665,9 @@ function SpeakStone:CreateWindow()
         local function Snap(v) return math.floor(v / spec.step + 0.5) * spec.step end
         local function Describe(v) slider.caption:SetText(spec.describe(v)) end
 
+        local refreshingSlider = false
         slider:SetScript("OnValueChanged", function(_, value)
+            if refreshingSlider then return end
             value = Snap(value)
             SpeakStone_MainDB[spec.option] = value
             Describe(value)
@@ -667,7 +675,9 @@ function SpeakStone:CreateWindow()
         end)
         local function Refresh()
             local v = tonumber(SpeakStone_MainDB[spec.option]) or spec.default
+            refreshingSlider = true
             slider:SetValue(v)
+            refreshingSlider = false
             Describe(v)
         end
         refreshers[#refreshers + 1] = Refresh
@@ -1590,7 +1600,12 @@ function SpeakStone:CreateWindow()
     local shownMatches = {}
 
     local flasher = CreateFrame("Frame")
+    local flashingRow
     local function Flash(row)
+        if flashingRow and flashingRow ~= row and flashingRow.ssFlash then
+            flashingRow.ssFlash:Hide()
+        end
+        flashingRow = row
         if not row.ssFlash then
             row.ssFlash = row:CreateTexture(nil, "BACKGROUND")
             row.ssFlash:SetAllPoints()
@@ -1604,6 +1619,7 @@ function SpeakStone:CreateWindow()
             local k = (GetTime() - t0) / 1.8
             if k >= 1 then
                 row.ssFlash:Hide()
+                if flashingRow == row then flashingRow = nil end
                 self:SetScript("OnUpdate", nil)
             else
                 row.ssFlash:SetAlpha(1 - k)
@@ -1854,7 +1870,9 @@ function SpeakStone:CreateSettings()
     openButton:SetPoint("TOPLEFT", openFrame, "TOPLEFT", 7, 0)
     openButton:SetText("Open SpeakStone settings")
     openButton:SetScript("OnClick", function()
-        HideUIPanel(SettingsPanel)
+        if not InCombatLockdown() then
+            HideUIPanel(SettingsPanel)
+        end
         addon:OpenSettings()
     end)
 
@@ -1959,8 +1977,8 @@ local SLASH_HELP = {
     "|cffffd100SpeakStone|r commands:",
     "  /ss  open settings      /ss journal  every voiced line      /ss lore  the lore stories",
     "  /ss pause  pause or resume      /ss replay  the last line again      /ss stop  stop and clear the queue",
-    "  /ss report  report the line playing      /ss welcome  first-time setup      /ss whatsnew",
-    "  /ss find <words>  search the settings      /ss forget  forget heard quests",
+    "  /ss report  report the line playing      /ss export  copy captured text      /ss welcome  first-time setup",
+    "  /ss find <words>  search the settings      /ss forget  forget heard quests      /ss whatsnew",
     "  /ss forget lore  tell every place's story again, as if never found",
 }
 
@@ -1988,6 +2006,9 @@ SlashCmdList.SPEAKSTONE = function(msg)
         return
     elseif msg == "report" then
         if addon.OpenReportMenu then addon.OpenReportMenu(addon.settingsWindow or UIParent) end
+        return
+    elseif msg == "export" then
+        if addon.ShowHarvestExport then addon.ShowHarvestExport() end
         return
     elseif msg == "help" or msg == "?" then
         for _, line in ipairs(SLASH_HELP) do print(line) end

@@ -115,7 +115,12 @@ local function AddZone(z, fromPack)
     L.localDirty = true
     L.zones[#L.zones + 1] = entry
     L.zoneByMap[entry.map] = entry
-    if key then L.zoneByName[key] = L.zoneByName[key] or entry end
+    if key and (not L.zoneByName[key] or L.zoneByName[key] == old) then
+        L.zoneByName[key] = entry
+    end
+    if old and old.clip and old.clip ~= entry.clip and L.byClip[old.clip] == old then
+        L.byClip[old.clip] = nil
+    end
     L.byClip[entry.clip] = entry
     return entry
 end
@@ -674,7 +679,11 @@ events:SetScript("OnEvent", function(_, event, encounterID, encounterName)
         C_Timer.After(3, addon.LoreCheckPlace)
     else
         -- Let the zone settle: crossing a border fires several of these at once.
-        C_Timer.After(1, addon.LoreCheckPlace)
+        if L.placeTimer then L.placeTimer:Cancel() end
+        L.placeTimer = C_Timer.NewTimer(1, function()
+            L.placeTimer = nil
+            addon.LoreCheckPlace()
+        end)
     end
 end)
 

@@ -25,7 +25,8 @@ end
 
 local function IsPlaying(questID)
     local cur = addon.GetCurrentSound and addon.GetCurrentSound()
-    return cur and questID and cur.questID == questID and cur.isPlaying
+    return cur and questID and cur.questID == questID and cur.textType == "description"
+        and (cur.isPlaying or cur.nextSoundTimer) and true or false
 end
 
 local function Toggle(questID)
@@ -46,20 +47,34 @@ end
 
 local detailsButton, detailsMissing
 
-local function UpdateDetails()
+local function UpdateDetails(relayout)
     if not detailsButton then return end
     local qid = addon.KTDetailsQuestID()
-    local back = KT_QuestsFrame.DetailsFrame.BackFrame and KT_QuestsFrame.DetailsFrame.BackFrame.BackButton
-    if back then
-        detailsButton:ClearAllPoints()
-        detailsButton:SetPoint("RIGHT", back:GetParent(), "RIGHT", -10, 0)
-        detailsButton:SetPoint("TOP", back, "TOP", 0, 0)
-        detailsButton:SetFrameLevel(back:GetFrameLevel() + 1)
+    if relayout then
+        local back = KT_QuestsFrame and KT_QuestsFrame.DetailsFrame and KT_QuestsFrame.DetailsFrame.BackFrame
+            and KT_QuestsFrame.DetailsFrame.BackFrame.BackButton
+        if back then
+            detailsButton:ClearAllPoints()
+            detailsButton:SetPoint("RIGHT", back:GetParent(), "RIGHT", -10, 0)
+            detailsButton:SetPoint("TOP", back, "TOP", 0, 0)
+            detailsButton:SetFrameLevel(back:GetFrameLevel() + 1)
+        end
     end
-    detailsButton:SetShown(SpeakStone_MainDB.showQuestButton and true or false)
-    detailsButton:SetText(IsPlaying(qid) and "Stop" or "Play")
+    local showBtn = SpeakStone_MainDB and SpeakStone_MainDB.showQuestButton and true or false
+    if detailsButton:IsShown() ~= showBtn then
+        detailsButton:SetShown(showBtn)
+    end
+    local label = IsPlaying(qid) and "Stop" or "Play"
+    if detailsButton.ssLabel ~= label then
+        detailsButton.ssLabel = label
+        detailsButton:SetText(label)
+    end
     if detailsMissing then
-        detailsMissing:SetShown(SpeakStone_MainDB.showMissingVoiceIcon ~= false and qid ~= nil and not Voiced(qid))
+        local showMissing = (not SpeakStone_MainDB or SpeakStone_MainDB.showMissingVoiceIcon ~= false)
+            and qid ~= nil and not Voiced(qid)
+        if detailsMissing:IsShown() ~= showMissing then
+            detailsMissing:SetShown(showMissing)
+        end
     end
 end
 
@@ -77,7 +92,9 @@ local function HookDetails()
         onClick = function() Toggle(addon.KTDetailsQuestID()); UpdateDetails() end,
         voiced = function() return Voiced(addon.KTDetailsQuestID()) end,
     })
-    table.insert(addon.questButtons, detailsButton)
+    if addon.questButtons then
+        table.insert(addon.questButtons, detailsButton)
+    end
 
     detailsMissing = CreateFrame("Button", nil, detailsButton:GetParent())
     detailsMissing:SetSize(20, 20)
@@ -95,9 +112,9 @@ local function HookDetails()
     detailsMissing:SetScript("OnLeave", function() GameTooltip:Hide() end)
     detailsMissing:Hide()
 
-    f:HookScript("OnShow", function() C_Timer.After(0, UpdateDetails) end)
+    f:HookScript("OnShow", function() C_Timer.After(0, function() UpdateDetails(true) end) end)
     if type(KT_QuestMapFrame_ShowQuestDetails) == "function" then
-        hooksecurefunc("KT_QuestMapFrame_ShowQuestDetails", function() C_Timer.After(0, UpdateDetails) end)
+        hooksecurefunc("KT_QuestMapFrame_ShowQuestDetails", function() C_Timer.After(0, function() UpdateDetails(true) end) end)
     end
 end
 
@@ -106,10 +123,15 @@ end
 local trackerButtons = {}   -- block -> button (KT recycles blocks, so one button per block, re-pointed each layout)
 
 local function UpdateTrackerButton(b)
-    local tex = IsPlaying(b.questID) and KT_ICON_ON or KT_ICON
+    local playing = IsPlaying(b.questID)
+    local voiced = b.voiced and true or false
+    if b.ssPlaying == playing and b.ssVoiced == voiced then return end
+    b.ssPlaying = playing
+    b.ssVoiced = voiced
+    local tex = playing and KT_ICON_ON or KT_ICON
     b:SetNormalTexture(tex)
     local t = b:GetNormalTexture()
-    if b.voiced then t:SetVertexColor(1, 1, 1) t:SetAlpha(1) else t:SetVertexColor(0.5, 0.5, 0.5) t:SetAlpha(0.6) end
+    if voiced then t:SetVertexColor(1, 1, 1) t:SetAlpha(1) else t:SetVertexColor(0.5, 0.5, 0.5) t:SetAlpha(0.6) end
 end
 
 local function TrackerButtonFor(block)
@@ -135,7 +157,7 @@ end
 local function OnLayoutBlock(_, block)
     if type(block) ~= "table" or not block.HeaderText then return end
     local qid = type(block.id) == "number" and block.id or nil
-    local show = qid and SpeakStone_MainDB.showKTTrackerButton ~= false
+    local show = qid and (not SpeakStone_MainDB or SpeakStone_MainDB.showKTTrackerButton ~= false)
     local b = trackerButtons[block]
     if not show then
         if b and b:IsShown() then
@@ -160,12 +182,13 @@ local function OnLayoutBlock(_, block)
     b:Show()
 end
 
+local hookedModules = {}
 local function HookTracker()
     for _, name in ipairs({ "KT_QuestObjectiveTracker", "KT_CampaignQuestObjectiveTracker" }) do
         local module = _G[name]
-        if type(module) == "table" and type(module.LayoutBlock) == "function" and not module.ssHooked then
+        if type(module) == "table" and type(module.LayoutBlock) == "function" and not hookedModules[module] then
             hooksecurefunc(module, "LayoutBlock", OnLayoutBlock)
-            module.ssHooked = true
+            hookedModules[module] = true
         end
     end
 end
@@ -175,7 +198,7 @@ function addon.RefreshKTTracker()
     for block in pairs(trackerButtons) do
         if block:IsShown() then OnLayoutBlock(nil, block) end
     end
-    if SpeakStone_MainDB.showKTTrackerButton ~= false then
+    if not SpeakStone_MainDB or SpeakStone_MainDB.showKTTrackerButton ~= false then
         for _, m in ipairs({ KT_QuestObjectiveTracker, KT_CampaignQuestObjectiveTracker }) do
             if m and m.usedBlocks then
                 for _, byKey in pairs(m.usedBlocks) do
@@ -220,7 +243,7 @@ f:SetScript("OnEvent", function(self, event, name)
         if SpeakStone_MainDB and SpeakStone_MainDB.showDebugMessages then
             local n = 0
             for _, m in ipairs({ KT_QuestObjectiveTracker, KT_CampaignQuestObjectiveTracker }) do
-                if m and m.ssHooked then n = n + 1 end
+                if m and hookedModules[m] then n = n + 1 end
             end
             print("|cffffd100SpeakStone:|r Kaliel's Tracker found; tracker hooks: " .. n .. ", details panel: "
                 .. (detailsButton and "yes" or "no"))

@@ -116,7 +116,7 @@ local function Dress(block)
         if b and b:IsShown() then
             b:Hide()
             -- Give the title its width back (the tracker's own right edge for it).
-            if block.HeaderText then
+            if block.HeaderText and not InCombatLockdown() then
                 block.HeaderText:SetPoint("RIGHT", block, "RIGHT", -(block.rightEdgeOffset or 0), 0)
                 if block.HeaderText.SetWordWrap then block.HeaderText:SetWordWrap(true) end
             end
@@ -130,11 +130,9 @@ local function Dress(block)
     b:ClearAllPoints()
     b:SetPoint("TOPRIGHT", block, "TOPRIGHT", -COLUMN_INSET, 3)   -- centred on the title line
     -- The title ends before the column instead of running under the button (owner 2026-12-01: long titles overlapped).
-    -- Only the font string's anchor moves; nothing the tracker reads for its item buttons (rightEdgeOffset) is written.
-    -- One line only: the tracker sized the block for the full-width title, so a wrapped second line would run into
-    -- the objectives below (owner 2026-12-01). The end of a long title is cut off instead.
-    if block.HeaderText then
-        block.HeaderText:SetPoint("RIGHT", b, "LEFT", -3, 0)
+    -- Anchor relative to block (not addon frame b) and only out of combat to avoid tainting tracker layout.
+    if block.HeaderText and not InCombatLockdown() then
+        block.HeaderText:SetPoint("RIGHT", block, "RIGHT", -(COLUMN_INSET + SIZE + 3), 0)
         if block.HeaderText.SetWordWrap then block.HeaderText:SetWordWrap(false) end
     end
     UpdateButton(b)
@@ -174,10 +172,13 @@ end
 
 -- The settings toggle (showKTTrackerButton) and the packs registering after login.
 function addon.RefreshObjectiveTracker()
-    for _, b in pairs(buttons) do
-        if not Enabled() then b:Hide() end
+    if not Enabled() then
+        for block in pairs(buttons) do
+            pcall(Dress, block)
+        end
+        return
     end
-    if Enabled() then pcall(Sweep) end
+    pcall(Sweep)
 end
 
 local f = CreateFrame("Frame")
@@ -193,6 +194,7 @@ end)
 -- Icon state follows playback and the queue, on a light ticker while any button is on screen.
 if C_Timer and C_Timer.NewTicker then
     C_Timer.NewTicker(0.5, function()
+        if not Enabled() then return end
         for _, b in pairs(buttons) do
             if b:IsVisible() then UpdateButton(b) end
         end

@@ -785,6 +785,9 @@ local function ApplyLayout()
         frame.loreMover = CreateFrame("Frame", nil, frame)
         frame.loreMover:SetScript("OnUpdate", function() addon.SpeechFrameMoveBanner() end)
     end
+    if frame.loreMover then
+        frame.loreMover:SetShown(loreLayout == "wide" or loreLayout == "plate")
+    end
     frame.filledFor = nil
 end
 
@@ -1206,10 +1209,16 @@ local function Build()
     end)
     -- Every frame, glide toward scrollTarget instead of jumping there: the text rolls up smoothly as it is read.
     scroll:SetScript("OnUpdate", function(self, elapsed)
-        UpdateFades(self)
+        local now = self:GetVerticalScroll()
+        local range = self:GetVerticalScrollRange()
+        if now ~= self.ssLastFadeScroll or range ~= self.ssLastFadeRange or frame.combatFaded ~= self.ssLastCombatFaded then
+            self.ssLastFadeScroll = now
+            self.ssLastFadeRange = range
+            self.ssLastCombatFaded = frame.combatFaded
+            UpdateFades(self)
+        end
         local target = frame.scrollTarget
         if not target then return end
-        local now = self:GetVerticalScroll()
         local diff = target - now
         if math.abs(diff) < 0.3 then
             if diff ~= 0 then self:SetVerticalScroll(target) end
@@ -1786,15 +1795,16 @@ local HEADER_ROW = 23
 
 local function LeftmostControl()
     local c = frame.controls
-    for _, b in ipairs({ c.previous, c.next, c.pause }) do
-        if b:IsShown() then return b end
-    end
+    if c.previous:IsShown() then return c.previous end
+    if c.next:IsShown() then return c.next end
     return c.pause
 end
 
 local function Unbounded(fs)
-    local ok, w = pcall(function() return fs:GetUnboundedStringWidth() end)
-    if ok and type(w) == "number" then return w end
+    if fs.GetUnboundedStringWidth then
+        local ok, w = pcall(fs.GetUnboundedStringWidth, fs)
+        if ok and type(w) == "number" then return w end
+    end
     return fs:GetStringWidth() or 0
 end
 
@@ -1928,9 +1938,9 @@ local function Refresh()
         local playing = duration and not paused and sd.isPlaying and (DB().subtitleHighlight ~= false)
             and not frame.plain:find("|", 1, true)
         if playing then
-            local key = frame.plain .. "#" .. duration
-            if frame.readKey ~= key then
-                frame.readKey = key
+            if frame.readPlain ~= frame.plain or frame.readDuration ~= duration then
+                frame.readPlain = frame.plain
+                frame.readDuration = duration
                 frame.readTokens, frame.readSpoken, frame.readWords = addon.ReadTokens(frame.plain,
                     addon.ClipNarrated and addon.ClipNarrated(sd.soundFile, frame.plain))
                 frame.readTimes, frame.readStarts = addon.SubtitleTiming(frame.readWords, duration, sd.soundFile)
@@ -1972,10 +1982,23 @@ local function Refresh()
             end
             frame.scrollTarget = math.max(0, math.min(target, range))
         end
-        frame.controls.time:SetText(Clock(math.min(elapsed, duration)) .. " / " .. Clock(duration))
     else
         frame.progress:SetValue(0)
-        frame.controls.time:SetText(Clock(elapsed))
+    end
+    local total = addon.queueTotal or 0
+    local queuePos = (total > 1 and not sd.preview) and (addon.queuePos or 1) or 0
+    local clockSec = math.floor(duration and math.min(elapsed, duration) or elapsed)
+    local durSec = duration and math.floor(duration) or -1
+    if frame.lastClockSec ~= clockSec or frame.lastDurSec ~= durSec or frame.lastQueuePos ~= queuePos or frame.lastQueueTotal ~= total then
+        frame.lastClockSec = clockSec
+        frame.lastDurSec = durSec
+        frame.lastQueuePos = queuePos
+        frame.lastQueueTotal = total
+        local tStr = duration and (Clock(math.min(elapsed, duration)) .. " / " .. Clock(duration)) or Clock(elapsed)
+        if queuePos > 0 then
+            tStr = queuePos .. "/" .. total .. "   " .. tStr
+        end
+        frame.controls.time:SetText(tStr)
     end
     frame.controls.pause:SetGlyph(paused and "play" or "pause")
     if sd.chunked == nil then
@@ -1987,11 +2010,6 @@ local function Refresh()
     else
         frame.controls.pause.tooltip = paused and "Resume: the game cannot pick a clip up part-way, so the line starts again."
             or "Pause the narration. The game cannot pick a clip up part-way, so Resume starts the line again."
-    end
-    -- Queue position ("1/2") and Next, only while something is queued.
-    local total = addon.queueTotal or 0
-    if total > 1 and not sd.preview then
-        frame.controls.time:SetText((addon.queuePos or 1) .. "/" .. total .. "   " .. frame.controls.time:GetText())
     end
     local showNext = not sd.preview and addon.speechQueue and #addon.speechQueue > 0
     frame.controls.next:SetShown(showNext)
@@ -2005,11 +2023,11 @@ local function Refresh()
     end
     -- Next or Previous turning up moves the buttons' left edge: fit the header to the room now left. A header placed
     -- before the bar could be measured (its own row) is filled again once, onto the buttons' row.
-    local _, inset = HeaderFits()
+    local fits, inset = HeaderFits()
     if inset then
-        if not frame.headerInline then
+        if not frame.headerInline and (fits or not loreLayout) then
             frame.filledFor = nil
-        elseif math.abs(inset - (frame.headerInset or 0)) > 0.5 then
+        elseif frame.headerInline and math.abs(inset - (frame.headerInset or 0)) > 0.5 then
             FitHeader()
         end
     end
@@ -2172,11 +2190,12 @@ local function NoteWindow(win)
     end
 end
 
+local flyHooked = {}
 local function HookFlySources()
     for _, name in ipairs(FLY_SOURCES) do
         local win = _G[name]
-        if win and win.HookScript and not win.speakStoneFlyHook then
-            win.speakStoneFlyHook = true
+        if win and win.HookScript and not flyHooked[win] then
+            flyHooked[win] = true
             win:HookScript("OnHide", function(self)
                 pcall(NoteWindow, self)
             end)

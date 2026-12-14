@@ -1,5 +1,25 @@
 # Changelog
 
+## 6.4.0 (2026-12-14)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.0 covers the base add-ons (retail and WoW Forever) and every voice pack.
+
+### Add-on
+
+- **Smoother play**: the speech bar, subtitles, read-along, quest tracker buttons and the Journal only redraw when something changes. The Journal's and Lore book's search waits until you stop typing.
+- **Fewer errors on the newest game client** when the game hides a quest, character, item or book name.
+- **Safer in combat**: controller navigation and the quest tracker's play buttons no longer change the game's own frames during a fight.
+- **With Spoken installed**: pressing Skip in Spoken now stops the line in SpeakStone too, instead of starting the next one.
+- **New command**: `/ss export` opens the window with the quest and book text you have gathered.
+- The minimap button keeps its place, and the colour picker no longer stays on top after you close it.
+
+### Voices
+
+- Many lines re-made on each character's own voice, and characters who sounded like another race now sound like their own.
+- New book pages, greetings and quest lines, and more quest lines now know who speaks them.
+
 ## 6.3.1
 ### Text capture
 

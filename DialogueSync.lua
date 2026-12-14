@@ -186,6 +186,16 @@ local function Draw(s, index, share)
     local typeOut = db.subtitleTypeOut ~= false
     local highlight = db.subtitleHighlight ~= false
     local fade = db.fadeOtherParagraphs ~= false
+    local partial = typeOut and share and math.floor(share * 32) or -1
+    if s.lastIndex == index and s.lastPartial == partial
+        and s.lastTypeOut == typeOut and s.lastHighlight == highlight and s.lastFade == fade then
+        return
+    end
+    s.lastIndex = index
+    s.lastPartial = partial
+    s.lastTypeOut = typeOut
+    s.lastHighlight = highlight
+    s.lastFade = fade
     local span = highlight and addon.SubtitleSpan(s.starts, index, s.words, typeOut) or nil
     for _, para in ipairs(s.paras) do
         if #para.words > 0 then
@@ -195,6 +205,8 @@ local function Draw(s, index, share)
                 want = " "                                   -- not reached yet
             elseif not highlight and (not typeOut or index >= para.b) then
                 want = para.orig                             -- nothing to mark: the text as it was
+            elseif index > para.b and (not span or span[1] > para.b) and (index - 1 > para.b) then
+                want = para.orig                             -- already finished and no highlighted word in this paragraph
             else
                 local parts = {}
                 for k, word in ipairs(para.words) do
@@ -277,12 +289,14 @@ local function Tick()
             return
         end
         s.times = nil
+        s.lastIndex = nil
     end
     -- A page rebuilt under us is no longer ours.
     for _, para in ipairs(s.paras) do
         if #para.words > 0 and para.fs:GetText() ~= para.shown then
             Undim(s.paras)
             s.paras = nil
+            s.lastIndex = nil
             return
         end
     end
@@ -411,7 +425,8 @@ local function EndHead()
     if h.ticker then
         h.ticker:Cancel()
     end
-    if h.fs:GetText() == h.shown then
+    local curText = h.fs:GetText()
+    if not (addon.IsSecret and addon.IsSecret(curText)) and curText == h.shown then
         h.fs:SetText(h.orig)
     end
 end
@@ -431,11 +446,17 @@ local function HeadTick()
     end
     local frame = _G.TalkingHeadFrame
     local elapsed = GetTime() - h.startedAt
-    if not (frame and frame:IsShown()) or elapsed > h.duration + 0.5 or h.fs:GetText() ~= h.shown
+    local curText = h.fs:GetText()
+    if not (frame and frame:IsShown()) or elapsed > h.duration + 0.5
+        or (addon.IsSecret and addon.IsSecret(curText)) or curText ~= h.shown
         or HeadVoiceMuted() then
         return EndHead()
     end
     local index = addon.SubtitleWordAt(h.times, elapsed + LEAD)
+    if index == h.lastIndex then
+        return
+    end
+    h.lastIndex = index
     local want = addon.SubtitleRender(h.words, index, false, true, addon.HighlightCode(false))
     if want ~= h.shown then
         h.fs:SetText(want)
@@ -477,26 +498,7 @@ end
 -- A talking head with several lines sends TALKINGHEAD_REQUESTED for the first one only: the frame moves on to the
 -- next line by itself. So once a head has started, a light watcher looks for a new line's words appearing in the
 -- frame and starts the highlight again for it; it stops when the head closes.
-local watcher, lastText
-
-local function WatchHead()
-    if head then
-        lastText = head.orig
-        return
-    end
-    local frame = _G.TalkingHeadFrame
-    local fs = frame and frame:IsShown() and frame.TextFrame and frame.TextFrame.Text
-    if not fs then
-        return
-    end
-    local text = fs:GetText()
-    if type(text) == "string" and text ~= "" and text ~= lastText and not (addon.IsSecret and addon.IsSecret(text)) then
-        StartHead()
-        if head then
-            lastText = head.orig
-        end
-    end
-end
+local watcher, lastText, watchRequestedAt
 
 local function StopWatching()
     if watcher then
@@ -504,6 +506,32 @@ local function StopWatching()
         watcher = nil
     end
     lastText = nil
+    watchRequestedAt = nil
+end
+
+local function WatchHead()
+    if head then
+        lastText = head.orig
+        return
+    end
+    local frame = _G.TalkingHeadFrame
+    if not (frame and frame:IsShown()) then
+        if watchRequestedAt and (GetTime() - watchRequestedAt) > 2 then
+            StopWatching()
+        end
+        return
+    end
+    local fs = frame.TextFrame and frame.TextFrame.Text
+    if not fs then
+        return
+    end
+    local text = fs:GetText()
+    if not (addon.IsSecret and addon.IsSecret(text)) and type(text) == "string" and text ~= "" and text ~= lastText then
+        StartHead()
+        if head then
+            lastText = head.orig
+        end
+    end
 end
 
 local headEvents = CreateFrame("Frame")
@@ -517,6 +545,7 @@ headEvents:SetScript("OnEvent", function(_, event)
     else
         -- A fresh request is a fresh line: forget the last one so it is picked up even if the words repeat.
         lastText = nil
+        watchRequestedAt = GetTime()
         if not watcher and DB().talkingHeadHighlight == true then
             watcher = C_Timer.NewTicker(0.2, WatchHead)
         end

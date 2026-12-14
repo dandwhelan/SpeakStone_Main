@@ -472,21 +472,28 @@ if addon.IS_FOREVER then EXPANSION_ORDER = FOREVER_ORDER end
 local EXPANSION_RANK = {}
 for rank, name in ipairs(EXPANSION_ORDER) do EXPANSION_RANK[name] = rank end
 
+local expansionCache = {}
 local function ExpansionOf(pack)
     if type(pack) ~= "string" then return "Other" end
+    local cached = expansionCache[pack]
+    if cached then return cached end
+    local res
     local foreverShort = pack:match("^SpeakStone_Forever_(.+)$")
     if foreverShort then
-        return addon.IS_FOREVER and FOREVER_PACK_NAMES[foreverShort] or "WoW Forever"
+        res = addon.IS_FOREVER and FOREVER_PACK_NAMES[foreverShort] or "WoW Forever"
+    else
+        local short = pack:match("^SpeakStone_Pack_(.+)$") or pack
+        short = short:gsub("_Part%d+$", "")
+        res = EXPANSION_NAMES[short] or short
     end
-    local short = pack:match("^SpeakStone_Pack_(.+)$") or pack
-    short = short:gsub("_Part%d+$", "")
-    return EXPANSION_NAMES[short] or short
+    expansionCache[pack] = res
+    return res
 end
 addon.GuideExpansionOf = ExpansionOf
 
 local function IsHeard(id)
     local heard = SpeakStone_MainDB and SpeakStone_MainDB.heardQuests
-    if not heard then return false end
+    if not heard or not next(heard) then return false end
     return (heard[id .. "_description"] or heard[id .. "_progress"] or heard[id .. "_completion"]) and true or false
 end
 
@@ -973,7 +980,7 @@ local function BuildUI()
                 end
             end
         end
-        self.treeDirty = true
+        self.flatDirty = true
         self:UpdateList()
     end
 
@@ -1058,7 +1065,7 @@ local function BuildUI()
     end
     listFrame:EnableMouseWheel(true)
     listFrame:SetScript("OnMouseWheel", function(_, delta) OnListMouseWheel(delta) end)
-    scroll:SetScript("OnValueChanged", function() frame:UpdateList() end)
+    scroll:SetScript("OnValueChanged", function() frame:UpdateList(true) end)
 
     frame.rows = {}
     for i = 1, ROWS_MAX do
@@ -1463,6 +1470,10 @@ local function BuildUI()
     -- ahead of BuildIndex so that rebuilding the index can retire one.
     local activeFilter
     local function CancelFilter()
+        if searchTimer then
+            searchTimer:Cancel()
+            searchTimer = nil
+        end
         if activeFilter then
             if activeFilter.timer then activeFilter.timer:Cancel() end
             activeFilter = nil
@@ -1705,7 +1716,13 @@ local function BuildUI()
                 frame.lastResult = results
                 frame:UpdateList()
             else
-                frame:UpdateList()
+                local now = GetTime()
+                if not state.lastPaint or now - state.lastPaint >= 0.2 then
+                    state.lastPaint = now
+                    frame:UpdateList()
+                else
+                    frame.countText:SetText(string.format("Searching... %d so far", #results))
+                end
                 -- Next frame, not next second: this is a yield, not a delay.
                 state.timer = C_Timer.NewTimer(0, Step)
             end
@@ -1774,7 +1791,7 @@ local function BuildUI()
         self:UpdateStop()
     end
 
-    function frame:StopAudio()
+    function frame:StopAudio(silent)
         self.pausedAt = nil
         self.story = nil
         if self.UpdateStory then self:UpdateStory() end
@@ -1793,8 +1810,10 @@ local function BuildUI()
             bookTimer = nil
         end
         activeBook, activeBookPage, activeBookWhole = nil, nil, false
-        self:UpdateList()
-        if self.RefreshBook then self:RefreshBook() end
+        if not silent and self:IsShown() then
+            self:UpdateList()
+            if self.RefreshBook then self:RefreshBook() end
+        end
     end
 
     -- ------------------------------------------------------------------
@@ -2205,7 +2224,9 @@ local function BuildUI()
 
     -- Rebuild the rows from the list the filter produced, the tab and what is open.
     function frame:RebuildRows()
+        local needTree = self.treeDirty or not self.tree
         self.treeDirty = false
+        self.flatDirty = false
         local list = self.filteredList or self:ActiveList() or {}
         local mode = self.mode or "quests"
         if mode == "favourites" or mode == "recent" then
@@ -2216,8 +2237,10 @@ local function BuildUI()
             end
             self.flat = rows
         else
-            self.tree = BuildTree(mode, list, mode == "quests" and self.heardFilter or nil,
-                mode == "books" and self.bookGroupBy or self.groupBy)
+            if needTree then
+                self.tree = BuildTree(mode, list, mode == "quests" and self.heardFilter or nil,
+                    mode == "books" and self.bookGroupBy or self.groupBy)
+            end
             local searching = self.searchBox:GetText() ~= ""
             self.flat = Flatten(self.tree, self.expanded, searching)
         end
@@ -2241,13 +2264,13 @@ local function BuildUI()
             self.expanded[key] = not self.expanded[key] or nil
             self.selectedEntry = nil
             self.selectedNode = r.node
-            self.treeDirty = true
+            self.flatDirty = true
             self:ShowPage()
         end
         self:UpdateList()
     end
 
-    function frame:UpdateList()
+    function frame:UpdateList(fromScroll)
         self:UpdateStop()
         if self.mode == "packs" then
             self:RefreshPacks()
@@ -2257,7 +2280,7 @@ local function BuildUI()
             if addon.LoreBookRefresh then addon.LoreBookRefresh() end
             return
         end
-        do
+        if not fromScroll then
             local list = self.filteredList or self:ActiveList()
             local signature = tostring(list) .. ":" .. (list and #list or 0) .. ":" .. tostring(self.mode)
                 .. ":" .. tostring(self.heardFilter) .. ":" .. tostring(self.groupBy) .. ":" .. tostring(self.bookGroupBy)
@@ -2267,7 +2290,7 @@ local function BuildUI()
                 self.treeDirty = true
             end
         end
-        if not self.flat or self.treeDirty then
+        if not self.flat or self.treeDirty or self.flatDirty then
             self:RebuildRows()
         end
         local ui = Colours()
@@ -2354,7 +2377,9 @@ local function BuildUI()
                 addon.ThemeShadow(row.sign)
             end
         end
-        self:UpdatePage()
+        if not fromScroll then
+            self:UpdatePage()
+        end
         local mode = self.mode or "quests"
         local list = self.filteredList or self:ActiveList() or {}
         local activeList = self:ActiveList()
@@ -2635,8 +2660,9 @@ local function BuildUI()
         self.keyedList = nil
         self.selectedEntry, self.selectedNode = nil, nil
         self.flat = nil
+        self.tree = nil
         self.treeDirty = true
-        self:StopAudio()
+        self:StopAudio(true)
         -- Leaving the lore sections drops their list (LoreBook.lua builds it afresh when one is opened).
         if IsLore(self.mode) and not IsLore(mode) and addon.LorePanelHide then addon.LorePanelHide() end
         self.mode = mode
@@ -2684,7 +2710,7 @@ local function BuildUI()
         end
     end
 
-    searchBox:SetScript("OnTextChanged", function(self)
+    searchBox:HookScript("OnTextChanged", function(self)
         frame:QueueFilter(self:GetText())
     end)
     searchBox:SetScript("OnEscapePressed", function(self)
@@ -2727,7 +2753,7 @@ local function BuildUI()
             searchTimer = nil
         end
         CancelFilter()
-        self:StopAudio()
+        self:StopAudio(true)
         self:CloseBook()
         if addon.LorePanelHide then addon.LorePanelHide() end
         self:DropIndex()

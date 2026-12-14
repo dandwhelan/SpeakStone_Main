@@ -342,9 +342,9 @@ listener:SetScript("OnGamePadButtonUp", function(self, button)
     Propagate(true)
 end)
 
-listener:SetScript("OnUpdate", function(self)
+listener:SetScript("OnUpdate", function(self, elapsed)
     local frame = addon.SpeechFrameGet and addon.SpeechFrameGet()
-    local shown = frame and frame:IsShown()
+    local shown = frame and frame:IsShown() or false
     if self.focused then
         local now = GetTime()
         if not shown or now - self.lastInput > IDLE_SECONDS then
@@ -354,8 +354,14 @@ listener:SetScript("OnUpdate", function(self)
             self.lastInput = now
             self.repeatAt = now + REPEAT_RATE
         end
+    else
+        self.idleAccum = (self.idleAccum or 0) + (elapsed or 0)
+        if self.idleAccum < 0.2 then return end
+        self.idleAccum = 0
     end
-    if hint and hint:IsShown() ~= (shown and Layout() ~= nil and DB().controllerShowLegend ~= false) then
+    local wantHint = shown and Layout() ~= nil and DB().controllerShowLegend ~= false
+    local hasHint = hint and hint:IsShown() or false
+    if hasHint ~= wantHint then
         UpdateHint()
     end
 end)
@@ -384,7 +390,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "PLAYER_REGEN_DISABLED" then
         -- Fires just before lockdown: hand everything back and step aside for the fight.
         if listener.focused then SetFocus(false) end
-        listener:SetPropagateKeyboardInput(true)
+        Propagate(true)
         listener:Hide()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if listener.enabled then listener:Show() end
@@ -599,6 +605,14 @@ function addon.GamepadNav(window, opts)
         Refresh()
     end)
     window:HookScript("OnHide", function() Put(nil) end)
+    local combatRelease = CreateFrame("Frame", nil, window)
+    combatRelease:RegisterEvent("PLAYER_REGEN_DISABLED")
+    combatRelease:SetScript("OnEvent", function()
+        Put(nil)
+        if not InCombatLockdown() and window.SetPropagateKeyboardInput then
+            window:SetPropagateKeyboardInput(true)
+        end
+    end)
 
     local function Move(dx, dy)
         local items = Items()
@@ -670,7 +684,9 @@ function addon.GamepadNav(window, opts)
         else
             handled = false
         end
-        self:SetPropagateKeyboardInput(not handled)
+        if not InCombatLockdown() then
+            self:SetPropagateKeyboardInput(not handled)
+        end
     end)
     window:HookScript("OnGamePadButtonUp", function(self)
         if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end

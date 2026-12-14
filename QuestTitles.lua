@@ -39512,6 +39512,7 @@ SpeakStone_QuestTitles = {
 [94396]="Down a Peg",
 [94399]="Ravasaur Provisions",
 [94400]="Silithid Intrusion",
+[94401]="Stomping Giants",
 [94402]="Old War Grudge",
 [94403]="Old War Grudge",
 [94408]="Contract of Service",
@@ -40977,6 +40978,8 @@ SpeakStone_QuestTitles = {
 [98951]="Akil'zon's Roost",
 [98961]="Jan'alai's Refuge",
 [98962]="The Cave Towers",
+[98979]="The Weight of the World",
+[99004]="The Weight of the World",
 [99046]="The Lost Runner",
 [99047]="Not Dead Yet",
 [99048]="A Missing Hand",
@@ -41064,5 +41067,16 @@ SpeakStone_QuestTitles = {
 [==[
 
 [99670]="Return to Jereman",
+]==],
+"",
+"",
+"",
+"",
+"",
+[==[
+
+[100360]="You're Hired!",
+[100361]="You're Hired!",
+[100362]="Special Deliveries",
 ]==],
 }

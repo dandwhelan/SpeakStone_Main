@@ -5,6 +5,14 @@ do
     local interfaceVersion = select(4, GetBuildInfo())
     addon.IS_FOREVER = type(interfaceVersion) == "number" and interfaceVersion >= 16000 and interfaceVersion <= 16999
 end
+
+local function IsSecret(val)
+    if val == nil then return false end
+    if issecretvalue and issecretvalue(val) then return true end
+    if SecretUtil and SecretUtil.IsSecretValue and SecretUtil.IsSecretValue(val) then return true end
+    return false
+end
+addon.IsSecret = IsSecret
 -- Silent lookups: only the minimap button needs these. On 2026-11-14 a player's CurseForge-app install arrived
 -- without the bundled CallbackHandler files, so LibDataBroker failed to load and a plain LibStub() call here threw,
 -- which ended this file at line 8: no pack registration, no tutorial. A missing library now costs only the button.
@@ -738,10 +746,9 @@ loadingFrame:SetScript("OnEvent", function(self, event, loadedAddonName)
         RestoreStrandedDialogVolume()
         if addon.RestoreStrandedDuckVolumes then addon.RestoreStrandedDuckVolumes() end
         if speakStoneLauncher and icon then
-            icon:Register("SpeakStone_Main", speakStoneLauncher, {
-                hide = not SpeakStone_MainDB.showMinimapButton,
-                position = SpeakStone_MainDB.minimapIconPosition
-            })
+            SpeakStone_MainDB.minimapButton = SpeakStone_MainDB.minimapButton or {}
+            SpeakStone_MainDB.minimapButton.hide = not SpeakStone_MainDB.showMinimapButton
+            icon:Register("SpeakStone_Main", speakStoneLauncher, SpeakStone_MainDB.minimapButton)
             C_Timer.After(0.5, function()
                 UpdateMinimapButtonVisibility()
                 local minimapButton = icon:GetMinimapButton("SpeakStone_Main")
@@ -820,7 +827,7 @@ function addon.GetReportableSound()
         elseif QuestFrameProgressPanel and QuestFrameProgressPanel:IsVisible() then ptype = "progress"
         elseif QuestFrameRewardPanel and QuestFrameRewardPanel:IsVisible() then ptype = "completion"
         end
-        if type(qid) == "number" and qid > 0 and ptype then
+        if not IsSecret(qid) and type(qid) == "number" and qid > 0 and ptype then
             local sf = addon.QuestClipFor and addon.QuestClipFor(qid, ptype)
             if sf then
                 local text, title
@@ -1150,9 +1157,13 @@ end
 
 local function ShowIfMissing(icon, questID, textType)
     if not icon then return end
+    local hasClip = false
+    if not IsSecret(questID) and type(questID) == "number" and questID > 0 and textType then
+        hasClip = (addon.QuestClipFor and addon.QuestClipFor(questID, textType)) ~= nil
+    end
     local show = SpeakStone_MainDB and SpeakStone_MainDB.showMissingVoiceIcon ~= false
-        and type(questID) == "number" and questID > 0 and textType
-        and not addon.FindSound({ questID .. "_" .. textType })
+        and not IsSecret(questID) and type(questID) == "number" and questID > 0 and textType
+        and not hasClip
     icon:SetShown(show and true or false)
 end
 
@@ -1381,20 +1392,6 @@ local function BuildAudioIndex()
                     -- "if questID" block, so it could never run and the
                     -- Gossip tab was always empty.)
                     local npcIDStr, variantStr = soundFile:match("^npc(%d+)_gossip(%d+)%.")
-                    local bookBase, pageStr = soundFile:match("^(.-)_page(%d+)%.")
-                    if bookBase and not npcIDStr then
-                        local book = bookByBase[bookBase]
-                        if not book then
-                            book = { base = bookBase, pages = {}, pageSeen = {} }
-                            bookByBase[bookBase] = book
-                            table.insert(books, book)
-                        end
-                        local page = tonumber(pageStr)
-                        if not book.pageSeen[page] then
-                            book.pageSeen[page] = true
-                            table.insert(book.pages, page)
-                        end
-                    end
                     if npcIDStr then
                         local npcID = tonumber(npcIDStr)
                         table.insert(gossip, GossipRow(npcID, tonumber(variantStr), soundFile, packName))
@@ -1406,6 +1403,21 @@ local function BuildAudioIndex()
                         -- clips play whenever the live line matches.
                         if addon.GossipClipAutoplayState(npcID) == "suppressed" then
                             gossipSuppressedClips = gossipSuppressedClips + 1
+                        end
+                    else
+                        local bookBase, pageStr = soundFile:match("^(.-)_page(%d+)%.")
+                        if bookBase then
+                            local book = bookByBase[bookBase]
+                            if not book then
+                                book = { base = bookBase, pages = {}, pageSeen = {} }
+                                bookByBase[bookBase] = book
+                                table.insert(books, book)
+                            end
+                            local page = tonumber(pageStr)
+                            if not book.pageSeen[page] then
+                                book.pageSeen[page] = true
+                                table.insert(book.pages, page)
+                            end
                         end
                     end
                 end
@@ -2102,8 +2114,14 @@ local function DoPlaySound(soundData)
     local player
     soundData.viaSpoken = nil
     if addon.SpokenBridge then
-        local ok, bridged = pcall(addon.SpokenBridge.Play, soundData, soundData.resumeFrom, function()
-            FinishPlayback(soundData)
+        local ok, bridged = pcall(addon.SpokenBridge.Play, soundData, soundData.resumeFrom, function(finished)
+            if finished == false then
+                if addon.activeSound == soundData then
+                    addon.StopCurrentSound()
+                end
+            else
+                FinishPlayback(soundData)
+            end
         end)
         if ok and bridged then
             player = bridged
@@ -2230,13 +2248,13 @@ function addon.PauseSound()
         at = math.min(at, cur.duration)
     end
     cur.pausedAt = at
+    addon.pausedSound = { sd = cur, at = at }
     addon.pausingSound = true
     local ok, err = pcall(StopCurrentSound, true)
     addon.pausingSound = false
     if not ok then
         geterrorhandler()(err)
     end
-    addon.pausedSound = { sd = cur, at = at }
     if addon.RefreshPlayLabels then
         pcall(addon.RefreshPlayLabels)
     end
@@ -2519,11 +2537,12 @@ local function CaptureMissingQuestAudio(questID, textType)
     -- log's selected quest, which need not be the quest that window last
     -- showed, and recording then filed one quest's text under another's ID.
     -- Only capture when the giver window is on this very quest.
-    if GetQuestID() ~= questID then
+    local liveQID = GetQuestID()
+    if IsSecret(liveQID) or liveQID ~= questID then
         return
     end
     local ok, text = pcall(getter)
-    if ok and text and text ~= "" then
+    if ok and type(text) == "string" and not IsSecret(text) and text ~= "" then
         addon.HarvestRecordPassage(questID, textType, text, true)
     end
 end
@@ -2675,14 +2694,6 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
     end
 end
 
-local function IsSecret(val)
-    if val == nil then return false end
-    if issecretvalue and issecretvalue(val) then return true end
-    if SecretUtil and SecretUtil.IsSecretValue and SecretUtil.IsSecretValue(val) then return true end
-    return false
-end
-addon.IsSecret = IsSecret
-
 -- A text getter's first return, or nil when it fails, is empty or secret.
 local function ReadText(getter, ...)
     if type(getter) ~= "function" then
@@ -2705,7 +2716,8 @@ function addon.CaptureQuestText(questID, textType)
     -- is shown" alone would hand another quest's text to a caller asking about
     -- a different one; requiring QuestFrame at all would starve replacement
     -- quest UIs (DialogueUI, Immersion), which hide it.
-    if GetQuestID() == questID then
+    local liveQID = GetQuestID()
+    if not IsSecret(liveQID) and liveQID == questID then
         text = ReadText(MISSING_QUEST_TEXT_GETTERS[textType])
         title = ReadText(GetTitleText)
     end
@@ -2739,7 +2751,7 @@ function addon.MaybeAutoAccept()
         return
     end
     local questID = GetQuestID()
-    if not questID or questID == 0 then
+    if IsSecret(questID) or not questID or questID == 0 then
         return
     end
     local cur = GetCurrentSound()
@@ -2749,7 +2761,8 @@ function addon.MaybeAutoAccept()
         cur.autoAccepted = true
     end
     C_Timer.After(0.2, function()
-        if GetQuestID() == questID and not IsShiftKeyDown() then
+        local curQID = GetQuestID()
+        if not IsSecret(curQID) and curQID == questID and not IsShiftKeyDown() then
             AcceptQuest()
         end
     end)
@@ -3088,7 +3101,10 @@ function addon.QuestSpeaker(questID, textType)
     local okPlayer, isPlayer = pcall(NpcIsPlayer)
     if UnitExists("npc") and okPlayer and not isPlayer then
         local name = UnitName("npc")
-        return UnitGUID("npc"), name, nil
+        local guid = UnitGUID("npc")
+        if IsSecret(name) then name = nil end
+        if IsSecret(guid) then guid = nil end
+        return guid, name, nil
     end
     local index = type(questID) == "number" and SpeakStone_QuestGiverOf and SpeakStone_QuestGiverOf[questID]
     local name = index and SpeakStone_QuestNames and SpeakStone_QuestNames[index]
@@ -3324,6 +3340,8 @@ local function PlayGossipAudio(skipDelay, greeting)
     -- path above.
     StopCurrentSound()
 
+    local npcName = UnitName("npc")
+    if IsSecret(npcName) then npcName = nil end
     local soundData = {
         questID = "npc" .. npcID,
         textType = "gossip",
@@ -3331,7 +3349,7 @@ local function PlayGossipAudio(skipDelay, greeting)
         soundPath = soundPath,
         duration = duration,
         npcGUID = guid,
-        npcName = UnitName("npc"),
+        npcName = npcName,
     }
     if greeting then
         soundData.text = greeting
@@ -3847,10 +3865,12 @@ end
 
 function PlayItemAudio(page)
     local itemLink = ItemTextGetItem()
+    if IsSecret(itemLink) then itemLink = nil end
     if not itemLink or itemLink == "" then
         if DUIBookFrame and DUIBookFrame.Header and DUIBookFrame.Header.Title then
             pcall(function()
-                itemLink = DUIBookFrame.Header.Title:GetText()
+                local t = DUIBookFrame.Header.Title:GetText()
+                if not IsSecret(t) then itemLink = t end
             end)
         end
     end
@@ -4163,7 +4183,7 @@ local function OnQuestEvent(self, event, ...)
         -- A quest giver offering several quests opens this window instead of gossip.
         if AutoPlayAllowed("autoPlayGossip") and not QuestQueueHolds() then
             local ok, text = pcall(GetGreetingText)
-            if ok and type(text) == "string" and text ~= "" and not IsSecret(text) then
+            if ok and not IsSecret(text) and type(text) == "string" and text ~= "" then
                 PlayGossipAudio(nil, text)
             end
         end
@@ -4182,7 +4202,10 @@ local function OnQuestEvent(self, event, ...)
         -- book stops (2026-11-16, same player report as QUEST_FINISHED below);
         -- keepReadingBooks applies when the option is off.
         if SpeakStone_MainDB.stopDialogueOnClose then
-            StopCurrentSound(true)
+            local cur = GetCurrentSound()
+            if cur and cur.textType == "item" then
+                StopCurrentSound(true)
+            end
             bookReading = nil
         end
         return
@@ -4629,6 +4652,11 @@ local function EnsureExportFrame()
 
     prevButton:SetScript("OnClick", function() frame:ShowBatch((frame.batchIndex or 1) - 1) end)
     nextButton:SetScript("OnClick", function() frame:ShowBatch((frame.batchIndex or 1) + 1) end)
+    frame:HookScript("OnHide", function(self)
+        self.batches = nil
+        self.snapshot = nil
+        editBox:SetText("")
+    end)
 
     exportFrame, exportEditBox = frame, editBox
     return frame, editBox

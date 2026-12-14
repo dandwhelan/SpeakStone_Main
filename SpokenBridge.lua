@@ -225,7 +225,8 @@ end
 
 local loginFrame = CreateFrame("Frame")
 loginFrame:RegisterEvent("PLAYER_LOGIN")
-loginFrame:SetScript("OnEvent", function()
+loginFrame:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_LOGIN")
     local ok, err = pcall(Bridge.Register)
     if not ok and geterrorhandler then
         geterrorhandler()(err)

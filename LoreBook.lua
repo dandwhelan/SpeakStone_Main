@@ -556,10 +556,17 @@ local function Make(host)
     -- Left: search, the two switches, the tree.
     panel.search = UIK.EditBox(panel, LIST_W, HINTS[tab])
     panel.search:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
+    local searchTimer
     panel.search:HookScript("OnTextChanged", function()
         offset = 0
         dirty = true
-        addon.LoreBookRefresh()
+        if searchTimer then searchTimer:Cancel() end
+        searchTimer = C_Timer.NewTimer(0.15, function()
+            searchTimer = nil
+            if panel and panel:IsShown() then
+                addon.LoreBookRefresh()
+            end
+        end)
     end)
     panel.search:SetScript("OnEscapePressed", function(self)
         if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end

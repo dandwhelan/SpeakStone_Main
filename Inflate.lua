@@ -60,6 +60,12 @@ end
 
 -- Returns the decoded string, or nil and a reason when the data is not valid DEFLATE.
 function addon.Inflate(data)
+    if C_EncodingUtil and C_EncodingUtil.DecompressString and Enum and Enum.CompressionMethod and Enum.CompressionMethod.Deflate then
+        local ok, res = pcall(C_EncodingUtil.DecompressString, data, Enum.CompressionMethod.Deflate)
+        if ok and type(res) == "string" and (res ~= "" or data == "") then
+            return res
+        end
+    end
     local pos, bitbuf, bitcnt = 1, 0, 0
     local out, n = {}, 0
 
@@ -206,6 +212,12 @@ do
 end
 
 function addon.Base64Decode(text)
+    if C_EncodingUtil and C_EncodingUtil.DecodeBase64 then
+        local ok, res = pcall(C_EncodingUtil.DecodeBase64, text)
+        if ok and type(res) == "string" and (res ~= "" or text == "") then
+            return res
+        end
+    end
     local parts, np = {}, 0
     local len = #text
     for i = 1, len, 4 do

@@ -118,8 +118,12 @@ function UIK.Button(parent, text, width, height, onClick)
     button:SetScript("OnEnter", function() button.over = true; Paint() end)
     button:SetScript("OnLeave", function() button.over = false; Paint() end)
     RepaintOnEnable(button, Paint)
-    button:HookScript("OnMouseDown", function() button.label:SetPoint("CENTER", 0, -1) end)
-    button:HookScript("OnMouseUp", function() button.label:SetPoint("CENTER", 0, 0) end)
+    button:HookScript("OnMouseDown", function()
+        if not button.noPressShift then button.label:SetPoint("CENTER", 0, -1) end
+    end)
+    button:HookScript("OnMouseUp", function()
+        if not button.noPressShift then button.label:SetPoint("CENTER", 0, 0) end
+    end)
 
     function button:SetText(value)
         self.label:SetText(value or "")
@@ -365,6 +369,7 @@ end
 
 function UIK.Dropdown(parent, width, getItems, onSelect)
     local drop = UIK.Button(parent, "", width, 26)
+    drop.noPressShift = true
     drop.label:ClearAllPoints()
     drop.label:SetPoint("LEFT", drop, "LEFT", 10, 0)
     drop.label:SetPoint("RIGHT", drop, "RIGHT", -24, 0)
@@ -662,8 +667,10 @@ function UIK.WordPreview(parent, width, height, style)
         box.name:SetText(style == "window" and "Quest window" or (style == "head" and "Talking head" or (style == "box" and "Kinduru   You Remind Me of the Bird" or "Kinduru")))
     end
 
+    local lastPreviewSig
     box:SetScript("OnShow", function()
         started = GetTime()
+        lastPreviewSig = nil
         if addon.SubtitleWords and not words then
             words = addon.SubtitleWords(SAMPLE)
             times = addon.SubtitleWordTimes(words, LENGTH)
@@ -676,10 +683,13 @@ function UIK.WordPreview(parent, width, height, style)
         local index = elapsed >= LENGTH and #words or addon.SubtitleWordAt(times, elapsed + 0.12)
         local db = SpeakStone_MainDB or {}
         local typeOut = style ~= "head" and style ~= "box" and db.subtitleTypeOut ~= false
-        local highlight = db.subtitleHighlight ~= false
+        local highlight = db.subtitleHighlight ~= false and elapsed < LENGTH
         if elapsed >= LENGTH then index = #words end
         local code = addon.HighlightCode and addon.HighlightCode(box.light) or "|cfff0c94a"
-        box.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight and elapsed < LENGTH, code))
+        local sig = index .. ":" .. tostring(typeOut) .. tostring(highlight) .. code
+        if sig == lastPreviewSig then return end
+        lastPreviewSig = sig
+        box.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight, code))
     end)
     addon.ThemeRegister(function() if box:IsShown() then Paint() end end)
     UIK.previews = UIK.previews or {}
@@ -749,13 +759,24 @@ function UIK.SwatchRow(parent, title, option, list, default, tip, labelWidth)
                 if c then
                     swatch.fill:SetColorTexture(c[1], c[2], c[3], 1)
                     swatch.mark:SetText("")
+                else
+                    swatch.fill:SetColorTexture(0.5, 0.5, 0.5, 1)
+                    swatch.mark:SetText("+")
                 end
             end
             ShowCustom()
             swatch:SetScript("OnClick", function()
+                if not SpeakStone_MainDB then return end
                 local saved = addon.CustomColour and addon.CustomColour(option) or { 0.9, 0.9, 0.9 }
                 local before = { choice = SpeakStone_MainDB[option], custom = SpeakStone_MainDB[option .. "Custom"] }
                 if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
+                    local prevStrata = ColorPickerFrame.GetFrameStrata and ColorPickerFrame:GetFrameStrata()
+                    local function RestoreStrata()
+                        if prevStrata then
+                            pcall(ColorPickerFrame.SetFrameStrata, ColorPickerFrame, prevStrata)
+                            prevStrata = nil
+                        end
+                    end
                     pcall(ColorPickerFrame.SetFrameStrata, ColorPickerFrame, "FULLSCREEN_DIALOG")
                     ColorPickerFrame:SetupColorPickerAndShow({
                         r = saved[1], g = saved[2], b = saved[3], hasOpacity = false,
@@ -768,6 +789,7 @@ function UIK.SwatchRow(parent, title, option, list, default, tip, labelWidth)
                             Notify()
                         end,
                         cancelFunc = function()
+                            RestoreStrata()
                             SpeakStone_MainDB[option] = before.choice
                             SpeakStone_MainDB[option .. "Custom"] = before.custom
                             ShowCustom()
@@ -775,6 +797,19 @@ function UIK.SwatchRow(parent, title, option, list, default, tip, labelWidth)
                             Notify()
                         end,
                     })
+                    if prevStrata then
+                        if not UIK.colorPickerStrataWatcher then
+                            UIK.colorPickerStrataWatcher = CreateFrame("Frame", nil, ColorPickerFrame)
+                            UIK.colorPickerStrataWatcher:SetScript("OnHide", function(self)
+                                if self.restore then
+                                    local fn = self.restore
+                                    self.restore = nil
+                                    fn()
+                                end
+                            end)
+                        end
+                        UIK.colorPickerStrataWatcher.restore = RestoreStrata
+                    end
                 else
                     print("|cff33ff99SpeakStone:|r the colour picker is not available on this client.")
                 end

@@ -860,7 +860,11 @@ local function Refresh()
         index, fraction = #words, 0
     end
     frame.progress:SetValue(fraction)
-    frame.status:SetText(Status(sd))
+    local statusText = Status(sd)
+    if current.lastStatus ~= statusText then
+        current.lastStatus = statusText
+        frame.status:SetText(statusText)
+    end
     local db = DB()
     local typeOut = db.subtitleTypeOut ~= false
     local highlight = db.subtitleHighlight ~= false
@@ -881,13 +885,13 @@ local function Refresh()
     frame.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight, addon.HighlightCode(light), span, nil, narrCode,
         share))
     frame.text:ClearAllPoints()
-    -- Rows the words read so far take, to keep the row being read in view.
-    frame.measure:SetText(addon.SubtitleRender(words, index, true, false))
-    local rows = math.max(1, math.ceil(frame.measure:GetStringHeight() / LineHeight() - 0.01))
     if typeOut then
         -- Roll up: the newest row sits at the foot, what was read scrolls up.
         frame.text:SetPoint("BOTTOMLEFT", frame.clip, "BOTTOMLEFT", 0, 0)
     else
+        -- Rows the words read so far take, to keep the row being read in view.
+        frame.measure:SetText(addon.SubtitleRender(words, index, true, false))
+        local rows = math.max(1, math.ceil(frame.measure:GetStringHeight() / LineHeight() - 0.01))
         -- Whole text, shown a page ahead: the row being read is the second.
         local keep = Rows() > 1 and 2 or 1
         frame.text:SetPoint("TOPLEFT", frame.clip, "TOPLEFT", 0, math.max(0, rows - keep) * LineHeight())
@@ -1302,6 +1306,7 @@ function DrawPreview(kind)
         end
     end
     local started, loops = GetTime(), 3
+    local lastSig
     demo:Show()
     demo:SetScript("OnUpdate", function(self)
         local elapsed = GetTime() - started
@@ -1320,7 +1325,11 @@ function DrawPreview(kind)
         local db = DB()
         local typeOut = light and db.subtitleTypeOut ~= false
         local highlight = (not light) or db.subtitleHighlight ~= false
-        self.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight, addon.HighlightCode(paper)))
+        local code = addon.HighlightCode(paper)
+        local sig = index .. ":" .. tostring(typeOut) .. tostring(highlight) .. code
+        if sig == lastSig then return end
+        lastSig = sig
+        self.text:SetText(addon.SubtitleRender(words, index, typeOut, highlight, code))
     end)
 end
 

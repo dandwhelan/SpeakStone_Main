@@ -188,7 +188,7 @@ local function LineOnPage(handler)
     local passage = PAGE_PASSAGES[handler]
     if passage then
         local questID = GetQuestID()
-        if type(questID) ~= "number" or questID <= 0 or Secret(questID) then
+        if Secret(questID) or type(questID) ~= "number" or questID <= 0 then
             return nil
         end
         local soundFile = addon.QuestClipFor(questID, passage)
@@ -212,8 +212,11 @@ local function LineOnPage(handler)
         if not soundFile then
             return nil
         end
+        local guid, npcName = UnitGUID("npc"), UnitName("npc")
+        if Secret(guid) then guid = nil end
+        if Secret(npcName) then npcName = nil end
         return { questID = "npc" .. npcID, textType = "gossip", soundFile = soundFile,
-                 npcGUID = UnitGUID("npc"), npcName = UnitName("npc"), text = text }
+                 npcGUID = guid, npcName = npcName, text = text }
     end
     return nil
 end
