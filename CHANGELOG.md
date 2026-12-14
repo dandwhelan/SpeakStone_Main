@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.4.1 (2026-12-14)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+- **Long lines play to the end again.** In 6.4.0 the voice packs were missing the last part of many long lines, so they stopped early. Update your voice packs to 6.4.1.
+
 ## 6.4.0 (2026-12-14)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
