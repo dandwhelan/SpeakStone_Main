@@ -40,7 +40,7 @@ read_globals = {
     -- Generated data files and named frames of this add-on.
     "SpeakStoneSoundLengths", "SpeakStone_BookTexts", "SpeakStone_BookTitles", "SpeakStone_DynamicGossipNPCs",
     "SpeakStone_GiverDisplay", "SpeakStone_GossipTexts", "SpeakStone_GossipTranscribed", "SpeakStone_NPCNames",
-    "SpeakStone_QuestContinentOf", "SpeakStone_QuestGiverOf", "SpeakStone_QuestNames", "SpeakStone_QuestTextChunk",
+    "SpeakStone_QuestContinentOf", "SpeakStone_QuestGiverOf", "SpeakStone_QuestNames", "SpeakStone_QuestTextChunk", "SpeakStone_QuestTextTakes",
     "SpeakStone_QuestTexts", "SpeakStone_QuestTitles", "SpeakStone_QuestZoneOf", "SpeakStone_SpeakerGaps",
     "SpeakStone_VoicedLines", "SpeakStone_VoicedLinesLocale",
     "SpeakStoneAudioLibraryUI", "SpeakStoneSettingsFrame", "SpeakStoneTutorialFrame",
@@ -53,7 +53,7 @@ read_globals = {
     -- typo in a global gets caught.
     table = { fields = { "wipe", "unpack" } },
     "AcceptQuest", "BackdropTemplateMixin", "C_AddOns", "C_GamePad", "C_GossipInfo", "C_Item", "C_Map",
-    "C_NamePlate", "C_QuestLog", "C_TalkingHead", "C_Texture", "C_Timer", "CinematicFrame", "ColorPickerFrame",
+    "C_EncodingUtil", "Enum", "C_NamePlate", "C_QuestLog", "C_TalkingHead", "C_Texture", "C_Timer", "CinematicFrame", "ColorPickerFrame",
     "CreateColor", "CreateFont", "CreateFrame", "EventUtil", "GameFontHighlight", "GameFontHighlightLarge",
     "GameTooltip", "GameTooltip_Hide", "GetBindingKey", "GetBuildInfo", "GetCVar", "GetGreetingText",
     "GetInstanceInfo", "GetItemInfo", "GetLocale", "GetProgressText", "GetQuestID", "GetQuestLogQuestText",
