@@ -1,5 +1,20 @@
 # Changelog
 
+## 6.4.2 (2026-12-15)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.2 covers the base add-ons (retail and WoW Forever) and every voice pack.
+
+### Add-on
+
+- Greetings and lines changed in the latest game patch are recognised again, so they play their voice.
+
+### Voices
+
+- Over 400 lines re-made after player and listener reports: wrong voices, bad takes and mispronounced names.
+- WoW Forever: the Shen'dar profession trainers' greetings no longer play nonsense words when your character can't read their language. You hear the trainer's line in plain English.
+
 ## 6.4.1 (2026-12-14)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
