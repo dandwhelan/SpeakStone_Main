@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.4.3 (2026-12-15)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.3 covers the base add-ons (retail and WoW Forever) and every voice pack.
+
+### Voices
+
+- Books: pages that were silent now read aloud, including *The Malice of Maldraxxus*, *In Time, the Arcane Corrupts All!*, the last page of the *Deathstalker Report* and the orc grunt's *Field Journal* from the Draka's Fury.
+- WoW Forever: the whole *Deathstalker Report* is now voiced.
+- WoW Forever: characters whose greetings used more than one voice now keep one voice throughout (44 greetings re-made).
+- WoW Forever: Marryk Nurribit's greeting is now his English line; Senior Sergeant Kai'jin, Senior Sergeant Taiga and Groundskeeper Lomar now speak in a voice that matches who they are.
+
 ## 6.4.2 (2026-12-15)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
