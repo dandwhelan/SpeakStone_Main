@@ -120,6 +120,10 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.4", "2026-12-18", {
+        "With \"Stop reading when the window closes\" on, a vendor, trainer, flight master or bank greeting now stops when you close that window.",
+        "\"Stop reading when the window closes\" now explains that a quest accepted for you keeps playing, since the game closes that window itself.",
+        "To Go'shek Farm: Alliance players hear Lady Jaina Proudmoore's own words; Horde players still hear Thrall." } },
     { "6.4.0", "2026-12-14", {
         "Smoother play: the speech bar, subtitles, tracker buttons and the Journal only redraw when something changes, and the Journal's search waits until you stop typing.",
         "Fewer errors on the newest game client when a quest, character or book name is hidden by the game.",
@@ -294,6 +298,20 @@ local function PageIndex(key)
     for i, page in ipairs(PAGES) do
         if page.key == key then return i end
     end
+end
+
+-- Both on: a quest the add-on accepts closes its own window, and that line keeps playing (the player did not walk away),
+-- which reads as "Stop reading when the window closes" not working (player report d4c409c6, 2026-12-18; owner asked
+-- for a heads-up). Said once per session, when either is turned on while the other is.
+function addon.WarnAcceptAndStop()
+    local db = SpeakStone_MainDB
+    if addon.warnedAcceptAndStop or not (db and db.autoAcceptQuests and db.stopDialogueOnClose) then
+        return
+    end
+    addon.warnedAcceptAndStop = true
+    print("|cff33ff99SpeakStone:|r \"Accept quests for me\" and \"Stop reading when the window closes\" are both on. "
+        .. "A quest accepted for you closes its window by itself, so its line keeps playing. "
+        .. "Turn off accepting if you want closing the window to stop that line too.")
 end
 
 local function NotifySetting(key)
@@ -1000,10 +1018,14 @@ function SpeakStone:CreateWindow()
             { option = "queueQuestSpeech", label = "Queue quests instead of cutting in",
               tooltip = "Talking to another quest giver while a line plays puts it in a queue (1/2 and Next on the speech bar)." },
             { option = "autoAcceptQuests", label = "Accept quests for me (Shift skips)",
-              tooltip = "Quests are accepted as they open and you hear them on the speech bar.", keywords = "auto accept" })
+              tooltip = "Quests are accepted as they open and you hear them on the speech bar.", keywords = "auto accept",
+              onChange = function(on) if on then addon.WarnAcceptAndStop() end end })
         local rQ2 = MakeCheckPair(p,
             { option = "stopDialogueOnClose", label = "Stop reading when the window closes",
-              tooltip = "Closing the quest or greeting window, or walking away, stops the line." }, nil)
+              tooltip = "Closing the quest or greeting window, or walking away, stops the line.\n\n"
+                  .. "With \"Accept quests for me\" on, a new quest's window closes by itself as it is accepted: "
+                  .. "that line keeps playing, since you did not walk away.",
+              onChange = function(on) if on then addon.WarnAcceptAndStop() end end }, nil)
 
         FinishPage({ rTitle, hFight, rCombat, 4, rInst, 12, hQuests, rQ1, rQ2 })
     end

@@ -2003,10 +2003,12 @@ end
 -- player's faction. Factions from ForeverDB D.nfac.
 -- Retail: "Arakkoa Exodus" 34653 is offered by Rokhan (Horde garrison) and Bodrick Grey (Alliance garrison), TDB 12.1
 -- creature_queststarter (owner 2026-11-24, report on Rokhan); the plain clip is Bodrick Grey's.
+-- Retail: "To Go'shek Farm" 90883 is offered by Thrall 244642 (Horde) and Lady Jaina Proudmoore 244643 (Alliance) with
+-- different words per faction (site "Faction text", 2026-12-17); the plain clip is Thrall's, Jaina's is the take.
 -- Only takes that exist are played, so listing an NPC here costs a quest with no take one table miss.
 local FACTION_TAKE_NPCS = {
-    Horde = { 256386, 78487 },     -- Dokimi (Forever), Rokhan (retail)
-    Alliance = { 256390, 81492 },  -- Marcy Baker (Forever), Bodrick Grey (retail)
+    Horde = { 256386, 78487 },             -- Dokimi (Forever), Rokhan (retail)
+    Alliance = { 256390, 81492, 244643 },  -- Marcy Baker (Forever), Bodrick Grey (retail), Jaina (retail 90883)
 }
 
 local function AppendQuestTakes(list, baseName)
@@ -2139,6 +2141,10 @@ local function DoPlaySound(soundData)
     soundData.soundHandle = player and player.handle
     local offset = player and player.offset or 0
 
+    -- /ssdebug: where each clip went (2026-12-18, owner: with "Stop reading when the window closes" on, Dialogue UI
+    -- NPCs went silent).
+    DebugPrint(string.format("play %s on %s%s handle=%s", tostring(soundData.soundFile), audioChannel,
+        soundData.viaSpoken and " (via Spoken)" or "", tostring(soundData.soundHandle)))
     if not soundData.soundHandle then
         DebugPrint("Failed to play audio: " .. tostring(soundData.soundFile))
         -- Nothing is playing, so nothing will ever finish. Release the
@@ -2207,6 +2213,10 @@ local function StopCurrentSound(keepQueue)
     if addon.combatHold == currentSound then
         addon.combatHold = nil
         currentSound.waitingReason = nil
+    end
+    if SpeakStone_MainDB and SpeakStone_MainDB.showDebugMessages and debugstack then
+        local where = (debugstack(2, 2, 0) or ""):gsub("Interface[/\\]AddOns[/\\]", ""):gsub("\n", " < ")
+        DebugPrint("stop " .. tostring(currentSound.soundFile) .. " from " .. where:sub(1, 200))
     end
     if currentSound.nextSoundTimer then
         currentSound.nextSoundTimer:Cancel()
@@ -2612,6 +2622,9 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
         -- Heard this passage before (skipHeardQuests): autoplay leaves it
         -- alone. Read Quest (skipDelay) still plays it.
         if not skipDelay and SpeakStone_MainDB.skipHeardQuests and AlreadyHeard(questID, textType) then
+            -- Said under /ssdebug: a silent quest giver was taken for a broken "Stop reading when the window closes"
+            -- (owner, 2026-12-18) when this setting had skipped a line he had already heard.
+            DebugPrint("skip " .. questID .. "_" .. textType .. ": heard before (skip quests I've heard is on)")
             return
         end
         -- Queue mode: a quest line already being read keeps going and this
@@ -4113,6 +4126,16 @@ questEventFrame:RegisterEvent("QUEST_GREETING")
 questEventFrame:RegisterEvent("GOSSIP_CLOSED")
 questEventFrame:RegisterEvent("ITEM_TEXT_READY")
 questEventFrame:RegisterEvent("ITEM_TEXT_CLOSED")
+-- A vendor / trainer / flight master / bank window closing (player report d4c409c6, 2026-12-18: "window closes and
+-- voice continues even with setting"). pcall: not every client has every one of these.
+for _, closeEvent in ipairs({ "MERCHANT_CLOSED", "TRAINER_CLOSED", "TAXIMAP_CLOSED", "BANKFRAME_CLOSED",
+        "AUCTION_HOUSE_CLOSED", "GUILDBANKFRAME_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+    pcall(questEventFrame.RegisterEvent, questEventFrame, closeEvent)
+end
+local SERVICE_CLOSE_EVENTS = {
+    MERCHANT_CLOSED = true, TRAINER_CLOSED = true, TAXIMAP_CLOSED = true, BANKFRAME_CLOSED = true,
+    AUCTION_HOUSE_CLOSED = true, GUILDBANKFRAME_CLOSED = true, PLAYER_INTERACTION_MANAGER_FRAME_HIDE = true,
+}
 
 local function OnQuestEvent(self, event, ...)
     if event == "ADDON_LOADED" then
@@ -4169,6 +4192,24 @@ local function OnQuestEvent(self, event, ...)
         DebugPrint(string.format("GOSSIP_CLOSED: stopOnClose=%s playing=%s type=%s",
             tostring(SpeakStone_MainDB.stopDialogueOnClose), tostring(cur and cur.soundFile), tostring(cur and cur.textType)))
         if SpeakStone_MainDB.stopDialogueOnClose and cur and cur.textType == "gossip" and not cur.serviceOpened then
+            StopCurrentSound()
+        end
+        return
+    elseif SERVICE_CLOSE_EVENTS[event] then
+        -- A greeting read as a service opened outlives the gossip window (serviceOpened above), but the service window
+        -- closing is the player leaving: with "Stop reading when the window closes" on, the greeting stops there.
+        -- Until 2026-12-18 nothing stopped it (player report d4c409c6). The interaction manager's hide also fires for
+        -- the gossip and quest windows themselves; those are GOSSIP_CLOSED's and QUEST_FINISHED's to handle.
+        if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+            local kind = ...
+            local types = Enum and Enum.PlayerInteractionType
+            if not types or kind == types.Gossip or kind == types.QuestGiver then
+                return
+            end
+        end
+        local cur = GetCurrentSound()
+        if SpeakStone_MainDB.stopDialogueOnClose and cur and cur.textType == "gossip" and cur.serviceOpened then
+            DebugPrint(event .. ": service window closed, stopping " .. tostring(cur.soundFile))
             StopCurrentSound()
         end
         return

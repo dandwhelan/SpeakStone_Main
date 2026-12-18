@@ -1,5 +1,24 @@
 # Changelog
 
+## 6.4.4 (2026-12-18)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.4 covers the base add-ons (retail and WoW Forever) and every voice pack.
+
+### Add-on
+
+- With "Stop reading when the window closes" on, a vendor, trainer, flight master or bank greeting now stops when you close that window.
+- "Stop reading when the window closes" now explains that a quest accepted for you keeps playing, since the game closes that window itself.
+- To Go'shek Farm: Alliance players hear Lady Jaina Proudmoore's own words; Horde players still hear Thrall.
+- /ssdebug says which sound channel a line plays on and what stopped it.
+
+### Voices
+
+- Female trolls: several characters now have voices that suit them better, including Loa Speaker Tobui, Namaji, Nija Torntusk, Ulantu, Elder Doru and the Witherbark visitors.
+- Characters whose voice had been changed by mistake are back on their earlier voice, in both games (among them Apothecary Zinge, Nazeer Bloodpike, Eldrun Stormbreaker, Brandur Ironhammer and Gretta Finespindle).
+- Re-made lines for Briggul, Waywatcher Alvi, Fixer Bixie, Zawadi and others, and for Talaanis Shadowsong, the Curious Crow and others in WoW Forever.
+
 ## 6.4.3 (2026-12-15)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
