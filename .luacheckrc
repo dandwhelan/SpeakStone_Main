@@ -67,6 +67,6 @@ read_globals = {
     "StaticPopup_Hide", "StaticPopup_Show", "StopSound", "UIParent", "UNKNOWN", "UNKNOWNOBJECT",
     "UnitAffectingCombat", "UnitCanAttack", "UnitClass", "UnitCreatureType", "UnitExists", "UnitFactionGroup",
     "UnitGUID", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitName", "UnitOnTaxi", "UnitRace", "UnitSex",
-    "WorldFrame", "YES", "debugprofilestop", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strlower",
+    "WorldFrame", "YES", "debugprofilestop", "debugstack", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strlower",
     "strsplit", "strtrim", "time", "tinsert", "wipe",
 }
