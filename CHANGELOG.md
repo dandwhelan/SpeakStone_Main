@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.4.5 (2026-12-19)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.5 covers the base add-ons (retail and WoW Forever) and every voice pack.
+
+### Add-on
+
+- The "Stop all playback" key binding (Options > Keybindings > AddOns > SpeakStone) now stops a line even when no text is on screen, and clears the queue.
+
+### Voices
+
+- Female trolls: High Prelate Rata, Princess Talanji, Kahanea, Wa'kani, Chronicler Bah'Kini, Seshuli and other troll women re-voiced in voices that suit them better, closer to how they sound in the game.
+- Lilaju's last lines now use her own voice.
+- WoW Forever: the same troll voice changes, plus re-made lines after player reports.
+
 ## 6.4.4 (2026-12-18)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

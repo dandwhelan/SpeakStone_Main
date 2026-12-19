@@ -120,6 +120,8 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.5", "2026-12-19", {
+        "The \"Stop all playback\" key (Options > Keybindings > AddOns > SpeakStone) now stops a line even when no text is on screen." } },
     { "6.4.4", "2026-12-18", {
         "With \"Stop reading when the window closes\" on, a vendor, trainer, flight master or bank greeting now stops when you close that window.",
         "\"Stop reading when the window closes\" now explains that a quest accepted for you keeps playing, since the game closes that window itself.",

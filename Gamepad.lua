@@ -450,7 +450,11 @@ addon.ControllerDetect = Detect
 -- Key bindings (globals on purpose: Bindings.xml calls them by name)
 -- --------------------------------------------------------------------------
 
-function SpeakStone_Stop() addon.SpeechFrameControl("stop") end
+-- The Stop key stops everything, whether or not the speech bar shows the line (CurseForge comment 2026-12-19:
+-- audio playing with no text on screen). SpeechFrameControl("stop") did nothing when the bar had no line.
+function SpeakStone_Stop()
+    if addon.StopEverything then addon.StopEverything() else addon.SpeechFrameControl("stop") end
+end
 function SpeakStone_Next() addon.SpeechFrameControl("next") end
 function SpeakStone_Previous() addon.SpeechFrameControl("previous") end
 function SpeakStone_Replay() addon.SpeechFrameControl("replay") end
@@ -459,7 +463,7 @@ function SpeakStone_ControllerFocus()
     if frame and frame:IsShown() then SetFocus(not listener.focused) end
 end
 
-BINDING_NAME_SPEAKSTONESTOP = "Stop narration (clears the queue)"
+BINDING_NAME_SPEAKSTONESTOP = "Stop all playback (clears the queue)"
 BINDING_NAME_SPEAKSTONENEXT = "Next queued quest"
 BINDING_NAME_SPEAKSTONEPREVIOUS = "Previous queued quest"
 BINDING_NAME_SPEAKSTONEREPLAY = "Replay the line"
