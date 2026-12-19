@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeakStone – Floating speech bar mockup</title>
+<style>
+  :root { --gold:#f0c94a; --sub:#b9b3a3; --ink:#f4ecd8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#111; color:#ddd; font:14px/1.45 system-ui, sans-serif; }
+  header { padding:18px 20px 6px; max-width:980px; margin:auto; }
+  h1 { font-size:20px; margin:0 0 4px; color:#fff; }
+  header p { margin:0; color:#aaa; }
+  .grid { display:grid; gap:18px; padding:16px 20px 40px; max-width:980px; margin:auto; }
+  figure { margin:0; }
+  figcaption { padding:8px 2px 0; color:#bbb; }
+  figcaption b { color:#fff; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; background:#2c3b2c; color:#9fe39f; margin-left:6px; vertical-align:1px; }
+  .tag.ref { background:#333; color:#bbb; }
+
+  /* fake game world */
+  .scene { position:relative; height:260px; border-radius:8px; overflow:hidden;
+    background:
+      radial-gradient(ellipse 22% 9% at 50% 18%, rgba(255,240,190,.85), transparent 70%),
+      radial-gradient(ellipse 30% 14% at 52% 78%, rgba(255,235,170,.75), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 50% 50%, rgba(120,140,70,.35), transparent 70%),
+      linear-gradient(180deg,#2f6f6c 0%,#2a615f 55%,#24524f 100%); }
+  .scene::after { /* action bar strip for scale */
+    content:""; position:absolute; left:2%; right:2%; bottom:6px; height:30px;
+    background:repeating-linear-gradient(90deg,#222 0 34px,#3a3a3a 34px 36px); opacity:.85; border-radius:3px; }
+
+  .portrait { width:30px; height:30px; border-radius:50%; flex:none;
+    background:radial-gradient(circle at 40% 35%,#8a9a6a,#3d4a2e 70%); box-shadow:0 0 0 2px #c9a64a, 0 0 6px #000; }
+
+  /* --- current small bar (reference) --- */
+  .bar { position:absolute; left:50%; top:30px; transform:translateX(-50%); width:min(560px,92%);
+    background:rgba(14,12,10,.92); border:1px solid #6b5a33; border-radius:6px; padding:10px 12px 12px 76px; min-height:104px; }
+  .bar .portrait { position:absolute; left:12px; top:18px; width:52px; height:52px; }
+  .bar .hdr { display:flex; gap:8px; align-items:baseline; padding-right:130px; }
+  .bar .name { color:var(--gold); font:600 15px Georgia,serif; }
+  .bar .sub { color:var(--sub); font-size:12px; }
+  .bar .txt { color:var(--ink); font:13px Georgia,serif; margin-top:4px; }
+  .bar .btns { position:absolute; right:10px; top:8px; display:flex; gap:5px; }
+  .bar .btns i { width:20px; height:20px; border-radius:4px; background:#2a2620; border:1px solid #6b5a33; display:block; }
+  .bar .prog { position:absolute; left:76px; right:12px; bottom:6px; height:3px; background:#333; }
+  .bar .prog::before { content:""; display:block; width:38%; height:100%; background:var(--gold); }
+
+  /* --- floating --- */
+  .float { position:absolute; left:50%; top:46px; transform:translateX(-50%); width:min(600px,94%); text-align:center; padding:14px 22px 16px; }
+  .float.shade { background:radial-gradient(ellipse 60% 62% at 50% 50%, rgba(0,0,0,.55), rgba(0,0,0,.28) 55%, transparent 78%); }
+  .float .hdr { display:flex; justify-content:center; align-items:center; gap:8px; margin-bottom:6px; }
+  .float .portrait { width:24px; height:24px; }
+  .float .name { color:var(--gold); font:600 15px Georgia,serif; }
+  .float .sub, .float .q { color:#d9d2bf; font-size:12.5px; }
+  .float .dot { color:#d9d2bf; opacity:.7; }
+  .float .txt { color:#fff; font:13.5px/1.4 Georgia,serif; }
+  .float .txt em { font-style:normal; color:var(--gold); }
+  .float * { text-shadow:0 0 2px #000, 0 1px 2px #000, 0 0 6px rgba(0,0,0,.8); }
+  .float .prog { margin:9px auto 0; width:42%; height:2px; background:rgba(255,255,255,.18); }
+  .float .prog::before { content:""; display:block; width:38%; height:100%; background:rgba(240,201,74,.8); }
+  .float .ctrl { display:flex; justify-content:center; gap:10px; margin-top:8px; }
+  .float .ctrl i { width:22px; height:22px; border-radius:50%; background:rgba(0,0,0,.45); border:1px solid rgba(240,201,74,.7); display:block; font-style:normal; color:#f0c94a; font-size:11px; line-height:20px; text-shadow:none; }
+  .cursor { position:absolute; width:0; height:0; border-left:7px solid transparent; border-right:7px solid transparent; border-bottom:16px solid #fff; transform:rotate(-30deg); right:31%; top:150px; filter:drop-shadow(0 1px 1px #000); }
+
+  table { border-collapse:collapse; width:100%; max-width:980px; margin:0 auto 40px; }
+  td, th { border-top:1px solid #2a2a2a; padding:7px 10px; text-align:left; vertical-align:top; }
+  th { color:#fff; }
+  .wrap { padding:0 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Floating speech bar — mockup</h1>
+  <p>Request (CurseForge PM): a see-through HUD option with no buttons, added alongside the existing bars.</p>
+</header>
+
+<div class="grid">
+
+  <figure>
+    <div class="scene">
+      <div class="bar">
+        <div class="portrait"></div>
+        <div class="btns"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="hdr"><span class="name">Eastern Kingdoms</span><span class="sub">Stranglethorn Vale · +1</span></div>
+        <div class="txt">Zul'Gurub, once the capital, sits in a valley in the northeast. Naga hunt along the coast, and the strangle-thorns that name the vale tangle every path inland. Outsiders keep coming.</div>
+        <div class="prog"></div>
+      </div>
+    </div>
+    <figcaption><b>Today: Small bar</b><span class="tag ref">reference</span> — dark panel, big head, 5 buttons, progress line.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="scene">
+      <div class="float">
+        <div class="hdr"><span class="portrait"></span><span class="name">Eastern Kingdoms</span><span class="dot">•</span><span class="sub">Stranglethorn Vale</span><span class="dot">•</span><span class="q">+1</span></div>
+        <div class="txt">Zul'Gurub, once the capital, sits in a valley in the northeast. Naga hunt along the coast, and the <em>strangle-thorns</em> that name the vale tangle every path inland. Outsiders keep coming.</div>
+        <div class="prog"></div>
+      </div>
+    </div>
+    <figcaption><b>A · Floating, clear</b><span class="tag">new</span> — no panel, no buttons. Centred header with a small head, outlined text straight on the world. Thin faint progress line (optional).</figcaption>
+  </figure>
+
+  <figure>
+    <div class="scene">
+      <div class="float shade">
+        <div class="hdr"><span class="portrait"></span><span class="name">Eastern Kingdoms</span><span class="dot">•</span><span class="sub">Stranglethorn Vale</span><span class="dot">•</span><span class="q">+1</span></div>
+        <div class="txt">Zul'Gurub, once the capital, sits in a valley in the northeast. Naga hunt along the coast, and the <em>strangle-thorns</em> that name the vale tangle every path inland. Outsiders keep coming.</div>
+        <div class="prog"></div>
+      </div>
+    </div>
+    <figcaption><b>B · Floating, soft shade</b><span class="tag">new · recommended default</span> — same, plus a feathered dark glow behind the text so it stays readable over snow, sun glare or bright spell effects. Shade strength slider 0–100% (0 = A).</figcaption>
+  </figure>
+
+  <figure>
+    <div class="scene">
+      <div class="float shade">
+        <div class="hdr"><span class="portrait"></span><span class="name">Eastern Kingdoms</span><span class="dot">•</span><span class="sub">Stranglethorn Vale</span><span class="dot">•</span><span class="q">+1</span></div>
+        <div class="txt">Zul'Gurub, once the capital, sits in a valley in the northeast. Naga hunt along the coast, and the <em>strangle-thorns</em> that name the vale tangle every path inland. Outsiders keep coming.</div>
+        <div class="ctrl"><i>⏮</i><i>❚❚</i><i>■</i><i>⟲</i><i>⏭</i></div>
+      </div>
+      <div class="cursor"></div>
+    </div>
+    <figcaption><b>B · on mouse-over</b> (optional "Show controls on hover") — small round controls fade in under the text, fade out 1.5 s after the mouse leaves. Off = never shown; right-click menu, keybinds and gamepad still work.</figcaption>
+  </figure>
+
+</div>
+
+<div class="wrap">
+<table>
+  <tr><th>Setting</th><th>Choices</th><th>Default</th></tr>
+  <tr><td>Bar style</td><td>Full · Small · TV / Sofa · <b>Floating</b></td><td>unchanged (Small)</td></tr>
+  <tr><td>Floating: background shade</td><td>0–100%</td><td>40%</td></tr>
+  <tr><td>Floating: controls</td><td>Hidden · On hover</td><td>On hover</td></tr>
+  <tr><td>Floating: speaker head</td><td>Small icon · Off</td><td>Small icon</td></tr>
+  <tr><td>Floating: click-through</td><td>On · Off (when locked)</td><td>Off</td></tr>
+</table>
+</div>
+</body>
+</html>

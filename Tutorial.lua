@@ -598,7 +598,8 @@ local BAR_SHAPES = {   -- the speech bar's real sizes (SpeechFrame.lua LayoutSiz
     small = { w = 580, h = 132, head = 60, lines = 3 },
     large = { w = 720, h = 146, head = 84, lines = 4 },
 }
-local BAR_PREVIEW_SCALE = 0.66
+-- 0.52 (was 0.66) since the Floating card joined them (2026-12-19), so the three fit the page.
+local BAR_PREVIEW_SCALE = 0.52
 local BAR_SAMPLE = "This is the speech bar. It shows who is talking and the words they say, lit as they are read, "
     .. "so you can follow along or catch a line you missed. Drag it anywhere, and pause, stop or replay from its "
     .. "buttons."
@@ -703,10 +704,17 @@ local function BuildSpeechBar()
         if addon.SpeechFrameShowPreview then addon.SpeechFrameShowPreview() end
     end
 
+    -- The bar picked now, as one of the cards' keys.
+    local function Mine()
+        local bar = DB().speechBar
+        return (bar == "large" or bar == "float") and bar or "small"
+    end
+
+    -- A card with no shape in BAR_SHAPES (Floating: it has no panel to draw) is the label and its line alone.
     local function Card(key, label, about, anchor)
         local shape = BAR_SHAPES[key]
         local card = CreateFrame("Button", nil, page)
-        card:SetSize(CONTENT, 34 + math.ceil(shape.h * BAR_PREVIEW_SCALE))
+        card:SetSize(CONTENT, shape and (34 + math.ceil(shape.h * BAR_PREVIEW_SCALE)) or 34)
         card:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
         card.key = key
         card.back = card:CreateTexture(nil, "BACKGROUND")
@@ -727,12 +735,14 @@ local function BuildSpeechBar()
         card.about:SetPoint("LEFT", card.tag, "RIGHT", 10, 0)
         card.about:SetText(about)
         -- The mini bar is scaled, so its offsets are in its own units.
-        card.bar = MiniBar(card, key)
-        card.bar:SetPoint("TOPLEFT", card, "TOPLEFT", 10 / BAR_PREVIEW_SCALE, -28 / BAR_PREVIEW_SCALE)
+        if shape then
+            card.bar = MiniBar(card, key)
+            card.bar:SetPoint("TOPLEFT", card, "TOPLEFT", 10 / BAR_PREVIEW_SCALE, -28 / BAR_PREVIEW_SCALE)
+        end
         card:SetScript("OnClick", function() Choose(key) end)
         function card.Refresh()
             local theme = addon.Theme()
-            local on = (DB().speechBar == "large" and "large" or "small") == key
+            local on = Mine() == key
             local c = theme.card or { 0, 0, 0, 0.3 }
             card.back:SetColorTexture(c[1], c[2], c[3], on and math.min((c[4] or 0.3) * 2, 0.9) or (c[4] or 0.3))
             local a, l = theme.accent, theme.line or { 1, 1, 1, 0.3 }
@@ -744,7 +754,7 @@ local function BuildSpeechBar()
             card.dot:SetShown(on)
             card.label:SetTextColor(theme.title[1], theme.title[2], theme.title[3])
             card.about:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
-            card.bar.Paint()
+            if card.bar then card.bar.Paint() end
         end
         cards[#cards + 1] = card
         return card
@@ -752,6 +762,7 @@ local function BuildSpeechBar()
 
     local small = Card("small", "Small", "Three lines that roll with the voice.", body)
     local large = Card("large", "Large", "A bigger head and more text, for reading along.", small)
+    local floating = Card("float", "Floating", "See-through: the words over the world, no panel or buttons.", large)
 
     local listen = addon.UIK.Button(page, "Hear a sample line", 160, 26, function()
         local play = addon.PlaySampleLine or PlayTestClip
@@ -759,7 +770,7 @@ local function BuildSpeechBar()
             print("|cff33ff99SpeakStone:|r no voice pack is installed yet, so there is nothing to play.")
         end
     end)
-    listen:SetPoint("TOPLEFT", large, "BOTTOMLEFT", 0, -12)
+    listen:SetPoint("TOPLEFT", floating, "BOTTOMLEFT", 0, -12)
     local where = Text(page, "GameFontHighlightSmall", CONTENT - 176)
     where:SetPoint("LEFT", listen, "RIGHT", 14, 0)
     where:SetText("Change it any time in |cffffd100/ss|r > Speech bar.")
@@ -767,7 +778,7 @@ local function BuildSpeechBar()
     page:SetScript("OnShow", function()
         -- A player from before (the What's New run) is asked about the new bar, their own marked; a new one just picks.
         local returning = order and order.names and order.names[1] == "whatsnew"
-        local mine = DB().speechBar == "large" and "large" or "small"
+        local mine = Mine()
         title:SetText(returning and "A smaller speech bar" or "Your speech bar")
         body:SetText(returning
             and "SpeakStone now has a smaller speech bar, and new players start on it. Click the one you want; going on without a click keeps the one you have."
@@ -775,6 +786,7 @@ local function BuildSpeechBar()
         local tagCode = addon.Theme().subCode or "|cff9d9d9d"
         small.tag:SetText(tagCode .. (returning and (mine == "small" and "What you have now" or "New") or "Recommended") .. "|r")
         large.tag:SetText(returning and mine == "large" and (tagCode .. "What you have now|r") or "")
+        floating.tag:SetText(returning and mine == "float" and (tagCode .. "What you have now|r") or "")
         for _, card in ipairs(cards) do card.Refresh() end
     end)
     page:SetScript("OnHide", function()

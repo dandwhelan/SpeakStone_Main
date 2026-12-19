@@ -1042,17 +1042,20 @@ function SpeakStone:CreateWindow()
         local hStyle = MakeHeader(p, "How should lines appear when you walk away?", SPEECH_FRAME_INFO)
 
         local rCards = CreateFrame("Frame", nil, p)
-        local cardW = math.floor((CONTENT_WIDTH - 2 * 10) / 3)
-        rCards:SetSize(CONTENT_WIDTH, 62)
-        rCards.height = 68
+        -- Four across (Floating added 2026-12-19, asked for on CurseForge): a little taller for the narrower cards.
+        local cardW = math.floor((CONTENT_WIDTH - 3 * 10) / 4)
+        local cardH = 72
+        rCards:SetSize(CONTENT_WIDTH, cardH)
+        rCards.height = cardH + 6
         local STYLES = {
             { key = "bar", title = "Speech bar", text = "Face, name and the line, low on the screen." },
+            { key = "floating", title = "Floating", text = "Just the name and words over the world. No panel." },
             { key = "subtitles", title = "Subtitles", text = "Only the words, centred like a film's." },
             { key = "none", title = "Sound alone", text = "You hear it; nothing is drawn." },
         }
         local cards = {}
         for i, style in ipairs(STYLES) do
-            local card = MakeCard(rCards, cardW, 62, function()
+            local card = MakeCard(rCards, cardW, cardH, function()
                 Modes.SetWalkAway(style.key)
                 revealPage = nil
                 addon.RefreshSettingChecks()
@@ -1068,7 +1071,8 @@ function SpeakStone:CreateWindow()
             local cur = Modes.WalkAway()
             for _, card in ipairs(cards) do card:SetSelected(card.styleKey == cur) end
         end
-        Index(rCards, "Show on screen: speech bar, subtitles or sound alone", "audio only walk away display")
+        Index(rCards, "Show on screen: speech bar, floating, subtitles or sound alone",
+            "audio only walk away display floating transparent see-through hud")
 
         local rPreview = MakeButtonRow(p, {
             { label = "Preview", w = 90, tooltip = "Shows a sample of the chosen style in the game.",
@@ -1076,7 +1080,7 @@ function SpeakStone:CreateWindow()
                   local mode = Modes.WalkAway()
                   if mode == "subtitles" then
                       if addon.PreviewSubtitles then addon.PreviewSubtitles() end
-                  elseif mode == "bar" then
+                  elseif mode == "bar" or mode == "floating" then
                       if addon.SpeechFramePreview then addon.SpeechFramePreview() end
                   else
                       print("|cff33ff99SpeakStone:|r Sound alone is chosen, so nothing is drawn.")
@@ -1087,6 +1091,21 @@ function SpeakStone:CreateWindow()
         local isBar = function() return Modes.WalkAway() == "bar" end
         local isSub = function() return Modes.WalkAway() == "subtitles" end
         local isNone = function() return Modes.WalkAway() == "none" end
+        local isFloat = function() return Modes.WalkAway() == "floating" end
+        local isBarOrFloat = function() return isBar() or isFloat() end
+
+        -- Floating (the speech bar drawn see-through): how dark the soft shade behind the words is.
+        local hFloat = MakeHeader(p, "Floating")
+        local rFloatShade = MakeSliderRow(p, {
+            option = "speechFloatShade", title = "Shade behind the words", min = 0, max = 1, step = 0.05, default = 0.4,
+            low = "Clear", high = "Dark",
+            describe = function(v)
+                v = math.floor(v * 100 + 0.5)
+                return v == 0 and "Clear: the words alone, over the world" or (v .. "% shade")
+            end,
+            tooltip = "A soft dark glow behind the floating words, so they stay readable over snow, sunlight and spell effects. All the way left for none.",
+            keywords = "floating transparent see-through shade background opacity",
+        })
 
         -- Speech bar
         local hBar = MakeHeader(p, "Speech bar")
@@ -1195,9 +1214,11 @@ function SpeakStone:CreateWindow()
             { frame = rBarSize,    when = isBar, reveal = true },
             { frame = rLayout,     when = isBar, reveal = true },
             { frame = rPortrait,   when = isBar, reveal = true },
-            { frame = rBarCombat,  when = isBar, reveal = true },
-            { frame = rBarChecks1, when = isBar, reveal = true },
-            { frame = rBarChecks2, when = isBar, reveal = true },
+            { frame = hFloat,      when = isFloat, reveal = true },
+            { frame = rFloatShade, when = isFloat, reveal = true },
+            { frame = rBarCombat,  when = isBarOrFloat, reveal = true },
+            { frame = rBarChecks1, when = isBarOrFloat, reveal = true },
+            { frame = rBarChecks2, when = isBarOrFloat, reveal = true },
             { frame = hSub,        when = isSub, reveal = true },
             { frame = rSubChecks1, when = isSub, reveal = true },
             { frame = rSubChecks2, when = isSub, reveal = true },

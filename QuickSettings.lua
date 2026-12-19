@@ -35,19 +35,31 @@ end
 local Modes = {}
 addon.SettingModes = Modes
 
--- What appears when you walk away from the window: "bar", "subtitles" or "none".
+-- What appears when you walk away from the window: "bar", "floating", "subtitles" or "none".
+-- Floating is the speech bar drawn see-through (speechBar = "float", SpeechFrame.lua).
 function Modes.WalkAway()
     local db = DB()
     if db.showSubtitles then return "subtitles" end
-    if db.showSpeechFrame ~= false then return "bar" end
+    if db.showSpeechFrame ~= false then return db.speechBar == "float" and "floating" or "bar" end
     return "none"
 end
 
 function Modes.SetWalkAway(mode)
     local db = DB()
-    if mode == "bar" then
+    if mode == "bar" or mode == "floating" then
         db.showSubtitles = false
         db.showSpeechFrame = true
+        local was = db.speechBar
+        if mode == "floating" and was ~= "float" then
+            -- Kept, so going back to the speech bar gives the one the player had.
+            db.speechBarBeforeFloat = was
+            db.speechBar = "float"
+            Notify("speechBar")
+        elseif mode == "bar" and was == "float" then
+            local before = db.speechBarBeforeFloat
+            db.speechBar = (before == "large") and "large" or "small"
+            Notify("speechBar")
+        end
     elseif mode == "subtitles" then
         db.showSubtitles = true
     else
@@ -458,6 +470,7 @@ end
 
 local SHOW_PHRASE = {
     bar = "show the words in the speech bar",
+    floating = "show the words floating over the world",
     subtitles = "show the words as subtitles",
     none = "show no words on screen",
 }
@@ -519,6 +532,7 @@ local function Tokens()
                   menu = function()
                       return ChoiceMenu(Modes.WalkAway(), {
                           { "bar", "In the speech bar", "The speaker's face and name with the line, low on the screen, with Pause and Replay." },
+                          { "floating", "Floating over the world", "See-through: the name and the words with no panel. Its buttons show when you point at it." },
                           { "subtitles", "As subtitles", "Only the words, centred like a film's." },
                           { "none", "Nowhere: sound alone", "Nothing is drawn; the voice still plays." },
                       }, Modes.SetWalkAway)
