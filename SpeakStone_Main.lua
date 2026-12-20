@@ -1875,7 +1875,7 @@ function addon.ClipItemKey(soundFile)
     if type(soundFile) ~= "string" then return nil end
     -- A both-sex NPC's second take ("<clip>_f" / "<clip>_m") and a per-NPC take ("<clip>_npc<id>") are the same
     -- line: one key for all. So is a quest passage's second text ("<clip>_t<k>", QuestTextTakeSuffix).
-    local base = soundFile:gsub("%.%a+$", ""):gsub("_npc%d+$", ""):gsub("_[mf]$", ""):gsub("_t%d+$", "")
+    local base = soundFile:gsub("%.%a+$", ""):gsub("_npc%d+$", ""):gsub("_[mf]$", ""):gsub("_pf$", ""):gsub("_t%d+$", "")
     local questID = base:match("^(%d+)_%a+$")
     if questID then return "q:" .. questID end
     local npcID, variant = base:match("^npc(%d+)_gossip(%d+)$")
@@ -1988,13 +1988,36 @@ addon.FindSound = FindSound
 -- Both-sex NPC names (one name, male and female bodies in the game, e.g. Ironforge Mountaineer) ship a second take,
 -- "<clip>_f" or "<clip>_m", for the sex the plain clip is not (owner, 2026-10-26). Try the take that matches the NPC
 -- on screen first. No take, no NPC (quest log), or a sex the game won't say (secret value): the plain clip, as before.
+-- A line whose words change with the PLAYER's sex ("um, little <boy/girl>?", $gbrother:sister;) ships a female-player
+-- take, "<clip>_pf" (owner, 2026-12-20: Great-father Winter said "little boy" to every player;
+-- docs/player_sex_takes.md). The plain clip says the male word. The take goes after any _t<k> text take and before the
+-- NPC's _f/_m/_npc<id> take: "<clip>[_t<k>]_pf[_f|_m|_npc<id>]". A female player tries each name's _pf twin just before
+-- it, so the NPC's own sex take still beats the word (right voice, male word) when only the plain line has a _pf take.
+-- addon fields, not locals: the main chunk is at Lua 5.1's 200-local limit.
+function addon.PlayerIsFemale()
+    local ok, sex = pcall(UnitSex, "player")
+    if not ok or not addon.IsSecret or addon.IsSecret(sex) then return false end
+    return sex == 3
+end
+
+-- Every name in names starts with baseName.
+function addon.WithPlayerSexTakes(baseName, names)
+    if not addon.PlayerIsFemale() then return names end
+    local list = {}
+    for _, name in ipairs(names) do
+        list[#list + 1] = baseName .. "_pf" .. name:sub(#baseName + 1)
+        list[#list + 1] = name
+    end
+    return list
+end
+
 local function SexTakeCandidates(baseName)
     local ok, sex = pcall(UnitSex, "npc")
     -- Ask IsSecret before comparing: a secret value must not be compared (it handles nil itself).
-    if not ok or not addon.IsSecret or addon.IsSecret(sex) then return { baseName } end
-    if sex == 3 then return { baseName .. "_f", baseName } end
-    if sex == 2 then return { baseName .. "_m", baseName } end
-    return { baseName }
+    if not ok or not addon.IsSecret or addon.IsSecret(sex) then return addon.WithPlayerSexTakes(baseName, { baseName }) end
+    if sex == 3 then return addon.WithPlayerSexTakes(baseName, { baseName .. "_f", baseName }) end
+    if sex == 2 then return addon.WithPlayerSexTakes(baseName, { baseName .. "_m", baseName }) end
+    return addon.WithPlayerSexTakes(baseName, { baseName })
 end
 
 -- A quest handed in at a different NPC per faction ships a take per NPC, "<clip>_npc<creatureID>" (owner,
@@ -2015,15 +2038,19 @@ local FACTION_TAKE_NPCS = {
 local function AppendQuestTakes(list, baseName)
     local okGUID, guid = pcall(UnitGUID, "npc")
     local npcID = okGUID and addon.CreatureIDFromGUID and addon.CreatureIDFromGUID(guid)
+    local npcTakes = {}
     if npcID then
-        list[#list + 1] = baseName .. "_npc" .. npcID
+        npcTakes[1] = baseName .. "_npc" .. npcID
     else
         local okFaction, faction = pcall(UnitFactionGroup, "player")
         if okFaction and addon.IsSecret and not addon.IsSecret(faction) and type(faction) == "string" then
             for _, id in ipairs(FACTION_TAKE_NPCS[faction] or {}) do
-                list[#list + 1] = baseName .. "_npc" .. id
+                npcTakes[#npcTakes + 1] = baseName .. "_npc" .. id
             end
         end
+    end
+    for _, name in ipairs(addon.WithPlayerSexTakes(baseName, npcTakes)) do
+        list[#list + 1] = name
     end
     for _, name in ipairs(SexTakeCandidates(baseName)) do
         list[#list + 1] = name
@@ -2989,6 +3016,9 @@ function addon.GossipTextKnown(npcID, text)
     if not known or type(text) ~= "string" or IsSecret(text) then
         return false
     end
+    if addon.LocalizedGossipVariant and addon.LocalizedGossipVariant(npcID, text) then
+        return true   -- the line in the client's language (Locales/<locale>.lua)
+    end
     return LookupGossipVariant(known, text, SpeakStone_GossipTranscribed and SpeakStone_GossipTranscribed[npcID]) ~= nil
 end
 
@@ -3168,6 +3198,9 @@ local function GossipTextClipSound(liveText)
         return nil
     end
     local clip = clips[key]
+    if (type(clip) ~= "string" or clip == "") and addon.LocalizedTextClip then
+        clip = addon.LocalizedTextClip(liveText)   -- the client's language (Locales/<locale>.lua)
+    end
     if type(clip) ~= "string" or clip == "" then
         return nil
     end
@@ -3200,6 +3233,125 @@ local function OnlyGossipVariant(knownTexts)
     return only
 end
 
+-- Greetings and book titles in the client's own language (owner, 2026-12-20: "fix the books and greetings for other
+-- languages"). Locales/<locale>.lua (tools/build_locale_texts.py) loads on that client only and sets
+-- SpeakStone_LocaleTexts: each NPC's voiced lines as the server sends them in that language (from the BroadcastText
+-- IDs of the English lines), stored as LocaleHash values, and the books' titles in that language. A hash hit is the
+-- same proof an English text match is, so it plays as "matched". The live text is shaped the way the builder shaped
+-- the stored text (live_forms): the player's name back to $n, '"' as "'", whitespace collapsed; then the class and
+-- race words back to $c / $r are tried too. Must match locale_hash() in tools/build_locale_texts.py: djb2 over the
+-- bytes, mod 2^32 (exact in Lua 5.1's doubles: h * 33 + 255 < 2^38).
+-- One do-block: the main chunk is at Lua 5.1's 200-local limit, so these helpers are reached through addon fields.
+do
+local function LocaleHash(text)
+    local h = 5381
+    for i = 1, #text do
+        h = (h * 33 + text:byte(i)) % 4294967296
+    end
+    return h
+end
+addon.LocaleHash = LocaleHash
+
+local function LocaleTexts()
+    local t = SpeakStone_LocaleTexts
+    if type(t) ~= "table" or ClientIsEnglish() then
+        return nil
+    end
+    return t
+end
+
+-- A word swapped back to its token, whole words only, as written and with a lower-case first letter (a class or race
+-- name inside a sentence: French "guerrier", where UnitClass gives "Guerrier"). Lua's lower() is ASCII-only, so a
+-- name starting with a non-ASCII letter is tried as written only.
+local function SwapWordBack(text, word, token)
+    if type(word) ~= "string" or word == "" or IsSecret(word) then
+        return text
+    end
+    text = ReplaceWholeWord(text, word, token)
+    local lowered = word:sub(1, 1):lower() .. word:sub(2)
+    if lowered ~= word then
+        text = ReplaceWholeWord(text, lowered, token)
+    end
+    return text
+end
+
+-- The hashes to look the live text up by: as shown, then with the class word, the race word, and both as tokens.
+local function LocaleTextHashes(liveText)
+    if type(liveText) ~= "string" or IsSecret(liveText) or liveText == "" then
+        return nil
+    end
+    local text = liveText
+    local name = UnitName("player")
+    if type(name) == "string" and name ~= "" and not IsSecret(name) then
+        text = ReplaceWholeWord(text, name, "$n")
+    end
+    text = text:gsub('"', "'"):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    local className, raceName = UnitClass("player"), UnitRace("player")
+    local withClass = SwapWordBack(text, className, "$c")
+    local forms = { text, withClass, SwapWordBack(text, raceName, "$r"), SwapWordBack(withClass, raceName, "$r") }
+    local hashes, seen = {}, {}
+    for _, form in ipairs(forms) do
+        if not seen[form] then
+            seen[form] = true
+            hashes[#hashes + 1] = LocaleHash(form)
+        end
+    end
+    return hashes
+end
+addon.LocaleTextHashes = LocaleTextHashes
+
+-- The variant of an NPC's voiced line the live text is, in the client's language, or nil.
+local function LocalizedGossipVariant(npcID, liveText)
+    local t = LocaleTexts()
+    local byHash = t and type(t.gossip) == "table" and t.gossip[npcID]
+    if type(byHash) ~= "table" then
+        return nil
+    end
+    local ok, hashes = pcall(LocaleTextHashes, liveText)
+    if not ok or not hashes then
+        return nil
+    end
+    for _, h in ipairs(hashes) do
+        if type(byHash[h]) == "number" then
+            return byHash[h]
+        end
+    end
+    return nil
+end
+addon.LocalizedGossipVariant = LocalizedGossipVariant
+
+-- A text-keyed gossip clip (GossipTextClips.lua's bt<id>) for the live text in the client's language, or nil.
+function addon.LocalizedTextClip(liveText)
+    local t = LocaleTexts()
+    local clips = t and t.textClips
+    if type(clips) ~= "table" then
+        return nil
+    end
+    local ok, hashes = pcall(LocaleTextHashes, liveText)
+    if not ok or not hashes then
+        return nil
+    end
+    for _, h in ipairs(hashes) do
+        if type(clips[h]) == "string" then
+            return clips[h]
+        end
+    end
+    return nil
+end
+
+-- A book's clip base from its title in the client's language (ItemTextGetItem), or nil.
+function addon.LocalizedBookBase(title)
+    local t = LocaleTexts()
+    local books = t and t.books
+    if type(books) ~= "table" or type(title) ~= "string" or IsSecret(title) then
+        return nil
+    end
+    local key = title:gsub("\194\160", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    local base = books[key]
+    return type(base) == "string" and base or nil
+end
+end
+
 -- Which gossip clip an NPC's live text calls for. Returns the variant number,
 -- or nil, and which tier decided: "matched", "localized", "nomatch", "suppressed", "blind".
 -- The rules are explained in PlayGossipAudio below.
@@ -3211,6 +3363,10 @@ local function ResolveGossipVariant(npcID, liveText)
             variant = LookupGossipVariant(knownTexts, liveText,
                 SpeakStone_GossipTranscribed and SpeakStone_GossipTranscribed[npcID])
         end
+        if variant then
+            return variant, "matched"
+        end
+        variant = addon.LocalizedGossipVariant(npcID, liveText)
         if variant then
             return variant, "matched"
         end
@@ -3708,6 +3864,12 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
         end)
     end
     local baseNames = {}
+
+    -- The title in the client's language (Locales/<locale>.lua): the English names below never match it.
+    local localBase = itemLink and addon.LocalizedBookBase and addon.LocalizedBookBase(itemLink)
+    if localBase then
+        table.insert(baseNames, localBase .. "_page" .. page)
+    end
 
     if itemID then
         table.insert(baseNames, "item" .. itemID .. "_page" .. page)

@@ -120,6 +120,10 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.7", "2026-12-20", {
+        "Game clients in other languages: NPC greetings now play the right line, and books are read aloud. Before, most greetings and every book stayed silent unless the game was in English.",
+        "Retail Lore pack: area stories now play in other languages too.",
+        "Lines that call you \"boy\" or \"girl\" (and similar words) can now say the right one for your character. New and remade lines first." } },
     { "6.4.6", "2026-12-20", {
         "New way to show lines: Floating. The name and the words float over the world with no panel, on a soft shade you can set from clear to dark; the buttons show when you point at it. Pick it in /ss > On screen.",
         "Speech bar: the progress line no longer touches the last line of text, and the controller hint sits below the bar." } },

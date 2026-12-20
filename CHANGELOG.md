@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.4.7 (2026-12-20)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.7 covers the base add-ons (retail and WoW Forever) and the retail Lore pack. The voice packs stay on 6.4.5.
+
+### Add-on
+
+- Game clients in other languages (German, French, Spanish, Italian, Portuguese, Russian, Korean, Chinese): NPC greetings now play the right line, including NPCs with several greetings, and books are read aloud. Before, most greetings and every book stayed silent unless the game was in English. A few lines that could not be matched in your language are still silent. Thanks to the player who reported it.
+- Lines that call your character "boy" or "girl" (and other words that change with your character's sex) can now play the right word for a female character. This comes to new and remade lines first; older lines keep their current wording until they are remade.
+- Retail Lore pack: area stories now play on game clients in other languages (the Forever Lore pack has had this since 6.3.2).
+
 ## 6.4.6 (2026-12-20)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
