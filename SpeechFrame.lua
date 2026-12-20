@@ -775,7 +775,9 @@ local function ApplyLayout()
         frame.progress:SetPoint("TOP", frame.scroll, "BOTTOM", 0, -6)
         frame.progress:SetWidth(math.floor(WIDTH * 0.42))
     else
-        frame.progress:SetPoint("TOPLEFT", frame.scroll, "BOTTOMLEFT", 0, -4)
+        -- 8 below the text, not 4: at 4 the line ran through the last line's descenders ("p", "y"; owner's
+        -- screenshot of a lore story, 2026-12-20). The bar had the room under the line to spare.
+        frame.progress:SetPoint("TOPLEFT", frame.scroll, "BOTTOMLEFT", 0, -8)
         frame.progress:SetPoint("RIGHT", frame.scroll, "RIGHT", 0, 0)
     end
     frame.shade:SetShown(float)
@@ -1358,7 +1360,7 @@ local function Build()
     frame.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     frame.progress:SetHeight(2)
     frame.progress:SetMinMaxValues(0, 1)
-    frame.progress:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -4)
+    frame.progress:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -8)
     frame.progress:SetPoint("RIGHT", scroll, "RIGHT", 0, 0)
     frame.track = frame.progress:CreateTexture(nil, "BACKGROUND")
     frame.track:SetAllPoints()
