@@ -357,6 +357,12 @@ local function LitSegTexts(index, span)
     -- Floating words sit on the world, never on the light theme's paper: the dark-text colours would vanish.
     local light = addon.ThemeIsLight() and not Floating()
     local code, dimCode = addon.HighlightCode(light), addon.FadeCode(light)
+    if Floating() then
+        -- Over bright scenery (owner, 2026-12-20: the red and grey words were hard to read): Deep red, made for the
+        -- light theme's paper, lifted to a red that reads on the world, and the other paragraphs faded less.
+        if code == "|cffb01e1e" then code = "|cffff5a4a" end
+        if dimCode then dimCode = "|cffb4b4b4" end
+    end
     local marks = {}
     for k = span and span[1] or math.max(1, index - 1), span and span[2] or index do
         if spoken[k] then marks[#marks + 1] = tokens[spoken[k]] end
@@ -661,6 +667,12 @@ local KINDS = {
 addon.SpeechFrameKinds = KINDS
 
 local Pause, Resume, StopNarration, Replay, Dismiss, OpenMenu
+-- The moving head only where it has room: Floating's small picture is always the round still one (owner,
+-- 2026-12-20: the model there "looks crap. It's just a square"; a PlayerModel cannot be masked round).
+local function Head3D()
+    return DB().speechPortrait3D == true and not Floating()
+end
+
 local CaptureModel   -- defined with the moving head, used by SpeechFrameCapturePortrait above it
 
 -- Lore stories (owner 2026-12-07, of an area story rolling past two lines at a time: "show it in a square with all
@@ -700,7 +712,8 @@ local function TopInset()
     return loreLayout == "wide" and BANNER_H + 4 or 0
 end
 
-local FLOAT_W, FLOAT_H, FLOAT_ICON, FLOAT_SIDE = 600, 133, 24, 16
+-- FLOAT_ICON: the round still picture beside the name (30 lines its middle up with the name's).
+local FLOAT_W, FLOAT_H, FLOAT_ICON, FLOAT_SIDE = 600, 133, 30, 16
 
 local function LayoutSizes()
     if Floating() then return FLOAT_W, FLOAT_H, FLOAT_ICON end
@@ -749,7 +762,9 @@ local function ApplyLayout()
     end
     frame.scroll:ClearAllPoints()
     if float then
-        frame.scroll:SetPoint("TOP", frame.name, "BOTTOM", 0, -6)
+        -- Below the picture, not just below the name: the picture hangs lower than the name, and the words' top
+        -- line ran over its face (owner, 2026-12-20). FloatHeader puts the picture at 6 from the top.
+        frame.scroll:SetPoint("TOP", frame, "TOP", 0, -(6 + FLOAT_ICON + 4))
         frame.scroll:SetPoint("LEFT", frame, "LEFT", FLOAT_SIDE, 0)
     else
         frame.scroll:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -6)
@@ -1384,9 +1399,11 @@ function addon.SpeechFrameApplyFont()
         return
     end
     local add = TextAdd()
-    local custom = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.textFont, 12 + add, "")
+    -- Floating: a thin dark outline round every letter, so the words read on any scenery (owner, 2026-12-20).
+    local flags = Floating() and "OUTLINE" or ""
+    local custom = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.textFont, 12 + add, flags)
     if not custom then
-        frame.textFont:SetFont((GameFontHighlight:GetFont()), 13 + add, "")
+        frame.textFont:SetFont((GameFontHighlight:GetFont()), 13 + add, flags)
     end
     local spacing = custom and 4 or 2
     frame.textFont:SetSpacing(spacing)
@@ -1394,14 +1411,27 @@ function addon.SpeechFrameApplyFont()
     if frame.narrFont then
         local italic = addon.NarratorItalicFontPath and addon.NarratorItalicFontPath()
         if italic then
-            frame.narrFont:SetFont(italic, 12 + add - 1, "")
+            frame.narrFont:SetFont(italic, 12 + add - 1, flags)
         else
-            local smaller = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.narrFont, 12 + add - 2, "")
+            local smaller = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.narrFont, 12 + add - 2, flags)
             if not smaller then
-                frame.narrFont:SetFont((GameFontHighlight:GetFont()), 13 + add - 2, "")
+                frame.narrFont:SetFont((GameFontHighlight:GetFont()), 13 + add - 2, flags)
             end
         end
         frame.narrFont:SetSpacing(spacing)
+    end
+    -- The header keeps its game fonts and sizes; Floating outlines them too, and the bar gets the plain ones back.
+    -- SetFont only, never SetFontObject: that would also reset the colour, shadow and justification set elsewhere.
+    for _, fs in ipairs({ frame.name, frame.subtitle, frame.queueTag }) do
+        if fs then
+            if not fs.ssBaseFont then
+                local path, size = fs:GetFont()
+                fs.ssBaseFont = path and { path, size } or false
+            end
+            if fs.ssBaseFont then
+                fs:SetFont(fs.ssBaseFont[1], fs.ssBaseFont[2], flags)
+            end
+        end
     end
     frame.measure:Show()
     frame.measure:SetText("A")
@@ -1602,7 +1632,7 @@ end
 -- showed as a red-haired male troll, then a yellow-haired one (owner's screenshots, 2026-11-23).
 -- A model is reused once its line is gone from the current, queued and heard lines.
 function CaptureModel(sd)
-    if not (frame and sd and sd.npcGUID) or sd.preview or sd.textType == "item" or DB().speechPortrait3D ~= true then
+    if not (frame and sd and sd.npcGUID) or sd.preview or sd.textType == "item" or not Head3D() then
         return nil
     end
     if sd.modelFrame and sd.modelFrame.owner == sd then
@@ -1641,7 +1671,7 @@ local function ShowModel(sd)
     -- The preview (/ss frame) shows the player's own head, so /ss face can be tried anywhere.
     -- Only when chosen: the still picture is the default (owner, 2026-11-07).
     if not (frame.baseModel and sd and (sd.npcGUID or sd.npcID or sd.preview)) or sd.textType == "item"
-        or DB().speechPortrait3D ~= true then
+        or not Head3D() then
         return false
     end
     -- The line's own model when it has one (or can take one now); the shared one otherwise.
@@ -2922,7 +2952,10 @@ function addon.SpeechSettingChanged(key)
         addon.SpeechFramePaint()
         addon.SpeechFrameApplyFont()
         ApplyPosition()
-        if frame:IsShown() and current then Refresh() end
+        if frame:IsShown() and current then
+            Refresh()
+            SetPortrait(current)   -- in or out of Floating: the moving head or the round still picture
+        end
     elseif key == "speechFloatShade" and frame then
         addon.SpeechFramePaint()
     elseif key == "speechFitText" and frame then
