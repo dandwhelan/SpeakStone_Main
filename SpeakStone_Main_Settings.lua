@@ -120,6 +120,9 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.6", "2026-12-20", {
+        "New way to show lines: Floating. The name and the words float over the world with no panel, on a soft shade you can set from clear to dark; the buttons show when you point at it. Pick it in /ss > On screen.",
+        "Speech bar: the progress line no longer touches the last line of text, and the controller hint sits below the bar." } },
     { "6.4.5", "2026-12-19", {
         "The \"Stop all playback\" key (Options > Keybindings > AddOns > SpeakStone) now stops a line even when no text is on screen." } },
     { "6.4.4", "2026-12-18", {

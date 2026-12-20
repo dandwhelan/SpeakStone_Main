@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.4.6 (2026-12-20)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.6 covers the base add-ons (retail and WoW Forever). The voice packs stay on 6.4.5.
+
+### Add-on
+
+- New way to show lines: **Floating**. The speaker's name and the words float over the world, centred, with no panel. A soft shade behind the words keeps them readable (set it in /ss > On screen, from clear to dark), and the words have a thin outline so they read on bright scenery. Pause, stop, replay and the rest show when you point at it; the right-click menu and key bindings work as always. Area stories show as text only. Pick it beside Speech bar, Subtitles and Sound alone in /ss > On screen, in the Settings sentence, or on the setup's speech bar page. Thanks to WheresWallz for the idea.
+- Speech bar: the progress line no longer touches the last line of text.
+- With a controller, the "Control the speech bar" hint now sits below the bar instead of on its edge.
+
 ## 6.4.5 (2026-12-19)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
