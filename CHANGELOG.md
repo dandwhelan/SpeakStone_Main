@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Add-on
-
-- New way to show lines: **Floating**. The speaker's name and the words float over the world, centred, with no panel and no buttons. A soft shade behind the words keeps them readable (set it in /ss > On screen, from clear to dark). Pause, stop, replay and the rest show when you point at it; the right-click menu and key bindings work as always. Area stories show as text only. Pick it beside Speech bar, Subtitles and Sound alone in /ss > On screen, in the Settings sentence, or on the setup's speech bar page. Thanks to WheresWallz for the idea.
-
 ## 6.4.5 (2026-12-19)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
