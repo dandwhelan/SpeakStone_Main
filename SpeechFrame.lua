@@ -98,7 +98,7 @@ end
 -- controller is in use (speechTVOnPad).
 -- The small bar (speechBar, the trial until 2026-12-08) ignores the TV sizes altogether (owner 2026-12-05): the ordinary size and text size apply.
 local function TVNow()
-    if DB().speechBar == "small" then return false end
+    if DB().speechBar == "small" or DB().speechBar == "float" then return false end
     return DB().speechTVAlways == true or (DB().speechTVOnPad and addon.padActive)
 end
 
@@ -167,8 +167,17 @@ local function Trial()
     return DB().speechBar == "small"
 end
 
+-- Floating (speechBar = "float"; asked for on CurseForge, 2026-12-19): no panel and no buttons, just the header and the
+-- words over the world, centred, on a soft shade (speechFloatShade) that keeps them readable. The buttons fade in while
+-- the mouse is on it (FloatChrome). Three lines that roll with the voice, like the small bar; a lore story shows whole,
+-- as text only (no banner, plate or ring), its own round picture as the header's icon when it has one.
+local function Floating()
+    return DB().speechBar == "float"
+end
+addon.SpeechFrameFloating = Floating
+
 local function Lines()
-    if Trial() then return 3 end
+    if Trial() or Floating() then return 3 end
     local n = tonumber(DB().speechLines)
     return (n == 3 or n == 4) and n or TEXT_LINES
 end
@@ -248,7 +257,8 @@ local function UpdateFades(scroll)
     -- Faded for combat the paper is see-through, and the edges (paper-coloured strips over the text) stood out
     -- as solid bands across it (owner's screenshot, 2026-11-23): no edges then.
     -- The small bar has no soft edges: its lines always show whole (LayoutSegments), owner 2026-12-06.
-    if range <= 0 or frame.combatFaded or Trial() then
+    -- Floating has no paper for the strips to blend into: no edges.
+    if range <= 0 or frame.combatFaded or Trial() or Floating() then
         fades.top:SetAlpha(0)
         fades.bottom:SetAlpha(0)
         return
@@ -344,8 +354,15 @@ end
 -- sits (spokenY) for the auto-scroll.
 local function LitSegTexts(index, span)
     local plain, tokens, spoken = frame.plain, frame.readTokens, frame.readSpoken
-    local light = addon.ThemeIsLight()
+    -- Floating words sit on the world, never on the light theme's paper: the dark-text colours would vanish.
+    local light = addon.ThemeIsLight() and not Floating()
     local code, dimCode = addon.HighlightCode(light), addon.FadeCode(light)
+    if Floating() then
+        -- Over bright scenery (owner, 2026-12-20: the red and grey words were hard to read): Deep red, made for the
+        -- light theme's paper, lifted to a red that reads on the world, and the other paragraphs faded less.
+        if code == "|cffb01e1e" then code = "|cffff5a4a" end
+        if dimCode then dimCode = "|cffb4b4b4" end
+    end
     local marks = {}
     for k = span and span[1] or math.max(1, index - 1), span and span[2] or index do
         if spoken[k] then marks[#marks + 1] = tokens[spoken[k]] end
@@ -386,7 +403,8 @@ local function LayoutSegments(texts)
     -- The small bar lays every block on whole lines, with no gap between paragraphs (owner 2026-12-06: its
     -- top and bottom "the fading stuff" looked wrong). Its three lines then always show whole: the 0.6-line paragraph
     -- gaps had put the whole-line scroll steps between lines, a line cut in half at each edge under the fades.
-    local grid = Trial()
+    local grid = Trial() or Floating()
+    local float = Floating()
     local y = 0
     for i, seg in ipairs(frame.segs) do
         local fs = frame.segFS[i]
@@ -397,7 +415,8 @@ local function LayoutSegments(texts)
             fs:SetWordWrap(true)
             frame.segFS[i] = fs
         end
-        local indent = seg.narr and NARR_INDENT or 0
+        local indent = (seg.narr and not float) and NARR_INDENT or 0
+        fs:SetJustifyH(float and "CENTER" or "LEFT")
         fs:SetFontObject(seg.narr and frame.narrFont or frame.textFont)
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", child, "TOPLEFT", indent, -y)
@@ -648,6 +667,12 @@ local KINDS = {
 addon.SpeechFrameKinds = KINDS
 
 local Pause, Resume, StopNarration, Replay, Dismiss, OpenMenu
+-- The moving head only where it has room: Floating's small picture is always the round still one (owner,
+-- 2026-12-20: the model there "looks crap. It's just a square"; a PlayerModel cannot be masked round).
+local function Head3D()
+    return DB().speechPortrait3D == true and not Floating()
+end
+
 local CaptureModel   -- defined with the moving head, used by SpeechFrameCapturePortrait above it
 
 -- Lore stories (owner 2026-12-07, of an area story rolling past two lines at a time: "show it in a square with all
@@ -668,7 +693,7 @@ local function LoreCard(sd)
 end
 
 local function LoreMode(sd)
-    if not LoreCard(sd) then return false end
+    if not LoreCard(sd) or Floating() then return false end
     if type(sd.lorePlate) == "table" then return "plate" end
     if sd.loreBanner then return "wide" end
     if sd.portraitArt then return "ring" end
@@ -677,6 +702,7 @@ end
 
 -- No round picture: a story without art, or one with the big picture on top or the plate beside it instead.
 local function NoPicture(sd)
+    if Floating() and LoreCard(sd) then return not sd.portraitArt end
     local mode = LoreMode(sd)
     return mode == "plain" or mode == "wide" or mode == "plate"
 end
@@ -686,7 +712,11 @@ local function TopInset()
     return loreLayout == "wide" and BANNER_H + 4 or 0
 end
 
+-- FLOAT_ICON: the round still picture beside the name (30 lines its middle up with the name's).
+local FLOAT_W, FLOAT_H, FLOAT_ICON, FLOAT_SIDE = 600, 133, 30, 16
+
 local function LayoutSizes()
+    if Floating() then return FLOAT_W, FLOAT_H, FLOAT_ICON end
     if loreLayout then return LORE_WIDTH[loreLayout] or 480, 146, loreLayout == "ring" and 84 or 0 end
     if Trial() then return 580, 132, 60 end
     return 720, 146, 84
@@ -699,6 +729,7 @@ local function PortraitLeft()
 end
 
 local function TextLeft()
+    if Floating() then return FLOAT_SIDE end
     return PortraitLeft() + math.max(PORTRAIT, 1) + 14
 end
 
@@ -720,6 +751,42 @@ local function ApplyLayout()
     frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10 - TopInset())
     frame.controls:ClearAllPoints()
     frame.controls:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -36, -8 - TopInset())
+    -- Floating: the buttons sit under the words, out of their way, and show only while the mouse is on the bar
+    -- (FloatChrome). The text runs the bar's whole width, centred; the progress line is short and centred under it.
+    local float = Floating()
+    if float then
+        frame.close:ClearAllPoints()
+        frame.close:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -FLOAT_SIDE, -6)
+        frame.controls:ClearAllPoints()
+        frame.controls:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -FLOAT_SIDE - 26, -4)
+    end
+    frame.scroll:ClearAllPoints()
+    if float then
+        -- Below the picture, not just below the name: the picture hangs lower than the name, and the words' top
+        -- line ran over its face (owner, 2026-12-20). FloatHeader puts the picture at 6 from the top.
+        frame.scroll:SetPoint("TOP", frame, "TOP", 0, -(6 + FLOAT_ICON + 4))
+        frame.scroll:SetPoint("LEFT", frame, "LEFT", FLOAT_SIDE, 0)
+    else
+        frame.scroll:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -6)
+    end
+    frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
+    frame.progress:ClearAllPoints()
+    if float then
+        frame.progress:SetPoint("TOP", frame.scroll, "BOTTOM", 0, -6)
+        frame.progress:SetWidth(math.floor(WIDTH * 0.42))
+    else
+        -- 8 below the text, not 4: at 4 the line ran through the last line's descenders ("p", "y"; owner's
+        -- screenshot of a lore story, 2026-12-20). The bar had the room under the line to spare.
+        frame.progress:SetPoint("TOPLEFT", frame.scroll, "BOTTOMLEFT", 0, -8)
+        frame.progress:SetPoint("RIGHT", frame.scroll, "RIGHT", 0, 0)
+    end
+    frame.shade:SetShown(float)
+    frame.queueTag:Hide()
+    frame.queueCount = nil
+    if not float then
+        frame.chrome:SetAlpha(1)
+        frame.chromeAlpha, frame.hoverAt = nil, nil
+    end
     if loreLayout == "wide" and not frame.loreBanner then
         local tex = frame:CreateTexture(nil, "ARTWORK")
         tex:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -3)
@@ -984,6 +1051,17 @@ local function Build()
     end)
     frame:Hide()
 
+    -- Floating's soft shade (Art/FloatShade.tga: white, solid in the middle, feathered to clear at its edges; tinted
+    -- black and set to speechFloatShade). It reaches past the bar so the feather falls outside the words.
+    frame.shade = frame:CreateTexture(nil, "BACKGROUND", nil, -2)
+    frame.shade:SetTexture("Interface\\AddOns\\" .. addonName .. "\\Art\\FloatShade.tga")
+    frame.shade:SetPoint("TOPLEFT", frame, "TOPLEFT", -48, 20)
+    frame.shade:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 48, -20)
+    frame.shade:Hide()
+    -- The buttons and the X live in one holder, so Floating can fade them in and out together.
+    frame.chrome = CreateFrame("Frame", nil, frame)
+    frame.chrome:SetAllPoints()
+
     -- A dark band fading out to the right, gold hairlines top and bottom.
     local band = frame:CreateTexture(nil, "BACKGROUND")
     band:SetAllPoints()
@@ -1051,7 +1129,7 @@ local function Build()
 
     -- Close: a bare X in the theme's ink, faint like the other icons (was a boxed "X" button, and before that
     -- Blizzard's red-and-gold one).
-    frame.close = IconButton(frame, nil, function() Dismiss() end, "Stop the voice and close.")
+    frame.close = IconButton(frame.chrome, nil, function() Dismiss() end, "Stop the voice and close.")
     frame.close:SetSize(14, 14)
     frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
     local crossParts = {}
@@ -1063,7 +1141,7 @@ local function Build()
     InkIcon(frame.close)
 
     -- Controls, right to left from the close button.
-    local controls = CreateFrame("Frame", nil, frame)
+    local controls = CreateFrame("Frame", nil, frame.chrome)
     controls:SetSize(1, ICON_SIZE)
     controls:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -36, -8)
     frame.controls = controls
@@ -1166,6 +1244,10 @@ local function Build()
     frame.subtitle:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
     frame.subtitle:SetJustifyH("LEFT")
     frame.subtitle:SetWordWrap(false)
+    -- Floating only: how many lines wait behind this one ("+1"), at the header's end (the buttons' time is hidden).
+    frame.queueTag = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.queueTag:SetWordWrap(false)
+    frame.queueTag:Hide()
     -- Hovering the header shows the name and title whole when the buttons' row shortened them. Motion only, so a
     -- click or drag on the header still reaches the bar (moving it, right-click menu).
     local headerHit = CreateFrame("Frame", nil, frame)
@@ -1278,7 +1360,7 @@ local function Build()
     frame.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     frame.progress:SetHeight(2)
     frame.progress:SetMinMaxValues(0, 1)
-    frame.progress:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -4)
+    frame.progress:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -8)
     frame.progress:SetPoint("RIGHT", scroll, "RIGHT", 0, 0)
     frame.track = frame.progress:CreateTexture(nil, "BACKGROUND")
     frame.track:SetAllPoints()
@@ -1308,6 +1390,7 @@ local function Build()
     end)
     frame.kind:Hide()
 
+    if Floating() then ApplyLayout() end
     ApplyPosition()
     addon.SpeechFramePaint()
 end
@@ -1318,9 +1401,11 @@ function addon.SpeechFrameApplyFont()
         return
     end
     local add = TextAdd()
-    local custom = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.textFont, 12 + add, "")
+    -- Floating: a thin dark outline round every letter, so the words read on any scenery (owner, 2026-12-20).
+    local flags = Floating() and "OUTLINE" or ""
+    local custom = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.textFont, 12 + add, flags)
     if not custom then
-        frame.textFont:SetFont((GameFontHighlight:GetFont()), 13 + add, "")
+        frame.textFont:SetFont((GameFontHighlight:GetFont()), 13 + add, flags)
     end
     local spacing = custom and 4 or 2
     frame.textFont:SetSpacing(spacing)
@@ -1328,14 +1413,27 @@ function addon.SpeechFrameApplyFont()
     if frame.narrFont then
         local italic = addon.NarratorItalicFontPath and addon.NarratorItalicFontPath()
         if italic then
-            frame.narrFont:SetFont(italic, 12 + add - 1, "")
+            frame.narrFont:SetFont(italic, 12 + add - 1, flags)
         else
-            local smaller = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.narrFont, 12 + add - 2, "")
+            local smaller = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.narrFont, 12 + add - 2, flags)
             if not smaller then
-                frame.narrFont:SetFont((GameFontHighlight:GetFont()), 13 + add - 2, "")
+                frame.narrFont:SetFont((GameFontHighlight:GetFont()), 13 + add - 2, flags)
             end
         end
         frame.narrFont:SetSpacing(spacing)
+    end
+    -- The header keeps its game fonts and sizes; Floating outlines them too, and the bar gets the plain ones back.
+    -- SetFont only, never SetFontObject: that would also reset the colour, shadow and justification set elsewhere.
+    for _, fs in ipairs({ frame.name, frame.subtitle, frame.queueTag }) do
+        if fs then
+            if not fs.ssBaseFont then
+                local path, size = fs:GetFont()
+                fs.ssBaseFont = path and { path, size } or false
+            end
+            if fs.ssBaseFont then
+                fs:SetFont(fs.ssBaseFont[1], fs.ssBaseFont[2], flags)
+            end
+        end
     end
     frame.measure:Show()
     frame.measure:SetText("A")
@@ -1355,8 +1453,12 @@ function addon.SpeechFramePaint()
         return
     end
     local theme = addon.Theme()
-    local art = addon.ThemeSlice(frame, "bar")
-    frame.band:SetShown(not art)
+    local float = Floating()
+    local art = not float and addon.ThemeSlice(frame, "bar")
+    if float and frame.ssSlice then frame.ssSlice:Hide() end
+    frame.band:SetShown(not art and not float)
+    frame.lineTop:SetShown(not float)
+    frame.lineBottom:SetShown(not float)
     addon.ThemeBackground(frame.band, true)
     frame.lineTop:SetColorTexture(theme.line[1], theme.line[2], theme.line[3], theme.line[4])
     frame.lineBottom:SetColorTexture(theme.line[1], theme.line[2], theme.line[3], theme.line[4] * 0.6)
@@ -1384,7 +1486,32 @@ function addon.SpeechFramePaint()
         InkIcon(button)
     end
     PaintFades(theme, art)
+    if float then
+        -- Over the world, whatever the theme: light words with a firm shadow on the shade. The light theme's dark
+        -- ink is for its paper, and Floating has none.
+        frame.shade:SetVertexColor(0, 0, 0)
+        frame.shade:SetAlpha(addon.SpeechFloatShade())
+        local sub = { 0.86, 0.82, 0.72 }
+        if theme.light then frame.name:SetTextColor(1, 0.82, 0) end
+        frame.textFont:SetTextColor(1, 1, 1)
+        for _, fs in ipairs({ frame.textFont, frame.narrFont, frame.name, frame.subtitle, frame.queueTag }) do
+            if fs then
+                fs:SetShadowColor(0, 0, 0, 1)
+                fs:SetShadowOffset(1, -1)
+            end
+        end
+        if frame.narrFont then frame.narrFont:SetTextColor(sub[1], sub[2], sub[3]) end
+        frame.subtitle:SetTextColor(sub[1], sub[2], sub[3])
+        frame.queueTag:SetTextColor(sub[1], sub[2], sub[3])
+    end
     frame.filledFor = nil         -- the header carries the theme's colour for the title
+end
+
+-- Floating's shade, 0 (clear) to 1; 0.4 unless the player set it.
+function addon.SpeechFloatShade()
+    local v = tonumber(DB().speechFloatShade)
+    if not v then return 0.4 end
+    return math.max(0, math.min(1, v))
 end
 if addon.ThemeRegister then
     addon.ThemeRegister(function() addon.SpeechFramePaint() end)
@@ -1507,7 +1634,7 @@ end
 -- showed as a red-haired male troll, then a yellow-haired one (owner's screenshots, 2026-11-23).
 -- A model is reused once its line is gone from the current, queued and heard lines.
 function CaptureModel(sd)
-    if not (frame and sd and sd.npcGUID) or sd.preview or sd.textType == "item" or DB().speechPortrait3D ~= true then
+    if not (frame and sd and sd.npcGUID) or sd.preview or sd.textType == "item" or not Head3D() then
         return nil
     end
     if sd.modelFrame and sd.modelFrame.owner == sd then
@@ -1546,7 +1673,7 @@ local function ShowModel(sd)
     -- The preview (/ss frame) shows the player's own head, so /ss face can be tried anywhere.
     -- Only when chosen: the still picture is the default (owner, 2026-11-07).
     if not (frame.baseModel and sd and (sd.npcGUID or sd.npcID or sd.preview)) or sd.textType == "item"
-        or DB().speechPortrait3D ~= true then
+        or not Head3D() then
         return false
     end
     -- The line's own model when it has one (or can take one now); the shared one otherwise.
@@ -1833,9 +1960,41 @@ local function PlaceHeader(inline, inset)
         -(HEIGHT - (inline and HEADER_ROW or 0) - math.max(PORTRAIT, 1)) / 2 - TopInset())
 end
 
+-- Floating's header, centred over the words: the small picture, the name, then "•  title" and "•  +N" in the quieter
+-- colour. The name keeps at most 60% of the row when there is a title, as on the bar.
+local function FloatHeader()
+    frame.headerInline, frame.headerInset = true, nil
+    frame.name:SetWidth(0)
+    local nameW = Unbounded(frame.name)
+    local hasTitle = (frame.subtitle:GetText() or "") ~= ""
+    local subW = hasTitle and Unbounded(frame.subtitle) or 0
+    local queued = frame.queueTag:IsShown()
+    local qW = queued and Unbounded(frame.queueTag) or 0
+    local iconW = (current and not NoPicture(current)) and (FLOAT_ICON + 8) or 0
+    local room = WIDTH - 2 * FLOAT_SIDE - iconW - (hasTitle and 10 or 0) - (queued and (10 + qW) or 0)
+    nameW = math.max(40, math.min(nameW + 2, room * (hasTitle and 0.6 or 1)))
+    subW = hasTitle and math.max(1, math.min(subW + 2, room - nameW)) or 0
+    local total = iconW + nameW + (hasTitle and (10 + subW) or 0) + (queued and (10 + qW) or 0)
+    local x = math.floor((WIDTH - total) / 2 + 0.5)
+    frame.portraitArea:ClearAllPoints()
+    frame.portraitArea:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -6)
+    frame.name:ClearAllPoints()
+    frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", x + iconW, -10)
+    frame.name:SetWidth(nameW)
+    frame.subtitle:ClearAllPoints()
+    frame.subtitle:SetPoint("BOTTOMLEFT", frame.name, "BOTTOMRIGHT", 10, 1)
+    frame.subtitle:SetWidth(math.max(subW, 1))
+    frame.queueTag:ClearAllPoints()
+    frame.queueTag:SetPoint("BOTTOMLEFT", hasTitle and frame.subtitle or frame.name, "BOTTOMRIGHT", 10, hasTitle and 0 or 1)
+end
+
 -- The name's width and the header's place for the room the buttons leave. The name keeps at most 60% of the row
 -- when there is a title, so a long name still leaves the quest some room.
 local function FitHeader()
+    if Floating() then
+        FloatHeader()
+        return
+    end
     -- Unbounded before measuring: GetStringWidth is capped by the width the last line set, so a long name after a
     -- short one ("Bob", then "Archmage Khadgar") came out as "Ar...".
     frame.name:SetWidth(0)
@@ -1868,6 +2027,7 @@ local function Fill(sd)
     local name, title = HeaderParts(sd)
     frame.name:SetWidth(0)
     frame.name:SetText(name)
+    if title and Floating() then title = "\226\128\162  " .. title end   -- "•  title"
     frame.subtitle:SetText(title or "")
     FitHeader()
     local text = Readable(sd.text)
@@ -1890,7 +2050,7 @@ local function Fill(sd)
     frame.textHeight = textHeight
     -- Fixed lines, or grown to fit the whole text (capped); never grown when compact. A lore story always shows whole.
     local lines = Lines()
-    if LoreCard(sd) or (DB().speechFitText and not Compact() and not Trial()) then
+    if LoreCard(sd) or (DB().speechFitText and not Compact() and not Trial() and not Floating()) then
         lines = math.max(lines, math.min(MAX_FIT_LINES, math.ceil(textHeight / frame.lineHeight)))
     end
     local scrollHeight = frame.lineHeight * lines
@@ -1901,7 +2061,7 @@ local function Fill(sd)
     if textHeight > scrollHeight then
         pad = math.max(0, math.floor(scrollHeight / 2 - frame.lineHeight / 2 + 0.5))
         -- Whole lines on the small bar, so the last scroll step also lands on a line.
-        if Trial() then pad = frame.lineHeight * math.floor(lines / 2) end
+        if Trial() or Floating() then pad = frame.lineHeight * math.floor(lines / 2) end
     end
     frame.scrollChild:SetSize(width, textHeight + pad)
     -- Never shorter than the portrait needs.
@@ -1914,7 +2074,7 @@ local function Fill(sd)
     frame.filledFor = sd
     addon.SpeechFrameRefreshStar()
     local kind = KINDS[sd.preview and "description" or sd.textType or ""]
-    if kind then
+    if kind and not Floating() then
         frame.kind.icon:SetTexture(kind.tex)
         frame.kind.icon:SetDesaturated(kind.grey == true)
         frame.kind.tip = kind.tip
@@ -2020,6 +2180,17 @@ local function Refresh()
         prev.anchor = anchor
         prev:ClearAllPoints()
         prev:SetPoint("RIGHT", anchor, "LEFT", -ICON_GAP, 0)
+    end
+    -- Floating: the lines waiting behind this one at the header's end ("+1"), the header centred again when it changes.
+    if Floating() then
+        local waiting = (not sd.preview and addon.speechQueue and #addon.speechQueue) or 0
+        if frame.queueCount ~= waiting then
+            frame.queueCount = waiting
+            frame.queueTag:SetText(waiting > 0 and ("\226\128\162  +" .. waiting) or "")
+            frame.queueTag:SetShown(waiting > 0)
+            FloatHeader()
+        end
+        return
     end
     -- Next or Previous turning up moves the buttons' left edge: fit the header to the room now left. A header placed
     -- before the bar could be measured (its own row) is filled again once, onto the buttons' row.
@@ -2365,6 +2536,28 @@ local function Clear()
     end
 end
 
+-- Floating's buttons and X: shown while the mouse is on the bar or the row under it, gone CHROME_HOLD seconds after
+-- it leaves, eased over a few ticks. The right-click menu, key bindings and the controller work whatever they show.
+local CHROME_HOLD = 1.5
+local function FloatChrome()
+    if not Floating() then return end
+    local now = GetTime()
+    if frame:IsShown() and frame:IsMouseOver(4, -(ICON_SIZE + 12), -4, 4) then
+        frame.hoverAt = now
+    end
+    local want = (frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
+    local a = frame.chromeAlpha or 0
+    if a < want then
+        a = math.min(want, a + 0.34)
+    elseif a > want then
+        a = math.max(want, a - 0.2)
+    end
+    if a ~= frame.chromeAlpha then
+        frame.chromeAlpha = a
+        frame.chrome:SetAlpha(a)
+    end
+end
+
 local function Tick()
     if not current or (lingerUntil and GetTime() >= lingerUntil) then
         Clear()
@@ -2372,6 +2565,7 @@ local function Tick()
     end
     if ShouldShow(current) then
         Refresh()
+        FloatChrome()
         -- "Fade in combat": 0.6 (was 0.3, owner 2026-11-23: "I don't think it should fade out as much").
         local faded = CombatMode() == "fade" and InFight()
         if faded ~= frame.combatFaded then
@@ -2757,9 +2951,15 @@ function addon.SpeechSettingChanged(key)
     end
     if key == "speechBar" and frame then
         ApplyLayout()
+        addon.SpeechFramePaint()
         addon.SpeechFrameApplyFont()
         ApplyPosition()
-        if frame:IsShown() and current then Refresh() end
+        if frame:IsShown() and current then
+            Refresh()
+            SetPortrait(current)   -- in or out of Floating: the moving head or the round still picture
+        end
+    elseif key == "speechFloatShade" and frame then
+        addon.SpeechFramePaint()
     elseif key == "speechFitText" and frame then
         frame.filledFor = nil
     elseif key == "showReportButton" then

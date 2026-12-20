@@ -267,6 +267,19 @@ local function UpdateHint()
     end
     hint.text:SetText(text)
     hint:SetWidth(hint.text:GetStringWidth() + 16)
+    -- Below everything the bar draws under its own edge (owner, 2026-12-20: the legend sat on the parchment's torn
+    -- bottom edge): the theme art reaches past the frame, and Floating's buttons hang under it.
+    local drop = 4
+    local slice = frame.ssSlice
+    if slice and slice:IsShown() and slice:GetBottom() and frame:GetBottom() then
+        local fs, ss = frame:GetEffectiveScale(), slice:GetEffectiveScale()
+        drop = drop + math.max(0, (frame:GetBottom() * fs - slice:GetBottom() * ss) / fs)
+    end
+    if addon.SpeechFrameFloating and addon.SpeechFrameFloating() then
+        drop = drop + 26
+    end
+    hint:ClearAllPoints()
+    hint:SetPoint("TOP", frame, "BOTTOM", 0, -math.floor(drop + 0.5))
     hint:SetAlpha(listener.focused and 1 or 0.6)
     hint:Show()
 end
