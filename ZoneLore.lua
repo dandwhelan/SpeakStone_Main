@@ -208,9 +208,11 @@ local function BuildBanner()
     banner:SetScript("OnDragStart", function(self)
         if bannerTimer then bannerTimer:Cancel() bannerTimer = nil end
         self:StartMoving()
+        if addon.UIK and addon.UIK.DragGuidesStart then addon.UIK.DragGuidesStart(self) end
     end)
     banner:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        if addon.UIK and addon.UIK.DragGuidesStop then addon.UIK.DragGuidesStop(self) end
         local point, _, relativePoint, x, y = self:GetPoint(1)
         if SpeakStone_MainDB and point then
             SpeakStone_MainDB.zoneLoreBannerPos = { point, relativePoint, x, y }

@@ -120,6 +120,8 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.8", "2026-12-21", {
+        "Moving the speech bar, subtitles or lore banner shows a guide grid, and the frame snaps to the centre or a grid line. Hold Shift to place it freely; switch the grid off in /ss > Advanced." } },
     { "6.4.7", "2026-12-20", {
         "Game clients in other languages: NPC greetings now play the right line, and books are read aloud. Before, most greetings and every book stayed silent unless the game was in English.",
         "Retail Lore pack: area stories now play in other languages too.",
@@ -1628,7 +1630,9 @@ function SpeakStone:CreateWindow()
               onChange = function()
                   if addon.RefreshKTTracker then addon.RefreshKTTracker() end
                   if addon.RefreshObjectiveTracker then addon.RefreshObjectiveTracker() end
-              end }, nil)
+              end },
+            { option = "dragGrid", label = "Guide grid when moving",
+              tooltip = "While you drag the speech bar, subtitles or lore banner, a grid shows the screen's centre, quarters and thirds, and the frame snaps to a line it is dropped near. Hold Shift while dropping to place it freely." })
         local hHouse = MakeHeader(p, "Housekeeping")
         local rForget = MakeButtonRow(p, {
             { label = "Forget the quests I have heard", w = 220, keywords = "reset heard skip",

@@ -495,6 +495,8 @@ local defaultSettings = {
     showMissingVoiceIcon = true,
     -- A play button beside each quest in Kaliel's Tracker's list (KalielsTracker.lua).
     showKTTrackerButton = true,
+    -- A 4 x 3 guide grid while the speech bar, subtitles or lore banner is dragged, snapping to its lines (UIKit.lua).
+    dragGrid = true,
     -- Optional Report button on the speech frame and quest window to flag a
     -- line (wrong voice, audio glitch, pronunciation) into your capture export.
     showReportButton = false,

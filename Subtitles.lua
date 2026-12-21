@@ -516,10 +516,12 @@ local function Build()
         if not DB().subtitleLocked then
             self.dragged = true
             self:StartMoving()
+            if addon.UIK and addon.UIK.DragGuidesStart then addon.UIK.DragGuidesStart(self) end
         end
     end)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        if addon.UIK and addon.UIK.DragGuidesStop then addon.UIK.DragGuidesStop(self) end
         SavePosition()
     end)
     frame:SetScript("OnMouseUp", function(self, button)

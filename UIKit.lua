@@ -1001,3 +1001,136 @@ function UIK.StoryText(parent, width, fontObject, spacing)
     story.fs = { SetText = function(_, text) story:SetLit(text or "") end }
     return story
 end
+
+-- Guide grid while a HUD frame is dragged (player request on CurseForge, 2026-12-21: "a guide line that appears
+-- when moving HUD elements around to help center them on the screen"; owner, same day: a 4 x 3 grid, 4 wide and 3
+-- down, with thicker lines). Lines at the quarters across and the thirds down, plus the screen's centre lines
+-- (drawn stronger). A line turns gold when the frame's centre is within GUIDE_SNAP of it, and a frame dropped there
+-- snaps onto it (hold Shift while dropping to place it freely). Nothing exists until the first drag, and the
+-- OnUpdate runs only while the grid is shown. Calls are pcall'd: a guide must never stop a drag.
+local GUIDE_SNAP = 16
+local GUIDE_COLS, GUIDE_ROWS = 4, 3
+local GUIDE_CENTRE = { width = 3, idle = { 1, 1, 1, 0.45 } }
+local GUIDE_GRID = { width = 2, idle = { 1, 1, 1, 0.25 } }
+local GUIDE_LIT = { 1, 0.82, 0, 0.95 }
+local guides
+
+-- Where the lines are, as offsets from the screen's centre in UIParent units: across (vertical lines) and up/down.
+local function GuideLines()
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local xs, ys = { 0 }, { 0 }
+    for k = 1, GUIDE_COLS - 1 do
+        local x = (k / GUIDE_COLS - 0.5) * w
+        if math.abs(x) > 0.5 then xs[#xs + 1] = x end
+    end
+    for k = 1, GUIDE_ROWS - 1 do
+        local y = (k / GUIDE_ROWS - 0.5) * h
+        if math.abs(y) > 0.5 then ys[#ys + 1] = y end
+    end
+    return xs, ys
+end
+
+-- The frame's centre minus the screen's, in UIParent units (the frame may have its own scale).
+local function CentreOffset(target)
+    local fx, fy = target:GetCenter()
+    if not fx then return nil end
+    local ratio = target:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return fx * ratio - UIParent:GetWidth() / 2, fy * ratio - UIParent:GetHeight() / 2
+end
+
+-- The line nearest d within GUIDE_SNAP, or nil.
+local function Nearest(list, d)
+    local best, bestGap
+    for _, v in ipairs(list) do
+        local gap = math.abs(d - v)
+        if gap < GUIDE_SNAP and (not bestGap or gap < bestGap) then best, bestGap = v, gap end
+    end
+    return best
+end
+
+local function Paint(line, lit)
+    local c = lit and GUIDE_LIT or line.style.idle
+    line:SetColorTexture(c[1], c[2], c[3], c[4])
+end
+
+local function Line(style, vertical, at)
+    local line = guides:CreateTexture(nil, "OVERLAY")
+    line.style, line.vertical, line.at = style, vertical, at
+    if vertical then
+        line:SetPoint("TOP", guides, "TOP", at, 0)
+        line:SetPoint("BOTTOM", guides, "BOTTOM", at, 0)
+        line:SetWidth(style.width)
+    else
+        line:SetPoint("LEFT", guides, "LEFT", 0, at)
+        line:SetPoint("RIGHT", guides, "RIGHT", 0, at)
+        line:SetHeight(style.width)
+    end
+    guides.lines[#guides.lines + 1] = line
+end
+
+-- (Re)made at each drag start, so a changed screen size or UI scale is picked up.
+local function LayGuides()
+    if not guides then
+        guides = CreateFrame("Frame", nil, UIParent)
+        guides:SetAllPoints(UIParent)
+        guides:SetFrameStrata("BACKGROUND")
+        guides:EnableMouse(false)
+        guides.lines = {}
+        guides:SetScript("OnUpdate", function(self)
+            local target = self.target
+            if not target then return end
+            local dx, dy = CentreOffset(target)
+            local nx = dx and Nearest(self.xs, dx)
+            local ny = dy and Nearest(self.ys, dy)
+            for _, line in ipairs(self.lines) do
+                Paint(line, line.at == (line.vertical and nx or ny))
+            end
+        end)
+    end
+    for _, line in ipairs(guides.lines) do line:Hide() end
+    guides.lines = {}
+    guides.xs, guides.ys = GuideLines()
+    for i, x in ipairs(guides.xs) do Line(i == 1 and GUIDE_CENTRE or GUIDE_GRID, true, x) end
+    for i, y in ipairs(guides.ys) do Line(i == 1 and GUIDE_CENTRE or GUIDE_GRID, false, y) end
+    for _, line in ipairs(guides.lines) do Paint(line, false) end
+end
+
+-- Call from OnDragStart, after StartMoving.
+-- Off in Settings > Advanced ("Guide grid when moving"): no grid and no snap.
+local function GridOn()
+    return not (SpeakStone_MainDB and SpeakStone_MainDB.dragGrid == false)
+end
+
+function UIK.DragGuidesStart(target)
+    if not GridOn() then return end
+    pcall(function()
+        LayGuides()
+        guides.target = target
+        guides:Show()
+    end)
+end
+
+-- Call from OnDragStop, after StopMovingOrSizing and before the position is saved: hides the grid and snaps the
+-- frame's centre onto a line it was dropped near.
+function UIK.DragGuidesStop(target)
+    pcall(function()
+        if not guides then return end
+        local shown = guides:IsShown()
+        guides:Hide()
+        guides.target = nil
+        if not shown or not GridOn() then return end
+        if IsShiftKeyDown and IsShiftKeyDown() then return end
+        local dx, dy = CentreOffset(target)
+        if not dx then return end
+        local nx, ny = Nearest(guides.xs, dx), Nearest(guides.ys, dy)
+        local sx = nx and (dx - nx) or 0
+        local sy = ny and (dy - ny) or 0
+        if sx == 0 and sy == 0 then return end
+        local point, rel, relPoint, x, y = target:GetPoint(1)
+        if not point then return end
+        -- Offsets are in the frame's own units.
+        local ratio = UIParent:GetEffectiveScale() / target:GetEffectiveScale()
+        target:ClearAllPoints()
+        target:SetPoint(point, rel or UIParent, relPoint or point, (x or 0) - sx * ratio, (y or 0) - sy * ratio)
+    end)
+end

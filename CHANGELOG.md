@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.4.8 (2026-12-21)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.8 covers the base add-ons (retail and WoW Forever). The voice packs stay on 6.4.5.
+
+### Add-on
+
+- Moving the speech bar, subtitles or lore banner now shows a guide grid: the centre of the screen, plus lines at the quarters across and the thirds down. A line lights up gold when the frame's centre is on it, and the frame snaps to it when you let go. Hold Shift as you let go to place it freely. Thanks to WheresWallz for the idea.
+- You can switch the grid off in /ss > Advanced ("Guide grid when moving"). It is on by default.
+
 ## 6.4.7 (2026-12-20)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
