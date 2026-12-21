@@ -187,6 +187,7 @@ local function MissingPackNames()
         for _, part in ipairs(row.parts) do
             if not part.installed then
                 missing[#missing + 1] = row.label .. (part.label and (" " .. part.label) or "")
+                    .. (row.optional and " (optional)" or "")
             end
         end
     end

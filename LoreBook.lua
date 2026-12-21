@@ -26,7 +26,7 @@ local TELLER = "Told by the narrator"
 local HIDDEN = "This page is not written yet. Travel there to hear its story."
 local HIDDEN_BOSS = "This page is not written yet. Meet this foe to hear its story."
 local EMPTY = "No stories here yet. The SpeakStone Lore pack adds the stories of zones, areas, dungeons, raids and "
-    .. "their bosses."
+    .. "their bosses. It is a free, optional download: /ss > Voice packs has the link."
 local CHOOSE = { places = "Choose a place on the left, or press Where I am.",
                  dungeons = "Choose a dungeon, a raid or a boss on the left." }
 local TITLES = { places = "Places", dungeons = "Dungeons & bosses" }

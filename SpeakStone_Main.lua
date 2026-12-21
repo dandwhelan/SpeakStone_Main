@@ -1564,7 +1564,9 @@ end
 -- by self-registration or the legacy OptionalDeps load above.
 local function HasAnyAudioPack()
     for packName in pairs(addon.soundSources) do
-        if packName ~= addonName then
+        -- The base add-on's own entry is keyed "SpeakStone_Main" in both games; Forever's folder name is another, so
+        -- a Forever player with no packs was never told (2026-12-21).
+        if packName ~= addonName and packName ~= "SpeakStone_Main" then
             return true
         end
     end
@@ -1636,22 +1638,37 @@ StaticPopupDialogs["SPEAKSTONE_NEW_AUDIO_PACK_PROMPT"] = {
 
 -- The Lore pack (owner 2026-12-10: "lore isnt essential but alert players just the one of the new addon and say what
 -- it does"): told once ever (lorePackNewsShown), only to a player without it, retail and Forever alike. Public wording.
-local LORE_PACK_NEWS_TEXT = "New optional extra: SpeakStone Lore\n\n"
+local function LorePackName()
+    return addon.IS_FOREVER and "SpeakStone_Forever_Pack_Lore" or "SpeakStone_Pack_Lore"
+end
+-- Its name and page on CurseForge, for every place that says it is missing (settings, Journal, welcome window).
+function addon.LorePackInfo()
+    if addon.IS_FOREVER then
+        return "SpeakStone Forever Lore Voices", "https://www.curseforge.com/wow/addons/speakstone-forever-lore-voices"
+    end
+    return "SpeakStone Lore Voices", "https://www.curseforge.com/wow/addons/speakstone-lore-voices"
+end
+function addon.HasLorePack()
+    return (addon.soundSources and addon.soundSources[LorePackName()] ~= nil) or false
+end
+
+local LORE_PACK_NEWS_TEXT = "New optional extra: the SpeakStone Lore pack\n\n"
     .. "A storyteller tells the story of each zone, area, dungeon and boss the first time you arrive, and the Journal's "
     .. "Lore book plays any story again.\n\n"
     .. "Choose which stories play in Settings > Zone lore: switch Zones, Areas, Dungeons and Bosses on or off, "
     .. "and set the gap between area stories.\n\n"
-    .. "Install \"SpeakStone Lore\" from CurseForge if you'd like it; SpeakStone works just the same without it."
+    .. "Install \"%s\" from CurseForge if you'd like it; SpeakStone works just the same without it."
 
 StaticPopupDialogs["SPEAKSTONE_LORE_PACK_NEWS"] = {
     text = LORE_PACK_NEWS_TEXT .. "\n\nPress Ctrl+C to copy the link:",
     button1 = OKAY,
     hasEditBox = true,
-    editBoxWidth = 320,
+    editBoxWidth = 360,
     OnShow = function(self)
         local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
         if editBox then
-            editBox:SetText(CURSEFORGE_URL)
+            local _, url = addon.LorePackInfo()
+            editBox:SetText(url)
             editBox:HighlightText()
             editBox:SetFocus()
         end
@@ -1664,23 +1681,20 @@ StaticPopupDialogs["SPEAKSTONE_LORE_PACK_NEWS"] = {
     preferredIndex = 3,
 }
 
-local function LorePackName()
-    return addon.IS_FOREVER and "SpeakStone_Forever_Pack_Lore" or "SpeakStone_Pack_Lore"
-end
-
 -- Returns true when it showed the popup. A player who has the pack never sees it, and the flag is saved so a later
 -- uninstall does not bring it up either.
 local function ShowLorePackNewsOnce()
     if SpeakStone_MainDB.lorePackNewsShown then return false end
-    if addon.soundSources and addon.soundSources[LorePackName()] ~= nil then
+    if addon.HasLorePack() then
         SpeakStone_MainDB.lorePackNewsShown = true
         return false
     end
     SpeakStone_MainDB.lorePackNewsShown = true
-    print("|cff33ff99SpeakStone:|r New optional extra: SpeakStone Lore, a told story for each zone, area, dungeon and "
-        .. "boss when you arrive (turn each kind on or off in Settings > Zone lore). Install \"SpeakStone Lore\" "
-        .. "from CurseForge: " .. CURSEFORGE_URL)
-    StaticPopup_Show("SPEAKSTONE_LORE_PACK_NEWS")
+    local title, url = addon.LorePackInfo()
+    print("|cff33ff99SpeakStone:|r New optional extra: the Lore pack, a told story for each zone, area, dungeon and "
+        .. "boss when you arrive (turn each kind on or off in Settings > Zone lore). Install \"" .. title
+        .. "\" from CurseForge: " .. url)
+    StaticPopup_Show("SPEAKSTONE_LORE_PACK_NEWS", title)
     return true
 end
 addon.ShowLorePackNewsOnce = ShowLorePackNewsOnce
@@ -2438,6 +2452,7 @@ function addon.PlayNextQueued()
     nextSound.endTimer = nil
     nextSound.nextSoundTimer = nil
     addon.activeSound = nextSound
+    if nextSound.onStart then nextSound.onStart() end
     DoPlaySound(nextSound)
     return true
 end
@@ -2463,6 +2478,7 @@ function addon.PlayPreviousQueued()
     previous.endTimer = nil
     previous.nextSoundTimer = nil
     addon.activeSound = previous
+    if previous.onStart then previous.onStart() end
     DoPlaySound(previous)
     return true
 end
@@ -2771,7 +2787,12 @@ function addon.CaptureQuestText(questID, textType)
         title = ReadText(GetTitleText)
     end
     if not text and textType == "description" then
-        text = ReadText(GetQuestLogQuestText)
+        -- The log hands over the text of the quest selected in it, whichever that is: a quest played from the
+        -- tracker showed the selected one's words (2026-12-21).
+        local selected = C_QuestLog and C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest()
+        if not IsSecret(selected) and (selected == nil or selected == questID) then
+            text = ReadText(GetQuestLogQuestText)
+        end
     end
     -- No window to read (the line started with no giver window open, e.g. from the
     -- quest log or tracker): the text the clip was voiced from, shipped in QuestTexts.lua.
@@ -2838,14 +2859,15 @@ local function IsWordByte(b)
     return b ~= nil and (b >= 128 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
         or (b >= 48 and b <= 57) or b == 95)
 end
-local function ReplaceWholeWord(text, word, replacement)
+local function ReplaceWholeWord(text, word, replacement, isLetterAt)
+    isLetterAt = isLetterAt or function(t, i) return IsWordByte(t:byte(i)) end
     local wordLen = #word
     if wordLen == 0 then return text end
     local out, pos, last = nil, 1, 1
     while true do
         local s, e = text:find(word, pos, true)
         if not s then break end
-        if not IsWordByte(text:byte(s - 1)) and not IsWordByte(text:byte(e + 1)) then
+        if not (s > 1 and isLetterAt(text, s - 1)) and not isLetterAt(text, e + 1) then
             out = out or {}
             out[#out + 1] = text:sub(last, s - 1)
             out[#out + 1] = replacement
@@ -3268,35 +3290,115 @@ local function LocaleTexts()
     return t
 end
 
+-- Is the character at byte i a letter that would make the word next to it a longer one? IsWordByte counts every byte
+-- >= 128, so the Chinese comma, a Korean particle or the French space before "!" next to "$n" stopped the player's name
+-- from ever being put back: about 2,000 Chinese greetings never matched (2026-12-21). Here only the alphabets that
+-- write words apart count (accented Latin, Greek, Cyrillic: UTF-8 lead bytes C3-D4, not the signs C3 97 and C3 B7).
+-- Look-ups in the client's own language only; the harvester and the English texts keep IsWordByte.
+local function LocaleLetterAt(text, i)
+    local b = text:byte(i)
+    if not b or b < 128 then
+        return IsWordByte(b)
+    end
+    local s = i
+    while s > 1 and b >= 128 and b < 192 do
+        s = s - 1
+        b = text:byte(s)
+    end
+    if b == 195 then
+        local c = text:byte(s + 1)
+        return c ~= 151 and c ~= 183
+    end
+    return b > 195 and b <= 212
+end
+
+-- The word with a lower-case first letter: ASCII, or Cyrillic (Lua's lower() is ASCII-only).
+local function LowerFirst(word)
+    local a, b = word:byte(1, 2)
+    if a == 208 and b and b >= 144 and b <= 159 then          -- U+0410..U+041F
+        return string.char(208, b + 32) .. word:sub(3)
+    elseif a == 208 and b and b >= 160 and b <= 175 then      -- U+0420..U+042F
+        return string.char(209, b - 32) .. word:sub(3)
+    end
+    return word:sub(1, 1):lower() .. word:sub(2)
+end
+
+-- Russian declines the name, class and race inside a sentence, so the live word is not the one UnitClass gives. Any
+-- ending (up to three letters) on the word's stem is put back to the token.
+local RU_ENDINGS = { ["\208\176"] = true, ["\208\181"] = true, ["\208\184"] = true, ["\208\185"] = true,
+    ["\208\190"] = true, ["\209\131"] = true, ["\209\139"] = true, ["\209\140"] = true, ["\209\142"] = true,
+    ["\209\143"] = true }
+local function SwapDeclined(text, word, token)
+    if #word < 6 or word:byte(1) < 208 or word:byte(1) > 209 then
+        return text
+    end
+    local stem = RU_ENDINGS[word:sub(-2)] and word:sub(1, -3) or word
+    local out, last, pos = {}, 1, 1
+    while true do
+        local s, e = text:find(stem, pos, true)
+        if not s then break end
+        local stop = e
+        for _ = 1, 3 do
+            local b = text:byte(stop + 1)
+            if b ~= 208 and b ~= 209 then break end
+            stop = stop + 2
+        end
+        if not (s > 1 and LocaleLetterAt(text, s - 1)) and not LocaleLetterAt(text, stop + 1) then
+            out[#out + 1] = text:sub(last, s - 1)
+            out[#out + 1] = token
+            last = stop + 1
+        end
+        pos = stop + 1
+    end
+    out[#out + 1] = text:sub(last)
+    return table.concat(out)
+end
+
 -- A word swapped back to its token, whole words only, as written and with a lower-case first letter (a class or race
--- name inside a sentence: French "guerrier", where UnitClass gives "Guerrier"). Lua's lower() is ASCII-only, so a
--- name starting with a non-ASCII letter is tried as written only.
+-- name inside a sentence: French "guerrier", where UnitClass gives "Guerrier"); in Russian in any case ending.
 local function SwapWordBack(text, word, token)
     if type(word) ~= "string" or word == "" or IsSecret(word) then
         return text
     end
-    text = ReplaceWholeWord(text, word, token)
-    local lowered = word:sub(1, 1):lower() .. word:sub(2)
+    local lowered = LowerFirst(word)
+    text = ReplaceWholeWord(text, word, token, LocaleLetterAt)
     if lowered ~= word then
-        text = ReplaceWholeWord(text, lowered, token)
+        text = ReplaceWholeWord(text, lowered, token, LocaleLetterAt)
+    end
+    if GetLocale() == "ruRU" and not word:find(" ", 1, true) then
+        text = SwapDeclined(text, word, token)
+        if lowered ~= word then
+            text = SwapDeclined(text, lowered, token)
+        end
     end
     return text
 end
 
--- The hashes to look the live text up by: as shown, then with the class word, the race word, and both as tokens.
+-- The hashes to look the live text up by: with the player's name as a token, then also the class word, the race word,
+-- and both; then the same with the name left alone (a name that is also a word of the line, common in Chinese).
 local function LocaleTextHashes(liveText)
     if type(liveText) ~= "string" or IsSecret(liveText) or liveText == "" then
         return nil
     end
-    local text = liveText
+    -- The spaces by name, not %s: under some C locales %s takes in byte 160, which is part of many UTF-8 letters.
+    local plain = liveText:gsub('"', "'"):gsub("[ \t\r\n\v\f]+", " "):gsub("^ ", ""):gsub(" $", "")
     local name = UnitName("player")
+    local named = plain
     if type(name) == "string" and name ~= "" and not IsSecret(name) then
-        text = ReplaceWholeWord(text, name, "$n")
+        named = ReplaceWholeWord(plain, name, "$n", LocaleLetterAt)
+        if GetLocale() == "ruRU" then
+            named = SwapDeclined(named, name, "$n")
+        end
     end
-    text = text:gsub('"', "'"):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
     local className, raceName = UnitClass("player"), UnitRace("player")
-    local withClass = SwapWordBack(text, className, "$c")
-    local forms = { text, withClass, SwapWordBack(text, raceName, "$r"), SwapWordBack(withClass, raceName, "$r") }
+    local forms = {}
+    for _, text in ipairs({ named, plain }) do
+        local withClass = SwapWordBack(text, className, "$c")
+        forms[#forms + 1] = text
+        forms[#forms + 1] = withClass
+        forms[#forms + 1] = SwapWordBack(text, raceName, "$r")
+        forms[#forms + 1] = SwapWordBack(withClass, raceName, "$r")
+    end
     local hashes, seen = {}, {}
     for _, form in ipairs(forms) do
         if not seen[form] then
@@ -3965,23 +4067,16 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
             soundData.text = t
         end
     end
-    if queueing then
-        -- Same queue handling as quest lines: counter, duplicate check, the speech bar told.
-        EnqueueSpeech(soundData)
-        DebugPrint("SpeakStone: queued item " .. (itemID and ("item " .. itemID) or ("'" .. itemLink .. "'")) .. " (page " .. page .. ")")
-        return true
-    end
-
-    -- Clear current sound but preserve the quest queue
-    StopCurrentSound(true)
-    addon.activeSound = soundData
-    DebugPrint("SpeakStone: playing " .. (itemID and ("item " .. itemID) or ("'" .. itemLink .. "'")) .. " (page " .. page .. ")")
-
     -- Read the whole book: when this page ends on its own, the next page
     -- follows. The chain stops at the first page with no audio, or as soon
     -- as anything else replaces this clip (StopCurrentSound never calls
-    -- onFinished).
-    bookReading = { link = itemLink, page = page }
+    -- onFinished). onStart marks this book as the one being read, also when
+    -- the page waited in the quest queue first: until 2026-12-21 a queued
+    -- book had neither and stopped after page 1.
+    soundData.onStart = function()
+        bookReading = { link = itemLink, page = page }
+        if UpdateBookButton then UpdateBookButton() end
+    end
     if SpeakStone_MainDB.keepReadingBooks ~= false then
         soundData.onFinished = function()
             if bookReading and bookReading.link == itemLink and bookReading.page == page then
@@ -3995,6 +4090,19 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
             end
         end
     end
+    if queueing then
+        -- Same queue handling as quest lines: counter, duplicate check, the speech bar told.
+        EnqueueSpeech(soundData)
+        DebugPrint("SpeakStone: queued item " .. (itemID and ("item " .. itemID) or ("'" .. itemLink .. "'")) .. " (page " .. page .. ")")
+        return true
+    end
+
+    -- Clear current sound but preserve the quest queue
+    StopCurrentSound(true)
+    addon.activeSound = soundData
+    DebugPrint("SpeakStone: playing " .. (itemID and ("item " .. itemID) or ("'" .. itemLink .. "'")) .. " (page " .. page .. ")")
+
+    soundData.onStart()
 
     -- Same autoplay delay as the quest path above -- this was missing here,
     -- so item/book narration always started instantly regardless of the

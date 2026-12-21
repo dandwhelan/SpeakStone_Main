@@ -1,5 +1,23 @@
 # Changelog
 
+## 6.4.10 (2026-12-21)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.10 covers the base add-ons (retail and WoW Forever). The voice packs stay on 6.4.5.
+
+### Add-on
+
+- The optional Lore pack is easier to find. It tells the story of each zone, area, dungeon and boss when you arrive. If you don't have it, SpeakStone now lists it as a missing pack (marked optional) in /ss, in the Journal's Voice packs list and in the welcome window, with a link to copy.
+- It is a free download on CurseForge: "SpeakStone Lore Voices" for retail, "SpeakStone Forever Lore Voices" for WoW Forever. Quests, books and greetings work just the same without it.
+
+### Fixed
+
+- Chinese, Korean, Russian and French game clients: greetings that mention your character's name, class or race now play. Before, most of them stayed silent.
+- A book opened while a quest line is still playing now reads all its pages, not only the first.
+- A quest played from the quest tracker now shows its own words on the speech bar, not those of the quest selected in your log.
+- WoW Forever: a player with no voice packs installed is now told where to get them.
+
 ## 6.4.9 (2026-12-21)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

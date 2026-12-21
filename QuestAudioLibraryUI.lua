@@ -734,7 +734,7 @@ function addon.GuidePackRows(installedPacks)
                     row.clips = row.clips + clips
                 end
             end
-            -- An optional extra (the Lore pack): listed, never counted in "N of M installed" nor shown as missing.
+            -- An optional extra (the Lore pack): listed as missing (optional), never counted in "N of M installed".
             for _, short in ipairs(family.optional or {}) do
                 local name = family.prefix .. short
                 seen[name] = true
@@ -1228,15 +1228,14 @@ local function BuildUI()
                 end
                 local all, none = data.have == data.total, data.have == 0
                 local extra = data.optional and data.parts[1] and data.parts[1].installed
-                row.icon:SetTexture(data.optional and (extra and TICK or PARTIAL) or all and TICK or (none and CROSS or PARTIAL))
+                row.icon:SetTexture(data.optional and (extra and TICK or CROSS) or all and TICK or (none and CROSS or PARTIAL))
                 row.name:SetText(data.label)
                 row.name:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
                 local parts = {}
                 if data.optional then
-                    -- Optional: never "missing". Not installed says what it adds.
-                    local dim = string.format("|cff%02x%02x%02x", ui.dim[1] * 255, ui.dim[2] * 255, ui.dim[3] * 255)
+                    -- Optional: missing, and what it adds.
                     parts[1] = extra and (good .. "Installed|r")
-                        or (dim .. "Optional extra: a told story for zones, areas, dungeons and bosses|r")
+                        or (bad .. "Missing (optional): stories of zones, areas, dungeons and bosses|r")
                 elseif #data.parts > 1 or (data.parts[1] and data.parts[1].label) then
                     for _, part in ipairs(data.parts) do
                         local name = part.label or "Installed"

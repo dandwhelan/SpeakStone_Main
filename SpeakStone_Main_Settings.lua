@@ -76,8 +76,9 @@ StaticPopupDialogs["SPEAKSTONE_CONFIRM_CLEAR_HARVEST"] = {
     preferredIndex = 3,
 }
 
--- Every pack a complete install has, per family. optional: packs listed on the Voice packs tab as an extra, never
--- counted or reported as missing (owner 2026-12-10: "lore isnt essential").
+-- Every pack a complete install has, per family. optional: the Lore pack, not needed for quests, books or greetings
+-- (owner 2026-12-10: "lore isnt essential") but reported as missing, marked optional (owner 2026-12-21: "flag it as
+-- missing add-on pack").
 local EXPECTED_PACK_FAMILIES = {
     {
         prefix = "SpeakStone_Pack_",
@@ -118,8 +119,46 @@ local function MissingPacks(installedPacks)
     return missing
 end
 
+-- The Lore pack is not installed (LorePackInfo / HasLorePack: SpeakStone_Main.lua).
+local function LoreMissing()
+    return addon.HasLorePack ~= nil and not addon.HasLorePack()
+end
+
+-- The state of the voice packs in words: the sidebar button, its tooltip, the line on Home and Voice packs, and
+-- whether nothing is missing.
+function addon.VoicePackStatus(packs, clips, quests)
+    if clips == 0 then
+        return "No voice packs", "No voice packs are installed yet. Click to see where to get them.",
+            "No voice packs are installed yet, so nothing can be read aloud. Get them below.", false
+    end
+    local missing = MissingPacks(packs or {})
+    local lore = LoreMissing()
+    if #missing == 0 and not lore then
+        return "All voice packs", string.format("%d clips across %d quests.\nEvery voice pack is installed.", clips, quests),
+            string.format("Every voice pack is installed: %d voiced lines across %d quests.", clips, quests), true
+    end
+    local tip = string.format("%d clips across %d quests.", clips, quests)
+    local line = string.format("%d voiced lines across %d quests.", clips, quests)
+    if #missing > 0 then
+        local names = table.concat(missing, ", ")
+        tip = tip .. "\nMissing: " .. names
+        line = line .. string.format(" Missing: %s, so %s stay silent.", names, #missing == 1 and "its lines" or "their lines")
+    end
+    if lore then
+        tip = tip .. "\nMissing (optional): Lore, the stories of zones, areas, dungeons and bosses. Click for the link."
+        line = line .. " Missing (optional): the Lore pack, the stories of zones, areas, dungeons and bosses."
+    end
+    local n = #missing + (lore and 1 or 0)
+    local pill = #missing == 0 and "Lore pack missing" or (n .. " voice pack" .. (n == 1 and "" or "s") .. " missing")
+    return pill, tip, line, false
+end
+
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.10", "2026-12-21", {
+        "The optional Lore pack tells the story of each zone, area, dungeon and boss as you arrive. If you don't have it, /ss > Voice packs now shows it as missing, with the link to get it. Everything else works the same without it.",
+        "Chinese, Korean, Russian and French clients: greetings that mention your name, class or race now play.",
+        "A book opened during a quest line reads all its pages, and a quest played from the tracker shows its own words." } },
     { "6.4.9", "2026-12-21", {
         "The guide grid for moving the speech bar, subtitles or lore banner can be set up your way: colour, line thickness, columns and rows. In /ss > Advanced, click \"Show grid options\"." } },
     { "6.4.8", "2026-12-21", {
@@ -816,6 +855,23 @@ function SpeakStone:CreateWindow()
         return -y + 12
     end
 
+    -- "The Lore pack is missing" with its link to copy: the rows show only while it is not installed.
+    local function LoreMissingRows(p)
+        local title, url = "SpeakStone Lore Voices", ""
+        if addon.LorePackInfo then title, url = addon.LorePackInfo() end
+        local head = MakeHeader(p, "Missing: the Lore pack (optional)")
+        local note = MakeNote(p, "A storyteller tells the story of each zone, area, dungeon and boss when you arrive. A free download, \""
+            .. title .. "\" on CurseForge; quests, books and greetings work the same without it. Ctrl+C copies the link:",
+            "GameFontHighlight")
+        local link = CreateFrame("Frame", nil, p)
+        link:SetSize(CONTENT_WIDTH, 28)
+        UIK.CopyBox(link, url, 460):SetPoint("LEFT", 2, 0)
+        Index(link, "Get the Lore pack", "download install optional missing stories curseforge")
+        link.height = 30
+        return { frame = head, when = LoreMissing }, { frame = note, when = LoreMissing },
+            { frame = link, when = LoreMissing, reveal = true }
+    end
+
     local function FinishPage(rows)
         local page = buildingPage
         pageRelayout[page] = function() return LayoutRows(rows, -2) end
@@ -1365,6 +1421,7 @@ function SpeakStone:CreateWindow()
     do
         local p = NewPage()
         local rTitle = MakePageTitle(p)
+        local loreHead, loreNote, loreLink = LoreMissingRows(p)
         local hLore = MakeHeader(p, "When you arrive",
             "Voiced stories of zones, areas, dungeons and bosses (Lore pack), told the first time you find each place.")
         local rLoreBanner = MakeCheckPair(p, { option = "zoneLoreBanner", label = "Show a banner when entering a new zone",
@@ -1406,7 +1463,7 @@ function SpeakStone:CreateWindow()
                   end
               end },
         })
-        FinishPage({ rTitle, hLore, rLoreBanner, rLoreNarrate, rLoreRepeat, rLoreGap, rLoreMotion, rLorePlate, 12, hBook, rLoreBtns })
+        FinishPage({ rTitle, loreHead, loreNote, loreLink, hLore, rLoreBanner, rLoreNarrate, rLoreRepeat, rLoreGap, rLoreMotion, rLorePlate, 12, hBook, rLoreBtns })
     end
 
     -- ======================================================================
@@ -1516,6 +1573,7 @@ function SpeakStone:CreateWindow()
             { label = "Browse in the Journal", w = 170, onClick = function() OpenAudioLibraryUI("packs") end,
               tooltip = "Every pack, what it holds, and which are missing." },
         })
+        local loreHead, loreNote, loreLink = LoreMissingRows(p)
         local hGet = MakeHeader(p, "Get the rest")
         local rGet = MakeNote(p, "Voice packs are separate downloads, one per expansion, from the same place you got SpeakStone, or from the website:")
         local rUrl = CreateFrame("Frame", nil, p)
@@ -1528,7 +1586,7 @@ function SpeakStone:CreateWindow()
         local rMissingIcon = MakeCheckPair(p, { option = "showMissingVoiceIcon", label = "Show a muted speaker when a passage has no voice yet",
             tooltip = "A small muted speaker beside Read Quest when a passage has no voice.",
             onChange = function() if addon.UpdateMissingVoiceIcons then addon.UpdateMissingVoiceIcons() end end }, nil)
-        FinishPage({ rTitle, hPacks, rPackStatus, rPackBtns, 12, hGet, rGet, rUrl, 12, hIcon, rMissingIcon })
+        FinishPage({ rTitle, hPacks, rPackStatus, rPackBtns, 12, loreHead, loreNote, loreLink, 12, hGet, rGet, rUrl, 12, hIcon, rMissingIcon })
     end
 
     -- ======================================================================
@@ -1843,22 +1901,9 @@ function SpeakStone:CreateWindow()
 
         if addon.GetInstalledAudioSummary then
             local packs, clips, quests = addon.GetInstalledAudioSummary()
-            local missing = MissingPacks(packs or {})
-            local packLine
-            if clips == 0 then
-                packsPill:SetText(bad .. "No voice packs|r")
-                packsTooltip = "No voice packs are installed yet. Click to see where to get them."
-                packLine = "No voice packs are installed yet, so nothing can be read aloud. Get them below."
-            elseif #missing == 0 then
-                packsPill:SetText(good .. "All voice packs|r")
-                packsTooltip = string.format("%d clips across %d quests.\nEvery voice pack is installed.", clips, quests)
-                packLine = string.format("Every voice pack is installed: %d voiced lines across %d quests.", clips, quests)
-            else
-                packsPill:SetText(bad .. #missing .. " voice pack" .. (#missing == 1 and "" or "s") .. " missing|r")
-                packsTooltip = string.format("%d clips across %d quests.\nMissing: %s", clips, quests, table.concat(missing, ", "))
-                packLine = string.format("%d voiced lines across %d quests. Missing: %s, so %s stay silent.",
-                    clips, quests, table.concat(missing, ", "), #missing == 1 and "its lines" or "their lines")
-            end
+            local pill, tip, packLine, ok = addon.VoicePackStatus(packs, clips, quests)
+            packsPill:SetText((ok and good or bad) .. pill .. "|r")
+            packsTooltip = tip
             if rPackStatus then rPackStatus.text:SetText(packLine) end
             if frame.homePacksLine then frame.homePacksLine.text:SetText("Voice packs: " .. packLine) end
         end
