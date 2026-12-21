@@ -497,6 +497,12 @@ local defaultSettings = {
     showKTTrackerButton = true,
     -- A 4 x 3 guide grid while the speech bar, subtitles or lore banner is dragged, snapping to its lines (UIKit.lua).
     dragGrid = true,
+    -- Its look (Settings > Advanced): columns across, rows down, line width in pixels, and a colour key
+    -- (addon.GridColours, or "custom" with dragGridColourCustom).
+    dragGridCols = 4,
+    dragGridRows = 3,
+    dragGridWidth = 2,
+    dragGridColour = "white",
     -- Optional Report button on the speech frame and quest window to flag a
     -- line (wrong voice, audio glitch, pronunciation) into your capture export.
     showReportButton = false,

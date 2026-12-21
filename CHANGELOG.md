@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.4.9 (2026-12-21)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.9 covers the base add-ons (retail and WoW Forever). The voice packs stay on 6.4.5.
+
+### Add-on
+
+- The guide grid shown while you move the speech bar, subtitles or lore banner can now be set up your way: pick its colour, the thickness of its lines, and how many columns and rows it has (1 to 12 each). The frame snaps to the lines you set.
+- Find it in /ss > Advanced under "Guide grid when moving": click "Show grid options". Each change shows the grid for a few seconds.
+
 ## 6.4.8 (2026-12-21)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

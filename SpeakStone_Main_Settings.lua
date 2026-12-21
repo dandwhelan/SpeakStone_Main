@@ -120,6 +120,8 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.9", "2026-12-21", {
+        "The guide grid for moving the speech bar, subtitles or lore banner can be set up your way: colour, line thickness, columns and rows. In /ss > Advanced, click \"Show grid options\"." } },
     { "6.4.8", "2026-12-21", {
         "Moving the speech bar, subtitles or lore banner shows a guide grid, and the frame snaps to the centre or a grid line. Hold Shift to place it freely; switch the grid off in /ss > Advanced." } },
     { "6.4.7", "2026-12-20", {
@@ -1630,9 +1632,48 @@ function SpeakStone:CreateWindow()
               onChange = function()
                   if addon.RefreshKTTracker then addon.RefreshKTTracker() end
                   if addon.RefreshObjectiveTracker then addon.RefreshObjectiveTracker() end
-              end },
-            { option = "dragGrid", label = "Guide grid when moving",
-              tooltip = "While you drag the speech bar, subtitles or lore banner, a grid shows the screen's centre, quarters and thirds, and the frame snaps to a line it is dropped near. Hold Shift while dropping to place it freely." })
+              end }, nil)
+        -- The guide grid shown while the speech bar, subtitles or lore banner is dragged (UIKit.lua). Each change
+        -- shows the grid for a few seconds so the player sees it.
+        local hGrid = MakeHeader(p, "Guide grid when moving")
+        local function PreviewGrid() if UIK.PreviewDragGrid then UIK.PreviewDragGrid(3) end end
+        local rGridOn = MakeCheckPair(p,
+            { option = "dragGrid", label = "Show the grid and snap to it",
+              tooltip = "While you drag the speech bar, subtitles or lore banner, a grid shows the screen's centre and the lines you set below, and the frame snaps to a line it is dropped near. Hold Shift while dropping to place it freely.",
+              onChange = PreviewGrid }, nil)
+        -- The look of the grid is put away until asked for (owner, 2026-12-21: "a bit of a mess"); a search that
+        -- finds one of its rows opens it.
+        local gridOpen = false
+        local function GridShown() return gridOpen or revealPage == activePage end
+        local gridMore = UIK.Button(rGridOn, "Show grid options", 150, 22, function()
+            gridOpen = not GridShown()
+            revealPage = nil
+            RelayoutActive()
+        end)
+        gridMore:SetPoint("RIGHT", rGridOn, "RIGHT", -2, 0)
+        AttachTooltip(gridMore, "Grid options", "Colour, line thickness, and how many columns and rows.")
+        addon.SettingsGridButton = gridMore      -- for the tests
+        function rGridOn:Fit() gridMore:SetText(GridShown() and "Hide grid options" or "Show grid options") end
+        local rGridColour = CreateFrame("Frame", nil, p)
+        rGridColour:SetSize(CONTENT_WIDTH, 28)
+        local gsw = UIK.SwatchRow(rGridColour, "Grid colour", "dragGridColour", addon.GridColours, "white", {
+            "White.", "Colour of the grid lines. The line the frame is on turns gold (white on a gold grid)." }, LABEL_X)
+        gsw:SetPoint("TOPLEFT", 2, -2)
+        Index(rGridColour, "Grid colour", "guide grid colour color lines")
+        rGridColour.height = 30
+        local function GridSlider(option, title, default, min, max, describe, tooltip, keywords)
+            return MakeSliderRow(p, { option = option, title = title, default = default, min = min, max = max, step = 1,
+                low = tostring(min), high = tostring(max), describe = describe, tooltip = tooltip, keywords = keywords })
+        end
+        local rGridWidth = GridSlider("dragGridWidth", "Grid line thickness", 2, 1, 6,
+            function(v) return string.format("Line thickness: %d (centre lines %d)", v, v + 1) end,
+            "How thick the grid lines are. The centre lines are one step thicker.", "guide grid width thick lines")
+        local rGridCols = GridSlider("dragGridCols", "Grid columns", 4, 1, 12,
+            function(v) return v == 1 and "Columns: 1 (centre line only)" or string.format("Columns: %d across", v) end,
+            "How many columns the grid splits the screen into, left to right.", "guide grid columns across wide")
+        local rGridRows = GridSlider("dragGridRows", "Grid rows", 3, 1, 12,
+            function(v) return v == 1 and "Rows: 1 (centre line only)" or string.format("Rows: %d down", v) end,
+            "How many rows the grid splits the screen into, top to bottom.", "guide grid rows down tall")
         local hHouse = MakeHeader(p, "Housekeeping")
         local rForget = MakeButtonRow(p, {
             { label = "Forget the quests I have heard", w = 220, keywords = "reset heard skip",
@@ -1641,7 +1682,10 @@ function SpeakStone:CreateWindow()
                   print("SpeakStone: forgot which quests you have heard. They will be read on their own again.")
               end },
         }, "For \"Skip quests I have already heard\".")
-        FinishPage({ rTitle, hButtons, rAdv1, rAdv2, 12, hHouse, rForget })
+        FinishPage({ rTitle, hButtons, rAdv1, rAdv2, 12, hGrid, rGridOn,
+            { frame = rGridColour, when = GridShown }, { frame = rGridWidth, when = GridShown },
+            { frame = rGridCols, when = GridShown }, { frame = rGridRows, when = GridShown },
+            12, hHouse, rForget })
     end
 
     -- ----------------------------------------------------------------------

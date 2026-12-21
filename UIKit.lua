@@ -1004,27 +1004,68 @@ end
 
 -- Guide grid while a HUD frame is dragged (player request on CurseForge, 2026-12-21: "a guide line that appears
 -- when moving HUD elements around to help center them on the screen"; owner, same day: a 4 x 3 grid, 4 wide and 3
--- down, with thicker lines). Lines at the quarters across and the thirds down, plus the screen's centre lines
--- (drawn stronger). A line turns gold when the frame's centre is within GUIDE_SNAP of it, and a frame dropped there
--- snaps onto it (hold Shift while dropping to place it freely). Nothing exists until the first drag, and the
--- OnUpdate runs only while the grid is shown. Calls are pcall'd: a guide must never stop a drag.
+-- down, with thicker lines; then a thickness, a colour and your own grid numbers in Settings > Advanced). Lines
+-- split the screen into dragGridCols across and dragGridRows down, plus the screen's centre lines (one pixel thicker
+-- and stronger). A line turns lit when the frame's centre is within GUIDE_SNAP of it, and a frame dropped there
+-- snaps onto it (hold Shift while dropping to place it freely). Nothing exists until the first drag or preview, and
+-- the OnUpdate runs only while the grid is shown. Calls are pcall'd: a guide must never stop a drag.
 local GUIDE_SNAP = 16
-local GUIDE_COLS, GUIDE_ROWS = 4, 3
-local GUIDE_CENTRE = { width = 3, idle = { 1, 1, 1, 0.45 } }
-local GUIDE_GRID = { width = 2, idle = { 1, 1, 1, 0.25 } }
-local GUIDE_LIT = { 1, 0.82, 0, 0.95 }
+local GRID_DEFAULTS = { cols = 4, rows = 3, width = 2, colour = "white" }
+local GRID_MIN, GRID_MAX = 1, 12
+local GRID_WIDTH_MIN, GRID_WIDTH_MAX = 1, 6
+local CENTRE_ALPHA, GRID_ALPHA = 0.6, 0.35
+local GUIDE_GOLD = { 1, 0.82, 0 }
 local guides
+local dragTarget, previewUntil   -- the frame being dragged; when a preview ends (kept off the frame)
+
+addon.GridColours = {
+    { key = "white", label = "White", rgb = { 1, 1, 1 } },
+    { key = "gold", label = "Gold", rgb = { 1, 0.82, 0 } },
+    { key = "cyan", label = "Cyan", rgb = { 0.2, 0.9, 1 } },
+    { key = "green", label = "Green", rgb = { 0.3, 1, 0.4 } },
+    { key = "red", label = "Red", rgb = { 1, 0.25, 0.25 } },
+    { key = "magenta", label = "Magenta", rgb = { 1, 0.3, 1 } },
+    { key = "black", label = "Black", rgb = { 0, 0, 0 } },
+}
+
+local function Whole(v, lo, hi, default)
+    v = tonumber(v)
+    if not v then return default end
+    return math.max(lo, math.min(hi, math.floor(v + 0.5)))
+end
+
+-- The grid as the player set it: columns, rows, line width, colour {r, g, b} and the lit colour.
+function UIK.GridSettings()
+    local db = SpeakStone_MainDB or {}
+    local cols = Whole(db.dragGridCols, GRID_MIN, GRID_MAX, GRID_DEFAULTS.cols)
+    local rows = Whole(db.dragGridRows, GRID_MIN, GRID_MAX, GRID_DEFAULTS.rows)
+    local width = Whole(db.dragGridWidth, GRID_WIDTH_MIN, GRID_WIDTH_MAX, GRID_DEFAULTS.width)
+    local key = db.dragGridColour or GRID_DEFAULTS.colour
+    local rgb
+    if key == "custom" and addon.CustomColour then rgb = addon.CustomColour("dragGridColour") end
+    if not rgb then
+        for _, c in ipairs(addon.GridColours) do
+            if c.key == key then rgb = c.rgb end
+        end
+    end
+    rgb = rgb or addon.GridColours[1].rgb
+    -- Lit is gold, or white when the grid itself is gold-ish (it would not show).
+    local lit = GUIDE_GOLD
+    if rgb[1] > 0.8 and rgb[2] > 0.6 and rgb[3] < 0.4 then lit = { 1, 1, 1 } end
+    return cols, rows, width, rgb, lit
+end
 
 -- Where the lines are, as offsets from the screen's centre in UIParent units: across (vertical lines) and up/down.
-local function GuideLines()
+-- The centre comes first in each list.
+local function GuideLines(cols, rows)
     local w, h = UIParent:GetWidth(), UIParent:GetHeight()
     local xs, ys = { 0 }, { 0 }
-    for k = 1, GUIDE_COLS - 1 do
-        local x = (k / GUIDE_COLS - 0.5) * w
+    for k = 1, cols - 1 do
+        local x = (k / cols - 0.5) * w
         if math.abs(x) > 0.5 then xs[#xs + 1] = x end
     end
-    for k = 1, GUIDE_ROWS - 1 do
-        local y = (k / GUIDE_ROWS - 0.5) * h
+    for k = 1, rows - 1 do
+        local y = (k / rows - 0.5) * h
         if math.abs(y) > 0.5 then ys[#ys + 1] = y end
     end
     return xs, ys
@@ -1049,35 +1090,47 @@ local function Nearest(list, d)
 end
 
 local function Paint(line, lit)
-    local c = lit and GUIDE_LIT or line.style.idle
-    line:SetColorTexture(c[1], c[2], c[3], c[4])
+    local c = lit and guides.lit or guides.rgb
+    line:SetColorTexture(c[1], c[2], c[3], lit and 0.95 or line.alpha)
 end
 
-local function Line(style, vertical, at)
-    local line = guides:CreateTexture(nil, "OVERLAY")
-    line.style, line.vertical, line.at = style, vertical, at
+-- Lines are kept and reused across drags (a texture cannot be freed).
+local function Line(i, vertical, at, width, alpha)
+    local line = guides.pool[i]
+    if not line then
+        line = guides:CreateTexture(nil, "OVERLAY")
+        guides.pool[i] = line
+    end
+    line.vertical, line.at, line.alpha = vertical, at, alpha
+    line:ClearAllPoints()
     if vertical then
         line:SetPoint("TOP", guides, "TOP", at, 0)
         line:SetPoint("BOTTOM", guides, "BOTTOM", at, 0)
-        line:SetWidth(style.width)
+        line:SetWidth(width)
     else
         line:SetPoint("LEFT", guides, "LEFT", 0, at)
         line:SetPoint("RIGHT", guides, "RIGHT", 0, at)
-        line:SetHeight(style.width)
+        line:SetHeight(width)
     end
+    line:Show()
     guides.lines[#guides.lines + 1] = line
 end
 
--- (Re)made at each drag start, so a changed screen size or UI scale is picked up.
+-- (Re)laid at each drag start or preview, so a changed setting, screen size or UI scale is picked up.
 local function LayGuides()
     if not guides then
         guides = CreateFrame("Frame", nil, UIParent)
         guides:SetAllPoints(UIParent)
         guides:SetFrameStrata("BACKGROUND")
         guides:EnableMouse(false)
-        guides.lines = {}
+        guides.pool, guides.lines = {}, {}
         guides:SetScript("OnUpdate", function(self)
-            local target = self.target
+            if previewUntil and GetTime and GetTime() >= previewUntil then
+                previewUntil = nil
+                self:Hide()
+                return
+            end
+            local target = dragTarget
             if not target then return end
             local dx, dy = CentreOffset(target)
             local nx = dx and Nearest(self.xs, dx)
@@ -1087,25 +1140,48 @@ local function LayGuides()
             end
         end)
     end
-    for _, line in ipairs(guides.lines) do line:Hide() end
+    for _, line in ipairs(guides.pool) do line:Hide() end
     guides.lines = {}
-    guides.xs, guides.ys = GuideLines()
-    for i, x in ipairs(guides.xs) do Line(i == 1 and GUIDE_CENTRE or GUIDE_GRID, true, x) end
-    for i, y in ipairs(guides.ys) do Line(i == 1 and GUIDE_CENTRE or GUIDE_GRID, false, y) end
+    local cols, rows, width, rgb, lit = UIK.GridSettings()
+    guides.rgb, guides.lit = rgb, lit
+    guides.xs, guides.ys = GuideLines(cols, rows)
+    local n = 0
+    for i, x in ipairs(guides.xs) do
+        n = n + 1
+        Line(n, true, x, i == 1 and width + 1 or width, i == 1 and CENTRE_ALPHA or GRID_ALPHA)
+    end
+    for i, y in ipairs(guides.ys) do
+        n = n + 1
+        Line(n, false, y, i == 1 and width + 1 or width, i == 1 and CENTRE_ALPHA or GRID_ALPHA)
+    end
     for _, line in ipairs(guides.lines) do Paint(line, false) end
 end
 
--- Call from OnDragStart, after StartMoving.
 -- Off in Settings > Advanced ("Guide grid when moving"): no grid and no snap.
 local function GridOn()
     return not (SpeakStone_MainDB and SpeakStone_MainDB.dragGrid == false)
 end
 
+-- Call from OnDragStart, after StartMoving.
 function UIK.DragGuidesStart(target)
     if not GridOn() then return end
     pcall(function()
         LayGuides()
-        guides.target = target
+        dragTarget, previewUntil = target, nil
+        guides:Show()
+    end)
+end
+
+-- Shows the grid for a few seconds as it is set (Settings > Advanced), unless a drag is on.
+function UIK.PreviewDragGrid(seconds)
+    if not GridOn() then
+        if guides and not dragTarget then guides:Hide() end
+        return
+    end
+    pcall(function()
+        if dragTarget then return end
+        LayGuides()
+        previewUntil = GetTime and (GetTime() + (seconds or 3)) or nil
         guides:Show()
     end)
 end
@@ -1115,10 +1191,10 @@ end
 function UIK.DragGuidesStop(target)
     pcall(function()
         if not guides then return end
-        local shown = guides:IsShown()
+        local dragging = dragTarget ~= nil
         guides:Hide()
-        guides.target = nil
-        if not shown or not GridOn() then return end
+        dragTarget, previewUntil = nil, nil
+        if not dragging or not GridOn() then return end
         if IsShiftKeyDown and IsShiftKeyDown() then return end
         local dx, dy = CentreOffset(target)
         if not dx then return end

@@ -2940,6 +2940,9 @@ end
 -- A speech-frame option changed (the gear menu, /ss, or the game's
 -- Options page): apply it to the frame now, not on the next clip.
 function addon.SpeechSettingChanged(key)
+    if type(key) == "string" and key:find("^dragGrid") and addon.UIK and addon.UIK.PreviewDragGrid then
+        addon.UIK.PreviewDragGrid(3)
+    end
     if addon.SubtitleSettingChanged then
         addon.SubtitleSettingChanged(key)
     end
