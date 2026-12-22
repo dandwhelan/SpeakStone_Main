@@ -155,6 +155,11 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.5.0", "2026-12-22", {
+        "The biggest voice update in a while: over 18,000 retail lines and 1,500 WoW Forever lines re-recorded, clearer and better acted. Update your voice packs together with this add-on.",
+        "Characters keep one voice across their quests, and lines read by the wrong character are now spoken by the right one.",
+        "Retail: Burning Crusade quests now live in the Burning Crusade pack. Get it if you play through Outland.",
+        "Retail: quests that are no longer in the game have no audio any more. If a quest you can still do has gone silent, please report it." } },
     { "6.4.11", "2026-12-22", {
         "Logging in is a little quicker: the add-on now skips the text it keeps for game languages you don't use.",
         "A quest played from the quest tracker shows its words in your own game language.",

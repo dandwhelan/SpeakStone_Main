@@ -1,5 +1,36 @@
 # Changelog
 
+## 6.5.0 (2026-12-22)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.5.0 covers the base add-ons (retail and WoW Forever) and every voice pack. It is the first voice pack update since 6.4.5, and a big one. Please update the base add-on and all your voice packs together.
+
+### Voices
+
+- Over 18,000 retail lines and 1,500 WoW Forever lines re-recorded. The oldest recordings are replaced with clearer, better acted ones.
+- Characters keep one voice: many who sounded different from one quest to the next, or between retail and WoW Forever, now have the same voice on all their lines.
+- Lines read by the wrong character are now spoken by the right one, among them Arathandris Silversky, Varimathras, Nathanos, Lord Arkkoroc, Jediga, Lord Andestrasz and Soul-Scribe.
+- New voices for several Brokers (Au'manal, Xy'dax, Bounty Hunter Ta'oku, Zo'mezal), gnomes and others whose old voice did not suit them.
+- Around 250 new retail lines and 130 new WoW Forever lines.
+- WoW Forever: characters who called every player by one class or race now say "traveler" or "hero".
+- WoW Forever: clips that only read out a heading, such as "Completion", are gone.
+
+### Voice packs (retail)
+
+- The Burning Crusade pack now holds the Burning Crusade quests. Many of them sat in other packs before; it went from about 1,500 lines to 4,000. If you play through Outland, make sure you have it.
+- Quests that are no longer in the game have no audio any more (about 11,500 lines), so several packs are a smaller download. If a quest you can still do has gone silent, please tell us.
+
+### Add-on: everything since 6.4.5
+
+- Floating text: show the speaker's name and words over the world with no panel. Pick it in /ss > On screen.
+- Game clients in other languages: greetings play the right line and books are read aloud. Greetings that mention your name, class or race now play in Chinese, Korean, Russian and French too.
+- A guide grid when you move the speech bar, subtitles or lore banner, with your choice of colour, line thickness, columns and rows.
+- The optional Lore pack is listed with its link if you don't have it.
+- A book opened during a quest line reads all its pages, and a quest played from the tracker shows its own words.
+- Logging in is a little quicker.
+- New in 6.5.0: the Journal and greeting lists are brought up to date with the new voice packs.
+
 ## 6.4.11 (2026-12-22)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

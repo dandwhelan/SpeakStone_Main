@@ -2700,7 +2700,7 @@ end
 addon.LocaleHash = LocaleHash
 
 local function LocaleTexts()
-    local t = SpeakStone_LocaleTexts
+    local t = _G.SpeakStone_LocaleTexts
     if type(t) ~= "table" or ClientIsEnglish() then
         return nil
     end
