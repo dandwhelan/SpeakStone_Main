@@ -6,10 +6,10 @@
 ## Author: Nerf, SpeakStone@beanw.co.uk
 ## X-Wago-ID: 4N2kQZ6L
 ## X-Curse-Project-ID: 1708764
-## Version: 6.4.10
+## Version: 6.4.11
 ## SavedVariables: SpeakStone_MainDB
 
-## OptionalDeps: SpeakStone_TWW_EN, SpeakStone_TWW_FR, !KalielsTracker, Spoken
+## OptionalDeps: !KalielsTracker, Spoken
 
 # Libraries
 Libs\LibStub\LibStub.lua
@@ -39,6 +39,10 @@ Locales\zhCN.lua
 Locales\zhTW.lua
 VoicedLines.lua
 SpeakStone_Main.lua
+AudioIndex.lua
+PackPrompts.lua
+ServiceGossip.lua
+CaptureExport.lua
 SpokenBridge.lua
 Theme.lua
 Fonts.lua

@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.4.11 (2026-12-22)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+Version 6.4.11 covers the base add-ons (retail and WoW Forever). The voice packs stay on 6.4.5.
+
+### Add-on
+
+- Logging in is a little quicker: the add-on now skips the text it keeps for game languages you don't use.
+- The old "SpeakStone_TWW_EN" and "SpeakStone_TWW_FR" packs no longer play. If you still use one, install the War Within voice pack instead.
+- The add-on's main file was split into smaller parts. Nothing changes in how it works. Restart the game after updating, because there are new files.
+
+### Fixed
+
+- A quest played from the quest tracker shows its words in your own game language.
+- If you only have the Lore pack, SpeakStone now tells you where to get the voice packs.
+
 ## 6.4.10 (2026-12-21)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

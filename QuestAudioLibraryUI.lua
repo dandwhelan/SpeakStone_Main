@@ -367,7 +367,7 @@ local function BuildBooks(raw)
 end
 addon.GuideBuildBooks = BuildBooks
 
--- The book clips of every installed pack, without the quest and greeting index (SpeakStone_Main.lua's is some 15 MB
+-- The book clips of every installed pack, without the quest and greeting index (AudioIndex.lua's is some 15 MB
 -- with a full pack set, and the Books section needs none of it). nil when the packs' tables are not to hand.
 local function WalkBooks()
     if type(addon.soundSources) ~= "table" then return nil end
@@ -1481,7 +1481,7 @@ local function BuildUI()
     end
 
     -- The per-quest index is built once for the whole addon, in
-    -- SpeakStone_Main.lua, because the settings dashboard needs a walk over
+    -- AudioIndex.lua, because the settings dashboard needs a walk over
     -- the same packs to count clips. This used to repeat that walk with its
     -- own string match per clip -- tens of thousands of them -- for an answer
     -- the other pass had already worked out.
@@ -1567,7 +1567,7 @@ local function BuildUI()
         return nil
     end
 
-    -- Lets go of the lists and of SpeakStone_Main.lua's index: on closing, and on turning to a section that needs
+    -- Lets go of the lists and of AudioIndex.lua's index: on closing, and on turning to a section that needs
     -- neither (the lore sections, Voice packs).
     function frame:DropIndex()
         CancelFilter()

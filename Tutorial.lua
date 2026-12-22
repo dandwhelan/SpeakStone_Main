@@ -219,15 +219,6 @@ local function PlayTestClip()
     return false
 end
 
-local function HasAnyAudioPack()
-    for packName, soundLengths in pairs(addon.soundSources or {}) do
-        if packName ~= addonName and type(soundLengths) == "table" and next(soundLengths) then
-            return true
-        end
-    end
-    return false
-end
-
 -- --------------------------------------------------------------------------
 -- Window layout
 -- --------------------------------------------------------------------------
@@ -385,7 +376,7 @@ local function BuildWelcome()
         Place()
 
         local showLink = false
-        if HasAnyAudioPack() then
+        if addon.HasAnyAudioPack and addon.HasAnyAudioPack() then
             local missing, have, total = MissingPackNames()
             if missing and #missing > 0 then
                 status:SetText(Good() .. "Voice packs found" .. (have and total and (": " .. have .. " of " .. total) or "") .. ".|r "

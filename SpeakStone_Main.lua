@@ -91,7 +91,6 @@ local function InvalidateAudioCaches()
         addon.AudioLibraryInvalidate()
     end
 end
-addon.InvalidateAudioCaches = InvalidateAudioCaches
 
 -- Expansion packs are independent addons, and WoW gives no guarantee about
 -- which of two independent addons finishes loading first. A pack that loads
@@ -298,16 +297,6 @@ function addon.ClipNarrated(soundFile, text)
     local read = #addon.SubtitleSentences(addon.SubtitleWords(text, true))
     return read ~= plain and #marks == read - 1
 end
-
--- Legacy mechanism, kept for the existing TWW language packs: explicitly
--- named OptionalDeps that this addon loads and merges itself, rather than
--- the pack registering on its own. New expansion packs should prefer
--- self-registration above; it does not require this addon to know their
--- names in advance.
-local optionalSoundPacks = {
-    "SpeakStone_TWW_EN",
-    "SpeakStone_TWW_FR"
-}
 
 -- Default values for saved settings. SavedVariables are not populated until
 -- ADDON_LOADED fires, so defaults are applied in InitializeAddonDB rather than
@@ -540,7 +529,6 @@ local function AutoPlayAllowed(kind)
     end
     return SpeakStone_MainDB[kind] ~= false
 end
-addon.AutoPlayAllowed = AutoPlayAllowed
 
 -- Defined at the bottom of the file, alongside the rest of the CVar
 -- handling. Declared here so everything in between can reach them, and so
@@ -739,12 +727,6 @@ local function UpdateMinimapButtonVisibility()
 end
 addon.UpdateMinimapButtonVisibility = UpdateMinimapButtonVisibility
 
--- Defined further down, next to the pack-loading it does; declared here so
--- the PLAYER_LOGIN handler below closes over the local rather than looking
--- for a global that no longer exists.
-local DetectSoundPacks
-local PromptForAudioPacksIfMissing
-
 -- Create a frame to listen for the ADDON_LOADED event
 local loadingFrame = CreateFrame("Frame")
 loadingFrame:RegisterEvent("ADDON_LOADED")
@@ -779,8 +761,6 @@ loadingFrame:SetScript("OnEvent", function(self, event, loadedAddonName)
         end
         loadingFrame:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
-        -- All addons should now be loaded, call DetectSoundPacks safely here
-        DetectSoundPacks()
         -- Delayed so late self-registering packs have arrived first.
         -- First start gets the tutorial, whose audio-pack page replaces the
         -- separate popup.
@@ -788,7 +768,9 @@ loadingFrame:SetScript("OnEvent", function(self, event, loadedAddonName)
             if addon.MaybeShowTutorial and addon.MaybeShowTutorial() then
                 return
             end
-            C_Timer.After(2, PromptForAudioPacksIfMissing)
+            C_Timer.After(2, function()
+                if addon.PromptForAudioPacksIfMissing then addon.PromptForAudioPacksIfMissing() end   -- PackPrompts.lua
+            end)
         end)
         -- Held back so it is not lost in the wall of text every other addon
         -- prints at login.
@@ -1235,21 +1217,6 @@ SlashCmdList["SPEAKSTONETOGGLE"] = function()
     print("SpeakStone minimap button: " .. (SpeakStone_MainDB.showMinimapButton and "|cff00ff00shown|r" or "|cffff0000hidden|r"))
 end
 
--- Load one of the legacy named packs and hand back its duration table, along
--- with the folder name the client knows it by -- which is what the sound
--- paths are built from, so it is taken from the client rather than assumed to
--- match the name we asked for.
-local function LoadSoundPackIfAvailable(packName)
-    local name, _, _, loadable = C_AddOns.GetAddOnInfo(packName)
-    if not name or not loadable then
-        return nil
-    end
-    if not C_AddOns.IsAddOnLoaded(packName) and not C_AddOns.LoadAddOn(packName) then
-        return nil
-    end
-    return _G[packName], name
-end
-
 -- addon.soundSources is initialised at file scope, above, so it exists
 -- before ADDON_LOADED fires and a pack that self-registers early has
 -- somewhere to land.
@@ -1262,563 +1229,6 @@ addon.reportedMissing = {}
 -- at the bottom of the file, which made it nil and turned a click with no
 -- panel open into a "concatenate a nil value" error.
 local lastTextType = ""
-
--- Everything derived from the installed packs, from one walk over them.
---
--- Walking every clip in every pack is the single most expensive thing this
--- addon does -- around 34,000 clips with today's packs and growing with every
--- expansion -- and it was being done twice over: once here for the settings
--- dashboard's counts, and again in QuestAudioLibraryUI's own index for the
--- library list, each with its own string match per clip. Both answers come
--- out of the same pass now, and both are dropped together when a pack
--- registers. The two used to derive the quest count with slightly different
--- patterns, so the dashboard and the library could disagree about how many
--- quests were voiced; sharing the pass makes that impossible.
--- A quest's clip types ({ description = true, completion = true }) as one table shared by every quest with the
--- same set: only a handful of sets exist, and a table per quest was 4.6 MB of the Journal's index (2026-12-10).
--- Never written to after the index is built; SharedTypes returns the set with one more type, not a changed one.
-local NO_TYPES = {}
-local typeSets = {}
--- set -> passage -> the set with it added: made once, so the walk over every clip allocates nothing here.
-local typeNext = setmetatable({}, { __mode = "k" })
-local function SharedTypes(types, passage)
-    if types[passage] then
-        return types
-    end
-    local known = typeNext[types]
-    local hit = known and known[passage]
-    if hit then
-        return hit
-    end
-    if not known then
-        known = {}
-        typeNext[types] = known
-    end
-    local names = { passage }
-    for name in pairs(types) do
-        names[#names + 1] = name
-    end
-    table.sort(names)
-    local key = table.concat(names, " ")
-    local set = typeSets[key]
-    if not set then
-        set = {}
-        for _, name in ipairs(names) do
-            set[name] = true
-        end
-        typeSets[key] = set
-    end
-    known[passage] = set
-    return set
-end
-
--- A quest's index entry: { id = <questID> } and nothing else of its own. Its pack and clip types (entry.pack,
--- entry.types) are read through a metatable shared by every quest with the same pack and types, about a hundred of
--- them in all. A table with three fields of its own took 216 bytes, one with one field 96: 34k quests, 4 MB less
--- while the Journal is open (2026-12-10). Readers write entry.pack / entry.types as before; nothing writes them.
-local entryMetas = {}
-local function QuestMeta(packName, types)
-    local byTypes = entryMetas[packName]
-    if not byTypes then
-        byTypes = {}
-        entryMetas[packName] = byTypes
-    end
-    local meta = byTypes[types]
-    if not meta then
-        meta = { __index = { pack = packName, types = types } }
-        byTypes[types] = meta
-    end
-    return meta
-end
-
--- A greeting's index row: npcID and soundFile of its own, variant and pack through a shared metatable (as quest entries:
--- two fields of its own are 136 bytes, four were 216; 17k rows).
-local function GossipRow(npcID, variant, soundFile, packName)
-    local key = "g" .. tostring(variant)
-    local byVariant = entryMetas[packName]
-    if not byVariant then
-        byVariant = {}
-        entryMetas[packName] = byVariant
-    end
-    local meta = byVariant[key]
-    if not meta then
-        meta = { __index = { variant = variant, pack = packName } }
-        byVariant[key] = meta
-    end
-    return setmetatable({ npcID = npcID, soundFile = soundFile }, meta)
-end
-
-local function BuildAudioIndex()
-    local index = addon.audioIndex
-    if index then return index end
-
-    local packs, clips = {}, 0
-    local quests, questCount = {}, 0
-    -- One row per gossip clip rather than grouped by NPC like quests are --
-    -- the Audio Library shows these as a flat browsable list, not a
-    -- per-NPC set of buttons, since a gossip NPC can have anywhere from one
-    -- to several variants and a fixed three-button row layout does not
-    -- generalize to that.
-    local gossip, gossipNPCCount = {}, 0
-    local gossipNPCSeen = {}
-    -- Suppressed clips are correctly voiced and browsable in the Audio
-    -- Library, but never autoplay -- see PlayGossipAudio. That cost is
-    -- invisible by design (an NPC that never speaks looks no different from
-    -- one nobody captured yet), so the settings dashboard surfaces the count
-    -- rather than leaving it to be noticed as silence in-game.
-    local gossipSuppressedClips = 0
-    -- Books (owner, 2026-09-28: a Books tab in the Audio Library that plays
-    -- whole books or single pages). Book clips are "<name>_page<n>.<ext>",
-    -- where <name> is "item<ID>", "item_<title>", "<title>" or
-    -- "<title>_<first words of page 1>"; grouped here by <name>.
-    local books, bookByBase = {}, {}
-    for packName, soundLengths in pairs(addon.soundSources or {}) do
-        if type(soundLengths) == "table" then
-            local packClips = 0
-            for soundFile in pairs(soundLengths) do
-                packClips = packClips + 1
-                -- "<questID>_<passage>.<ext>". Gossip clips are named
-                -- "npc<id>_gossip<n>...", so they never match this pattern.
-                local questID, passage = soundFile:match("^(%d+)_(%a+)%.")
-                local id = questID and tonumber(questID)
-                if id then
-                    local entry = quests[id]
-                    if not entry then
-                        entry = setmetatable({ id = id }, QuestMeta(packName, NO_TYPES))
-                        quests[id] = entry
-                        questCount = questCount + 1
-                    end
-                    -- A new clip type moves the entry to the shared metatable for its pack and the larger set.
-                    local shared = getmetatable(entry).__index
-                    local types = SharedTypes(shared.types, passage)
-                    if types ~= shared.types then
-                        setmetatable(entry, QuestMeta(shared.pack, types))
-                    end
-                else
-                    -- Gossip filenames start with "npc", so the quest
-                    -- pattern above never matches them and we land here.
-                    -- (Until 2026-09-13 this branch sat inside the
-                    -- "if questID" block, so it could never run and the
-                    -- Gossip tab was always empty.)
-                    local npcIDStr, variantStr = soundFile:match("^npc(%d+)_gossip(%d+)%.")
-                    if npcIDStr then
-                        local npcID = tonumber(npcIDStr)
-                        table.insert(gossip, GossipRow(npcID, tonumber(variantStr), soundFile, packName))
-                        if not gossipNPCSeen[npcID] then
-                            gossipNPCSeen[npcID] = true
-                            gossipNPCCount = gossipNPCCount + 1
-                        end
-                        -- Text-matched NPCs are not suppressed: their
-                        -- clips play whenever the live line matches.
-                        if addon.GossipClipAutoplayState(npcID) == "suppressed" then
-                            gossipSuppressedClips = gossipSuppressedClips + 1
-                        end
-                    else
-                        local bookBase, pageStr = soundFile:match("^(.-)_page(%d+)%.")
-                        if bookBase then
-                            local book = bookByBase[bookBase]
-                            if not book then
-                                book = { base = bookBase, pages = {}, pageSeen = {} }
-                                bookByBase[bookBase] = book
-                                table.insert(books, book)
-                            end
-                            local page = tonumber(pageStr)
-                            if not book.pageSeen[page] then
-                                book.pageSeen[page] = true
-                                table.insert(book.pages, page)
-                            end
-                        end
-                    end
-                end
-            end
-            if packClips > 0 then
-                table.insert(packs, { name = packName, clips = packClips })
-                clips = clips + packClips
-            end
-        end
-    end
-    table.sort(packs, function(a, b) return a.name < b.name end)
-    table.sort(gossip, function(a, b)
-        if a.npcID == b.npcID then return a.variant < b.variant end
-        return a.npcID < b.npcID
-    end)
-
-    for _, book in ipairs(books) do
-        table.sort(book.pages)
-        book.pageSeen = nil
-    end
-    table.sort(books, function(a, b) return a.base < b.base end)
-
-    index = {
-        books = books,
-        packs = packs, clips = clips,
-        quests = quests, questCount = questCount,
-        gossip = gossip, gossipNPCCount = gossipNPCCount,
-        gossipSuppressedClips = gossipSuppressedClips,
-    }
-    addon.audioIndex = index
-    return index
-end
-addon.GetAudioIndex = BuildAudioIndex
-
--- The Audio Library owns the full index only while it is open. Holding it
--- for the session cost ~35,000 quest rows (two tables and a string each)
--- plus a row per gossip clip -- most of the addon's memory, measured
--- 2026-09-24 at 26 MB for the base addon -- for a window most players
--- open rarely. The library calls this when it closes.
-function addon.ReleaseAudioIndex()
-    addon.audioIndex = nil
-end
-
--- Counts only, for the settings dashboard. Same walk and same patterns as
--- BuildAudioIndex so the two can never disagree, but nothing per quest
--- survives it: the quest-ID set is local and goes when this returns, and
--- only the handful of numbers is kept.
-local function CountAudio()
-    if addon.audioIndex then
-        local index = addon.audioIndex
-        return index.packs, index.clips, index.questCount, index.gossipSuppressedClips
-    end
-    if addon.audioCounts then
-        local c = addon.audioCounts
-        return c.packs, c.clips, c.questCount, c.gossipSuppressedClips
-    end
-    local packs, clips = {}, 0
-    local questSeen, questCount = {}, 0
-    local suppressed = 0
-    for packName, soundLengths in pairs(addon.soundSources or {}) do
-        if type(soundLengths) == "table" then
-            local packClips = 0
-            for soundFile in pairs(soundLengths) do
-                packClips = packClips + 1
-                local questID = soundFile:match("^(%d+)_%a+%.")
-                local id = questID and tonumber(questID)
-                if id then
-                    if not questSeen[id] then
-                        questSeen[id] = true
-                        questCount = questCount + 1
-                    end
-                else
-                    local npcIDStr = soundFile:match("^npc(%d+)_gossip%d+%.")
-                    if npcIDStr and addon.GossipClipAutoplayState(tonumber(npcIDStr)) == "suppressed" then
-                        suppressed = suppressed + 1
-                    end
-                end
-            end
-            if packClips > 0 then
-                table.insert(packs, { name = packName, clips = packClips })
-                clips = clips + packClips
-            end
-        end
-    end
-    table.sort(packs, function(a, b) return a.name < b.name end)
-    addon.audioCounts = {
-        packs = packs, clips = clips, questCount = questCount,
-        gossipSuppressedClips = suppressed,
-    }
-    return packs, clips, questCount, suppressed
-end
-
--- How much audio is actually installed, and where it came from. The settings
--- panel shows this: "no audio for this quest" and "no packs installed at all"
--- look identical from the player's side otherwise.
-function addon.GetInstalledAudioSummary()
-    local packs, clips, questCount = CountAudio()
-    return packs, clips, questCount
-end
-
--- See the comment on gossipSuppressedClips above: this number only grows,
--- silently, as more gossip gets captured for NPCs already on the dynamic
--- list. The settings dashboard surfaces it so growth is visible.
-function addon.GetSuppressedGossipCount()
-    return (select(4, CountAudio()))
-end
-
--- Function to detect available sound packs
-function DetectSoundPacks()
-    local registered = false
-
-    for _, depName in ipairs(optionalSoundPacks) do
-        -- LoadSoundPackIfAvailable asks the client whether the pack is
-        -- loadable itself; asking here as well meant two GetAddOnInfo calls
-        -- per pack for one answer.
-        local pack, name = LoadSoundPackIfAvailable(depName)
-        if pack then
-            -- Merge rather than replace: overwriting dropped the sounds
-            -- bundled with the base addon, and breaking here meant only
-            -- one language pack could ever be active at a time.
-            addon.soundSources[name or depName] = pack
-            registered = true
-        end
-    end
-
-    -- Once, after the loop. Invalidating per pack threw away an index that
-    -- the next pack in the same loop would only have had to rebuild.
-    if registered then
-        InvalidateAudioCaches()
-    end
-end
-
--- Nudge players with no audio pack installed towards CurseForge. Only the
--- base addon's own entry in soundSources means no pack registered, whether
--- by self-registration or the legacy OptionalDeps load above.
-local function HasAnyAudioPack()
-    for packName in pairs(addon.soundSources) do
-        -- The base add-on's own entry is keyed "SpeakStone_Main" in both games; Forever's folder name is another, so
-        -- a Forever player with no packs was never told (2026-12-21).
-        if packName ~= addonName and packName ~= "SpeakStone_Main" then
-            return true
-        end
-    end
-    return false
-end
-
-local AUDIO_PACK_PROMPT_TEXT = "SpeakStone works better with the audio packs installed.\n\n"
-    .. "Please look on CurseForge to get the Audio packs. They are always being updated and improved."
-addon.AUDIO_PACK_EXTRA_NOTE = ""
-
--- WoW cannot open a browser, so the link sits in a pre-selected edit box
--- the player can Ctrl+C.
-local CURSEFORGE_URL = "https://www.curseforge.com/members/dandwhelan/projects"
-local FOREVER_PACK3_URL = "https://www.curseforge.com/wow/addons/speakstone-forever-audio-pack-3"
-
-StaticPopupDialogs["SPEAKSTONE_AUDIO_PACK_PROMPT"] = {
-    text = AUDIO_PACK_PROMPT_TEXT .. "\n\nPress Ctrl+C to copy the link:",
-    button1 = OKAY,
-    hasEditBox = true,
-    editBoxWidth = 320,
-    OnShow = function(self)
-        local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
-        if editBox then
-            editBox:SetText(CURSEFORGE_URL)
-            editBox:HighlightText()
-            editBox:SetFocus()
-        end
-    end,
-    EditBoxOnEnterPressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    EditBoxOnEscapePressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
-local NEW_AUDIO_PACK_PROMPT_TEXT = "A new audio pack is available!\n\n"
-    .. "SpeakStone Forever Quest Voices - Audio Pack 3 has been released. "
-    .. "Please install it from CurseForge to hear the latest voiced quests and every book and letter (books moved there)."
-
-StaticPopupDialogs["SPEAKSTONE_NEW_AUDIO_PACK_PROMPT"] = {
-    text = NEW_AUDIO_PACK_PROMPT_TEXT .. "\n\nPress Ctrl+C to copy the link:",
-    button1 = OKAY,
-    hasEditBox = true,
-    editBoxWidth = 320,
-    OnShow = function(self)
-        local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
-        if editBox then
-            editBox:SetText(FOREVER_PACK3_URL)
-            editBox:HighlightText()
-            editBox:SetFocus()
-        end
-    end,
-    EditBoxOnEnterPressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    EditBoxOnEscapePressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
--- The Lore pack (owner 2026-12-10: "lore isnt essential but alert players just the one of the new addon and say what
--- it does"): told once ever (lorePackNewsShown), only to a player without it, retail and Forever alike. Public wording.
-local function LorePackName()
-    return addon.IS_FOREVER and "SpeakStone_Forever_Pack_Lore" or "SpeakStone_Pack_Lore"
-end
--- Its name and page on CurseForge, for every place that says it is missing (settings, Journal, welcome window).
-function addon.LorePackInfo()
-    if addon.IS_FOREVER then
-        return "SpeakStone Forever Lore Voices", "https://www.curseforge.com/wow/addons/speakstone-forever-lore-voices"
-    end
-    return "SpeakStone Lore Voices", "https://www.curseforge.com/wow/addons/speakstone-lore-voices"
-end
-function addon.HasLorePack()
-    return (addon.soundSources and addon.soundSources[LorePackName()] ~= nil) or false
-end
-
-local LORE_PACK_NEWS_TEXT = "New optional extra: the SpeakStone Lore pack\n\n"
-    .. "A storyteller tells the story of each zone, area, dungeon and boss the first time you arrive, and the Journal's "
-    .. "Lore book plays any story again.\n\n"
-    .. "Choose which stories play in Settings > Zone lore: switch Zones, Areas, Dungeons and Bosses on or off, "
-    .. "and set the gap between area stories.\n\n"
-    .. "Install \"%s\" from CurseForge if you'd like it; SpeakStone works just the same without it."
-
-StaticPopupDialogs["SPEAKSTONE_LORE_PACK_NEWS"] = {
-    text = LORE_PACK_NEWS_TEXT .. "\n\nPress Ctrl+C to copy the link:",
-    button1 = OKAY,
-    hasEditBox = true,
-    editBoxWidth = 360,
-    OnShow = function(self)
-        local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
-        if editBox then
-            local _, url = addon.LorePackInfo()
-            editBox:SetText(url)
-            editBox:HighlightText()
-            editBox:SetFocus()
-        end
-    end,
-    EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
-    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
--- Returns true when it showed the popup. A player who has the pack never sees it, and the flag is saved so a later
--- uninstall does not bring it up either.
-local function ShowLorePackNewsOnce()
-    if SpeakStone_MainDB.lorePackNewsShown then return false end
-    if addon.HasLorePack() then
-        SpeakStone_MainDB.lorePackNewsShown = true
-        return false
-    end
-    SpeakStone_MainDB.lorePackNewsShown = true
-    local title, url = addon.LorePackInfo()
-    print("|cff33ff99SpeakStone:|r New optional extra: the Lore pack, a told story for each zone, area, dungeon and "
-        .. "boss when you arrive (turn each kind on or off in Settings > Zone lore). Install \"" .. title
-        .. "\" from CurseForge: " .. url)
-    StaticPopup_Show("SPEAKSTONE_LORE_PACK_NEWS", title)
-    return true
-end
-addon.ShowLorePackNewsOnce = ShowLorePackNewsOnce
-
--- One-off news (owner, 2026-11-29), RETAIL ONLY (owner: Forever players don't need it): players missing a Gossip &
--- Book Voices (Chatter) part are told which, and hear about the SpeakStone Worker app, downloaded from the SpeakStone
--- site (owner: "direct people to the SpeakStone site"). Shown once ever (newsChatter3WorkerShown), never on the same
--- login as another SpeakStone popup. Public wording: no AI / generated / clone.
-local WORKER_URL = "https://speakstone.beanw.co.uk"
-local CHATTER_PARTS = { "Chatter_Part1", "Chatter_Part2", "Chatter_Part3" }
-
-local function MissingChatterParts()
-    if addon.IS_FOREVER then return {} end
-    local missing = {}
-    for _, short in ipairs(CHATTER_PARTS) do
-        if not (addon.soundSources and addon.soundSources["SpeakStone_Pack_" .. short]) then
-            missing[#missing + 1] = "Part " .. short:match("%d+$")
-        end
-    end
-    return missing
-end
-addon.MissingChatterParts = MissingChatterParts
-
--- Every item is a bullet (owner, 2026-11-29: the new-pack line had none).
-local WORKER_NEWS_TEXT = "- New: the free SpeakStone Worker app (Windows and Linux), from the SpeakStone website. "
-    .. "It keeps your SpeakStone add-ons up to date by itself.\n\n"
-    .. "- It sends the quest, gossip and book text you capture, and the lines you report, to the SpeakStone "
-    .. "website for you: no more copy and paste.\n\n"
-    .. "- Optional: lend your graphics card while your PC is idle to make batches of new voice lines for "
-    .. "everyone. Off unless you switch it on."
-
-function addon.BuildNewsText(missingChatter)
-    -- Owner's thank-you (2026-11-29), in public wording (voice lines, never "generated").
-    local text = "SpeakStone news\n\n"
-        .. "Thank you to every player who has sent in game text over the past couple of months: we have now reached "
-        .. "11,000 new submissions, which is really impressive. The more the community (you!) sends in, the better "
-        .. "the add-on gets for everybody. SpeakStone now has 450 hours of voice lines.\n\n"
-    if missingChatter and #missingChatter > 0 then
-        text = text .. "- New voice pack: SpeakStone Gossip & Book Voices - Part 3. You are missing Gossip & Book Voices "
-            .. table.concat(missingChatter, ", ") .. ". "
-            .. "Install from CurseForge (search SpeakStone) to hear more NPC greetings and books.\n\n"
-    end
-    return text .. WORKER_NEWS_TEXT
-end
-
-StaticPopupDialogs["SPEAKSTONE_NEWS_CHATTER3_WORKER"] = {
-    text = "%s\n\nPress Ctrl+C to copy the SpeakStone website link (the Worker download is there):",
-    button1 = OKAY,
-    hasEditBox = true,
-    editBoxWidth = 360,
-    OnShow = function(self)
-        local editBox = self.editBox or self.EditBox or _G[self:GetName() .. "EditBox"]
-        if editBox then
-            editBox:SetText(WORKER_URL)
-            editBox:HighlightText()
-            editBox:SetFocus()
-        end
-    end,
-    EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
-    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
-local function ShowNewsOnce()
-    if addon.IS_FOREVER or SpeakStone_MainDB.newsChatter3WorkerShown then return false end
-    SpeakStone_MainDB.newsChatter3WorkerShown = true
-    local missing = MissingChatterParts()
-    if #missing > 0 then
-        print("|cff33ff99SpeakStone:|r New voice pack: Gossip & Book Voices - Part 3. Missing: "
-            .. table.concat(missing, ", ") .. ". " .. CURSEFORGE_URL)
-    end
-    print("|cff33ff99SpeakStone:|r SpeakStone Worker app (keeps the add-ons up to date, sends captured text): download it from " .. WORKER_URL)
-    StaticPopup_Show("SPEAKSTONE_NEWS_CHATTER3_WORKER", addon.BuildNewsText(missing))
-    return true
-end
-addon.ShowNewsOnce = ShowNewsOnce
-
--- Shown once ever: the flag is saved the first time the prompt appears. Returns true when it showed a popup (or when
--- there are no packs at all: the news names packs, so it waits until some are installed).
-local function PromptForAudioPacksCore()
-    -- Case 1: No audio packs installed at all
-    if not HasAnyAudioPack() then
-        if not SpeakStone_MainDB.audioPackPromptShown then
-            SpeakStone_MainDB.audioPackPromptShown = true
-            print("|cff33ff99SpeakStone:|r " .. AUDIO_PACK_PROMPT_TEXT:gsub("\n\n", " "))
-            print("|cff33ff99SpeakStone:|r " .. CURSEFORGE_URL)
-            StaticPopup_Show("SPEAKSTONE_AUDIO_PACK_PROMPT")
-        end
-        return true
-    end
-
-    -- Case 2: Forever player is missing Audio Pack 3
-    if addon.IS_FOREVER then
-        local hasPack3 = addon.soundSources and addon.soundSources["SpeakStone_Forever_Audio_Pack3"] ~= nil
-        if not hasPack3 then
-            if not SpeakStone_MainDB.audioPack3BooksPromptShown then
-                SpeakStone_MainDB.audioPack3BooksPromptShown = true
-                print("|cff33ff99SpeakStone:|r " .. NEW_AUDIO_PACK_PROMPT_TEXT:gsub("\n\n", " "))
-                print("|cff33ff99SpeakStone:|r " .. FOREVER_PACK3_URL)
-                StaticPopup_Show("SPEAKSTONE_NEW_AUDIO_PACK_PROMPT")
-                return true
-            end
-        else
-            SpeakStone_MainDB.audioPack3BooksPromptShown = true
-        end
-    end
-
-    -- Case 3: the optional Lore pack, told once to a player without it.
-    return ShowLorePackNewsOnce()
-end
-
--- At most one SpeakStone popup per login; the news waits for a login with none.
-function PromptForAudioPacksIfMissing()
-    if not SpeakStone_MainDB then
-        return
-    end
-    if not PromptForAudioPacksCore() then
-        ShowNewsOnce()
-    end
-end
-addon.PromptForAudioPacksIfMissing = PromptForAudioPacksIfMissing   -- tests/lua/news_popup_test.lua
 
 -- Tell the speech frame (SpeechFrame.lua) about a clip. An error in there
 -- is reported but never stops playback itself.
@@ -2786,9 +2196,18 @@ function addon.CaptureQuestText(questID, textType)
         text = ReadText(MISSING_QUEST_TEXT_GETTERS[textType])
         title = ReadText(GetTitleText)
     end
+    -- Any quest in the log, selected or not, by its place in the log: the player's own words in the player's own
+    -- language. Both games have these two calls, and Blizzard's quest log reads its tooltips this way.
+    if not text and textType == "description" and C_QuestLog and C_QuestLog.GetLogIndexForQuestID
+        and tonumber(questID) then
+        local ok, index = pcall(C_QuestLog.GetLogIndexForQuestID, tonumber(questID))
+        if ok and not IsSecret(index) and type(index) == "number" and index > 0 then
+            text = ReadText(GetQuestLogQuestText, index)
+        end
+    end
     if not text and textType == "description" then
-        -- The log hands over the text of the quest selected in it, whichever that is: a quest played from the
-        -- tracker showed the selected one's words (2026-12-21).
+        -- Without a place in the log, the log hands over the text of the quest selected in it, whichever that is: a
+        -- quest played from the tracker showed the selected one's words (2026-12-21).
         local selected = C_QuestLog and C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest()
         if not IsSecret(selected) and (selected == nil or selected == questID) then
             text = ReadText(GetQuestLogQuestText)
@@ -2901,7 +2320,6 @@ local function NormalizeGossipText(text)
     text = text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
     return text
 end
-addon.NormalizeGossipText = NormalizeGossipText
 
 -- What the automatic GOSSIP_SHOW path will do with a given NPC's clips:
 --   "matched"    captured text is on file, so a clip plays only when the
@@ -3250,7 +2668,6 @@ local function ClientIsEnglish()
     local ok, locale = pcall(function() return GetLocale() end)
     return not ok or type(locale) ~= "string" or locale:sub(1, 2) == "en"
 end
-addon.ClientIsEnglish = ClientIsEnglish
 
 local function OnlyGossipVariant(knownTexts)
     local only
@@ -3654,189 +3071,6 @@ local function PlayGossipAudio(skipDelay, greeting)
         ScheduleSound(soundData, tonumber(SpeakStone_MainDB.autoPlayDelay) or 1.0)
     else
         DoPlaySound(soundData)
-    end
-end
-
--- --------------------------------------------------------------------------
--- Straight to the vendor or trainer (skipServiceGossip, on by default; player
--- request 2026-12-04, as Spoken does it). An NPC with no quests for you and a
--- single option that opens a service -- buy and sell, train, bank, fly -- has
--- that option picked for you. With serviceGossipRead (default) its greeting is
--- read as the service opens, and closing the gossip window for it does not
--- stop that line; off, the greeting is skipped too. Shift held as the window
--- opens shows the chat as before. Blizzard's own frame already does this for NPCs the server
--- does not force a chat window for; this covers the rest.
--- --------------------------------------------------------------------------
-
--- Retail: the option's icon (Interface/GossipFrame/*GossipIcon, by file ID).
--- 132053 is the plain chat bubble and is never a service.
-local SERVICE_ICONS = {
-    [132050] = true,   -- banker
-    [132051] = true,   -- battlemaster
-    [132052] = true,   -- binder (innkeeper)
-    [132055] = true,   -- petition (guild master)
-    [132056] = true,   -- tabard
-    [132057] = true,   -- taxi (flight master)
-    [132058] = true,   -- trainer
-    [132060] = true,   -- vendor
-}
--- Older clients name the option's kind instead.
-local SERVICE_TYPES = {
-    banker = true, battlemaster = true, binder = true, petition = true,
-    tabard = true, taxi = true, trainer = true, vendor = true,
-}
-
-local function CountOf(fn)
-    if type(fn) ~= "function" then
-        return 0
-    end
-    local ok, list = pcall(fn)
-    if not ok then
-        return 0
-    end
-    if type(list) == "table" then
-        return #list
-    end
-    return tonumber(list) or 0
-end
-
--- The single service option this gossip window offers, or nil.
-local function ServiceOnlyOption()
-    if not C_GossipInfo or type(C_GossipInfo.GetOptions) ~= "function" then
-        return nil
-    end
-    local quests = CountOf(C_GossipInfo.GetAvailableQuests or C_GossipInfo.GetNumAvailableQuests)
-        + CountOf(C_GossipInfo.GetActiveQuests or C_GossipInfo.GetNumActiveQuests)
-    if quests > 0 then
-        return nil
-    end
-    local ok, options = pcall(C_GossipInfo.GetOptions)
-    if not ok or type(options) ~= "table" or #options ~= 1 then
-        return nil
-    end
-    local option = options[1]
-    if type(option) ~= "table" or IsSecret(option.icon) or IsSecret(option.type) then
-        return nil
-    end
-    if SERVICE_ICONS[option.icon] or (type(option.type) == "string" and SERVICE_TYPES[option.type:lower()]) then
-        return option
-    end
-    return nil
-end
-
--- The service option to open for this window, or nil.
-local function ServiceToSkipTo()
-    if not SpeakStone_MainDB or SpeakStone_MainDB.skipServiceGossip == false then
-        return nil
-    end
-    if IsShiftKeyDown and IsShiftKeyDown() then
-        return nil
-    end
-    return ServiceOnlyOption()
-end
-
--- Opens the service. Returns true when it did.
-local function SkipToService(option)
-    if not option then
-        return false
-    end
-    DebugPrint("SpeakStone: straight to " .. tostring(option.name or "the service") .. " (Shift shows the chat)")
-    local ok, err = pcall(function()
-        if option.gossipOptionID and C_GossipInfo.SelectOption then
-            C_GossipInfo.SelectOption(option.gossipOptionID)
-        elseif C_GossipInfo.SelectOptionByIndex then
-            C_GossipInfo.SelectOptionByIndex(option.orderIndex or 1)
-        elseif SelectGossipOption then
-            SelectGossipOption(1)
-        end
-    end)
-    if not ok then
-        DebugPrint("SpeakStone: could not open the service: " .. tostring(err))
-        return false
-    end
-    return true
-end
-addon.SkipToService = SkipToService
-
--- The chat window stays drawn for the server's round trip between picking the
--- service and the shop/bank opening, so it flashed up and vanished (owner
--- 2026-12-04: "how do we hide it forever?"). While a service is being opened,
--- every chat window (Blizzard's, Dialogue UI's, Immersion's) is kept at alpha 0;
--- GOSSIP_CLOSED, or HIDE_SAFETY seconds with no reply, gives it back.
-local GOSSIP_WINDOWS = { "GossipFrame", "DUIQuestFrame", "ImmersionFrame" }
-local HIDE_SAFETY = 2
-local hidingGossip, hideToken = false, 0
-local alphaHooked = {}
-local savedAlpha = {}
-
-local function KeepHidden(frame)
-    if hidingGossip and frame.GetAlpha and frame:GetAlpha() ~= 0 then
-        frame:SetAlpha(0)
-    end
-end
-
-local function ShowGossipWindows()
-    if not hidingGossip then
-        return
-    end
-    hidingGossip = false
-    for _, name in ipairs(GOSSIP_WINDOWS) do
-        local frame = rawget(_G, name)
-        if frame and savedAlpha[name] then
-            pcall(frame.SetAlpha, frame, savedAlpha[name])
-        end
-        savedAlpha[name] = nil
-    end
-end
-addon.ShowGossipWindows = ShowGossipWindows
-
-local function HideGossipWindows()
-    for _, name in ipairs(GOSSIP_WINDOWS) do
-        local frame = rawget(_G, name)
-        if type(frame) == "table" and frame.SetAlpha then
-            if not hidingGossip then
-                savedAlpha[name] = frame:GetAlpha() or 1
-                if savedAlpha[name] == 0 then savedAlpha[name] = 1 end
-            end
-            -- Dialogue UI and Immersion fade their window in by setting its
-            -- alpha each frame: put it back to 0 whenever they do.
-            if not alphaHooked[name] and hooksecurefunc then
-                alphaHooked[name] = true
-                pcall(hooksecurefunc, frame, "SetAlpha", KeepHidden)
-            end
-            pcall(frame.SetAlpha, frame, 0)
-        end
-    end
-    hidingGossip = true
-    hideToken = hideToken + 1
-    local token = hideToken
-    if C_Timer and C_Timer.After then
-        C_Timer.After(HIDE_SAFETY, function()
-            if token == hideToken then
-                ShowGossipWindows()
-            end
-        end)
-    end
-end
-addon.HideGossipWindows = HideGossipWindows
-
--- At GOSSIP_CLOSED: Dialogue UI fades its window out after the chat ends, so
--- its alpha is given back once that is over, not at once.
-local CLOSE_FADE = 0.6
-local function ShowGossipWindowsAfterClose()
-    if not hidingGossip then
-        return
-    end
-    hideToken = hideToken + 1
-    local token = hideToken
-    if C_Timer and C_Timer.After then
-        C_Timer.After(CLOSE_FADE, function()
-            if token == hideToken then
-                ShowGossipWindows()
-            end
-        end)
-    else
-        ShowGossipWindows()
     end
 end
 
@@ -4372,7 +3606,6 @@ local function EnsureBookButton()
     bookButton:SetScript("OnShow", UpdateBookButton)
     UpdateBookButton()
 end
-addon.EnsureBookButton = EnsureBookButton
 
 local function OnPlayerLogout()
     local currentSound = GetCurrentSound()
@@ -4430,19 +3663,20 @@ local function OnQuestEvent(self, event, ...)
     -- Gossip and Items have no questID and their own lookup, so they are handled before
     -- anything below assumes one exists.
     if event == "GOSSIP_SHOW" then
-        local service = ServiceToSkipTo()
+        -- ServiceGossip.lua; missing only when an update was unpacked while the game ran and it has not been restarted.
+        local service = addon.ServiceToSkipTo and addon.ServiceToSkipTo()
         if service then
-            HideGossipWindows()
-        else
+            addon.HideGossipWindows()
+        elseif addon.ShowGossipWindows then
             -- A chat we are not skipping (Shift, another NPC) is seen at once.
-            ShowGossipWindows()
+            addon.ShowGossipWindows()
         end
         if service and not SpeakStone_MainDB.serviceGossipRead then
-            if SkipToService(service) then
+            if addon.SkipToService(service) then
                 EndMuteAhead()
                 return
             end
-            ShowGossipWindows()
+            addon.ShowGossipWindows()
             service = nil
         end
         if AutoPlayAllowed("autoPlayGossip") and not QuestQueueHolds() then
@@ -4455,8 +3689,8 @@ local function OnQuestEvent(self, event, ...)
             if cur and cur.textType == "gossip" then
                 cur.serviceOpened = true
             end
-            if not SkipToService(service) then
-                ShowGossipWindows()
+            if not addon.SkipToService(service) then
+                addon.ShowGossipWindows()
             end
         end
         -- The click muted the greeting for a line that did not come.
@@ -4464,7 +3698,7 @@ local function OnQuestEvent(self, event, ...)
         return
     elseif event == "GOSSIP_CLOSED" then
         addon.blindGossipPlayedGUID = nil
-        ShowGossipWindowsAfterClose()
+        if addon.ShowGossipWindowsAfterClose then addon.ShowGossipWindowsAfterClose() end
         -- Closing the gossip window ends the gossip, not a book or quest line
         -- still being read from a window closed earlier (keepReading*).
         local cur = GetCurrentSound()
@@ -4839,265 +4073,6 @@ SlashCmdList["SPEAKSTONEDEBUG"] = function(msg)
         SpeakStone_MainDB.showDebugMessages = not SpeakStone_MainDB.showDebugMessages
     end
     print("SpeakStone Debug Messages: " .. (SpeakStone_MainDB.showDebugMessages and "Enabled" or "Disabled"))
-end
-
--- The export window, built the first time it is asked for. It used to be
--- created at file scope: a frame, a scroll frame, an edit box, a button and
--- two font strings put together on every login for a window most players
--- open rarely and many never do.
-local exportFrame, exportEditBox
-
-local function EnsureExportFrame()
-    if exportFrame then
-        return exportFrame, exportEditBox
-    end
-
-    -- Drawn with UIKit like the settings window and the Guide, so it takes the
-    -- theme (Parchment / Stone / Midnight, or Dialogue UI's) instead of
-    -- Blizzard's grey frame and red buttons (owner, 2026-11-07).
-    local UIK = addon.UIK
-    local frame = UIK.Window("SpeakStoneMissingCopyFrame", 560, 440, "Captured Text -- Export to Submit")
-    -- Escape closes it like every other addon window. Previously only the edit
-    -- box handled Escape, so clicking anywhere else in the frame first left the
-    -- player with no way out but the X.
-    tinsert(UISpecialFrames, "SpeakStoneMissingCopyFrame")
-
-    local scrollFrame = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -44)
-    -- The scroll area has to end above the button row, or the two overlap.
-    scrollFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -38, 66)
-
-    -- The box the export sits in: the theme's inset colour behind the text.
-    local well = frame:CreateTexture(nil, "BORDER")
-    well:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", -6, 6)
-    well:SetPoint("BOTTOMRIGHT", scrollFrame, "BOTTOMRIGHT", 26, -6)
-
-    local editBox = CreateFrame("EditBox", nil, scrollFrame)
-    editBox:SetSize(scrollFrame:GetSize())
-    editBox:SetMultiLine(true)
-    -- Focus is not taken: the frame opens with everything already selected, and
-    -- grabbing focus meant a stray keypress replaced the export the player was
-    -- about to copy.
-    editBox:SetAutoFocus(false)
-    editBox:SetFontObject("ChatFontNormal")
-    editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
-    scrollFrame:SetScrollChild(editBox)
-
-    -- The edit box draws its own text, which the theme's recolouring does not
-    -- reach: white on parchment could not be read.
-    local function PaintBox()
-        local ui = addon.Theme().ui
-        well:SetColorTexture(ui.inset[1], ui.inset[2], ui.inset[3], ui.inset[4] or 1)
-        editBox:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
-        addon.ThemeShadow(editBox)
-    end
-    frame:HookScript("OnShow", PaintBox)
-    addon.ThemeRegister(function() if frame:IsShown() then PaintBox() end end)
-
-    -- One-click re-select, for when the highlight has been lost to a click in
-    -- the box. Ctrl+A still works; this is just discoverable.
-    local selectAllButton = UIK.Button(frame, "Select All", 110, 22, function()
-        editBox:SetFocus()
-        editBox:HighlightText()
-    end)
-    selectAllButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 14)
-
-    -- A long-running capture serialises to more than one edit box should be
-    -- asked to hold, so the payload arrives in pieces and these step between
-    -- them. Each piece is a complete export on its own -- see
-    -- HarvestExportBatches -- so a player who pastes only the first has still
-    -- sent something whole.
-    local nextButton = UIK.Button(frame, "Next >", 58, 22)
-    nextButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 14)
-
-    local partText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    partText:SetWidth(96)
-    partText:SetJustifyH("CENTER")
-    partText:SetPoint("RIGHT", nextButton, "LEFT", -4, 0)
-
-    local prevButton = UIK.Button(frame, "< Prev", 58, 22)
-    prevButton:SetPoint("RIGHT", partText, "LEFT", -4, 0)
-
-    -- Its own line above the buttons now that the row holds four of them.
-    local copyHintText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    copyHintText:SetPoint("BOTTOMLEFT", selectAllButton, "TOPLEFT", 2, 8)
-    copyHintText:SetPoint("RIGHT", frame, "RIGHT", -14, 0)
-    copyHintText:SetJustifyH("LEFT")
-
-    -- Clears what was exported from the saved capture once it has been
-    -- pasted in -- see HarvestMarkSent. Only on the last part, so it can't
-    -- be clicked with pieces still unsent.
-    local sentButton = UIK.Button(frame, "Submitted -- clear it", 150, 22, function()
-        StaticPopup_Show("SPEAKSTONE_HARVEST_MARK_SENT")
-    end)
-    sentButton:SetPoint("LEFT", selectAllButton, "RIGHT", 8, 0)
-    -- Hooked: the button's own OnEnter / OnLeave paint its hover look.
-    sentButton:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Submitted -- clear it")
-        GameTooltip:AddLine("Once everything here is pasted in at the site, this removes it from your saved capture so it isn't sent twice, and stops the same lines being captured again. Keeps the file small.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    sentButton:HookScript("OnLeave", GameTooltip_Hide)
-
-    -- Put one piece in the box, ready to copy.
-    function frame:ShowBatch(index)
-        local batches = self.batches or {}
-        local total = #batches
-        if total == 0 then return end
-        index = math.max(1, math.min(index or 1, total))
-        self.batchIndex = index
-
-        editBox:SetText(batches[index])
-        editBox:SetCursorPosition(0)
-        editBox:HighlightText()
-
-        if total > 1 then
-            partText:SetText(string.format("Part %d of %d", index, total))
-            partText:Show()
-            prevButton:Show()
-            nextButton:Show()
-            if index > 1 then prevButton:Enable() else prevButton:Disable() end
-            if index < total then nextButton:Enable() else nextButton:Disable() end
-            if index == total then sentButton:Enable() else sentButton:Disable() end
-            copyHintText:SetText("Ctrl+C, paste at |cff00ccffspeakstone.beanw.co.uk|r, then Next")
-        else
-            partText:Hide()
-            prevButton:Hide()
-            nextButton:Hide()
-            sentButton:Enable()
-            copyHintText:SetText("Ctrl+C, then paste at |cff00ccffspeakstone.beanw.co.uk|r")
-        end
-    end
-
-    prevButton:SetScript("OnClick", function() frame:ShowBatch((frame.batchIndex or 1) - 1) end)
-    nextButton:SetScript("OnClick", function() frame:ShowBatch((frame.batchIndex or 1) + 1) end)
-    frame:HookScript("OnHide", function(self)
-        self.batches = nil
-        self.snapshot = nil
-        editBox:SetText("")
-    end)
-
-    exportFrame, exportEditBox = frame, editBox
-    return frame, editBox
-end
-
-StaticPopupDialogs["SPEAKSTONE_HARVEST_MARK_SENT"] = {
-    text = "Pasted everything in at speakstone.beanw.co.uk?\n\nThis clears it from your saved capture. Anything captured since the export opened is kept.",
-    button1 = "Yes, clear it",
-    button2 = "Not yet",
-    OnAccept = function()
-        if not (exportFrame and addon.HarvestMarkSent) then return end
-        local cleared = addon.HarvestMarkSent(exportFrame.snapshot)
-        exportFrame.snapshot = nil
-        exportFrame:Hide()
-        print("SpeakStone: thanks! Cleared " .. cleared .. " submitted line(s) from your capture.")
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
--- Slash command to export the text captured for quests the installed sound
--- packs have no audio for, ready to paste into the website's submit form --
--- see the missing-quest capture block above PlayQuestAudio.
--- Shared window for both export commands. addon.ShowHarvestExport is what
--- the launcher's right-click and the settings panel call, so all three routes
--- put up the same frame rather than each building their own.
-function addon.ShowHarvestExport()
-    if not addon.HarvestExportBatches then
-        print("SpeakStone: capture module not loaded.")
-        return
-    end
-    local batches, count = addon.HarvestExportBatches()
-    if count == 0 then
-        if not (addon.HarvestEnabled and addon.HarvestEnabled()) then
-            -- Only say this when it is actually true. Blaming the setting
-            -- while capture was running sent people to toggle a switch that
-            -- was already on.
-            print("SpeakStone: text capture is switched off -- turn it back on in settings, or with '/ssharvest on'.")
-        else
-            print("SpeakStone: nothing captured yet. Talk to an NPC or pick up a quest and it records automatically.")
-        end
-        return
-    end
-
-    -- The player has the payload in front of them now, so the reminder clock
-    -- starts again regardless of what they do with it.
-    if addon.HarvestMarkOffered then
-        addon.HarvestMarkOffered()
-    end
-
-    local frame = EnsureExportFrame()
-    frame.batches = batches
-    frame.snapshot = addon.HarvestSnapshot and addon.HarvestSnapshot()
-    -- Same fix as the Audio Library window: a bare SetPoint("CENTER") landed
-    -- this exactly on top of Settings (its main entry point) or the Library
-    -- (the minimap right-click route can open this while that is up too).
-    frame:ClearAllPoints()
-    if SpeakStoneSettingsFrame and SpeakStoneSettingsFrame:IsShown() then
-        frame:SetPoint("RIGHT", SpeakStoneSettingsFrame, "LEFT", -12, 0)
-    elseif SpeakStoneAudioLibraryUI and SpeakStoneAudioLibraryUI:IsShown() then
-        frame:SetPoint("RIGHT", SpeakStoneAudioLibraryUI, "LEFT", -12, 0)
-    else
-        frame:SetPoint("CENTER")
-    end
-    frame:Show()
-    frame:Raise()
-    frame:ShowBatch(1)
-
-    if #batches > 1 then
-        -- Said plainly, because a player who copies the first box and stops
-        -- would otherwise never know the rest existed. Each piece stands on
-        -- its own, so stopping early costs only what is left, not the lot.
-        print("SpeakStone: " .. count .. " entry(s) ready -- quests, greetings and books."
-            .. " Too much for one paste, so it is in " .. #batches .. " parts:"
-            .. " copy this one to speakstone.beanw.co.uk, then click Next and repeat.")
-    else
-        print("SpeakStone: " .. count .. " entry(s) ready -- quests, greetings and books. Ctrl+A, Ctrl+C, then paste at speakstone.beanw.co.uk to submit.")
-    end
-end
-
--- There is one export now, and this is an alias for it. The command used to
--- produce a quests-only subset; keeping the name working matters more than
--- retiring it, since it is the one printed in the README and in chat.
-SLASH_SPEAKSTONEMISSING1, SLASH_SPEAKSTONEMISSING2, SLASH_SPEAKSTONEMISSING3 = '/qrmissing', '/ssmissing', '/speakstonemissing'
-SlashCmdList["SPEAKSTONEMISSING"] = function()
-    addon.ShowHarvestExport()
-end
-
--- Everything captured: quests, gossip and book text, voiced or not.
-do
-    SLASH_SPEAKSTONEHARVEST1, SLASH_SPEAKSTONEHARVEST2, SLASH_SPEAKSTONEHARVEST3 = '/qrharvest', '/ssharvest', '/speakstoneharvest'
-    SlashCmdList["SPEAKSTONEHARVEST"] = function(msg)
-        if msg == "export" or msg == "copy" then
-            addon.ShowHarvestExport()
-            return
-        elseif msg == "wipe" or msg == "clear" then
-            addon.HarvestWipe()
-            print("SpeakStone: captured text cleared.")
-            return
-        elseif msg == "on" or msg == "off" then
-            SpeakStone_MainDB.harvestEnabled = (msg == "on")
-            print("SpeakStone: text capture " .. (msg == "on" and "enabled" or "disabled") .. ".")
-            return
-        end
-
-        local quests, passages, unvoiced, npcs, lines, items, pages = addon.HarvestCounts()
-        print("SpeakStone capture: " .. (SpeakStone_MainDB.harvestEnabled and "|cff00ff00on|r" or "|cffff0000off|r"))
-        -- Greetings and book text first: neither exists in the client's own
-        -- files nor anywhere scrapeable, so capture is the only way they can
-        -- ever be obtained. Quest text can at least be sourced elsewhere.
-        print("  " .. npcs .. " NPC(s), " .. lines .. " greeting line(s).")
-        print("  " .. items .. " book(s)/plaque(s), " .. pages .. " page(s).")
-        print("  " .. quests .. " quest(s), " .. passages .. " passage(s).")
-        if unvoiced > 0 then
-            -- A passage with no creature ID cannot be matched to a voice later.
-            print("  " .. unvoiced .. " passage(s) have no NPC recorded (offered by an object or auto-accepted).")
-        end
-        print("  '/ssharvest export' to copy it all out, then paste at speakstone.beanw.co.uk.")
-    end
 end
 
 -- The minimap button's position is saved by the OnDragStop hook installed

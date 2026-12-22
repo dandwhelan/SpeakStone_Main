@@ -119,7 +119,7 @@ local function MissingPacks(installedPacks)
     return missing
 end
 
--- The Lore pack is not installed (LorePackInfo / HasLorePack: SpeakStone_Main.lua).
+-- The Lore pack is not installed (LorePackInfo / HasLorePack: PackPrompts.lua).
 local function LoreMissing()
     return addon.HasLorePack ~= nil and not addon.HasLorePack()
 end
@@ -155,6 +155,11 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.4.11", "2026-12-22", {
+        "Logging in is a little quicker: the add-on now skips the text it keeps for game languages you don't use.",
+        "A quest played from the quest tracker shows its words in your own game language.",
+        "If you only have the Lore pack, SpeakStone now tells you where to get the voice packs.",
+        "The old \"SpeakStone_TWW_EN\" and \"SpeakStone_TWW_FR\" packs no longer play. If you still use one, install the War Within voice pack instead." } },
     { "6.4.10", "2026-12-21", {
         "The optional Lore pack tells the story of each zone, area, dungeon and boss as you arrive. If you don't have it, /ss > Voice packs now shows it as missing, with the link to get it. Everything else works the same without it.",
         "Chinese, Korean, Russian and French clients: greetings that mention your name, class or race now play.",
