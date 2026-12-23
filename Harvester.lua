@@ -68,6 +68,9 @@ local function Store()
     -- Who speaks a voiced quest line nobody has a speaker for (SpeakerGaps.lua).
     -- Keyed "<questID>_<passage>"; holds npcID, name and model only, never text.
     h.speakers = h.speakers or {}
+    -- Gossip text from a window whose speaker the client would not name (no creature ID, no name): a list, one
+    -- entry per distinct text. See RecordUnknownGossip.
+    h.unknownGossip = h.unknownGossip or {}
     return h
 end
 addon.HarvestStore = Store
@@ -124,7 +127,8 @@ local function CurrentSpeaker()
     -- The decisive one. If "npc" has fallen back to the player, everything
     -- read from it is the player, not the speaker.
     local okUnit, isPlayer = pcall(UnitIsUnit, "npc", "player")
-    if not okUnit or isPlayer then
+    -- A secret answer (12.x, instances) cannot be tested; it says nothing about who spoke either.
+    if not okUnit or IsSecret(isPlayer) or isPlayer then
         return {}
     end
 
@@ -281,6 +285,9 @@ local function ScrubStore(h)
     end
     for _, entry in pairs(h.itemText or {}) do
         for page, t in pairs(entry.pages or {}) do entry.pages[page] = Detokenize(t) end
+    end
+    for _, entry in pairs(h.unknownGossip or {}) do
+        if type(entry) == "table" then entry.text = Detokenize(entry.text) end
     end
     for _, entry in pairs(h.bugs or {}) do
         if type(entry) == "table" then
@@ -566,6 +573,172 @@ local function RecordGossipOptions(speaker)
     end
 end
 
+-- Gossip from a window whose speaker the client will not name (2026-12-23).
+--
+-- Inside the Lorewalking instance ("Lorewalking: Mysteries of the Earthen", the Lore Keeper of Norgannon's pages) the
+-- client hides the NPC's GUID and name as secret values, while C_GossipInfo.GetText() stays readable. GossipKey has
+-- nothing to key on, so until this the words were thrown away and the only way to voice such a line was for somebody's
+-- game cache to hold its BroadcastText row. The words are kept here on their own instead: one entry per distinct text,
+-- with the same `seen` counts and `char` a greeting keeps, the window's options, and what the client does say about
+-- where the player stood (`ctx`). No speaker is recorded or guessed; the site matches the words against lines it already
+-- knows and holds the rest for a person.
+--
+-- Its own section and its own export key ("unknownGossip"), never inside `gossip`: the site reads `gossip` keys as
+-- creature IDs and warns about anything else, and an older site ignores a top-level key it does not know.
+-- A window whose "npc" unit is gone or has fallen back to the player (CurrentSpeaker) lands here too: the words on
+-- screen are still real, and nothing is attributed to anyone.
+local UNKNOWN_GOSSIP_MAX = 200      -- distinct texts; past it nothing new is kept until an export clears the store
+local UNKNOWN_GOSSIP_QUESTS = 25    -- quest IDs kept per window list (the site reads 25)
+local UNKNOWN_GOSSIP_LOG = 40       -- and of the player's own log
+
+-- v when it is a plain (not secret) value of type `kind`, else nil. The secret check comes first.
+local function Plain(v, kind)
+    if v == nil or IsSecret(v) or type(v) ~= kind then return nil end
+    return v
+end
+
+-- The quest IDs in a C_GossipInfo quest list (GetActiveQuests / GetAvailableQuests), or nil when there are none.
+local function WindowQuestIDs(getter)
+    if type(getter) ~= "function" then return nil end
+    local ok, list = pcall(getter)
+    if not ok or IsSecret(list) or type(list) ~= "table" then return nil end
+    local ids = {}
+    for i, quest in ipairs(list) do
+        if i > UNKNOWN_GOSSIP_QUESTS then break end
+        local id = type(quest) == "table" and Plain(quest.questID, "number")
+        if id and id > 0 then ids[#ids + 1] = id end
+    end
+    return #ids > 0 and ids or nil
+end
+
+-- The quests in the player's log, headers and hidden ones left out.
+local function LogQuestIDs()
+    if not C_QuestLog or not C_QuestLog.GetNumQuestLogEntries or not C_QuestLog.GetInfo then return nil end
+    local ok, count = pcall(C_QuestLog.GetNumQuestLogEntries)
+    count = ok and Plain(count, "number")
+    if not count then return nil end
+    local ids = {}
+    for i = 1, count do
+        if #ids >= UNKNOWN_GOSSIP_LOG then break end
+        local okInfo, info = pcall(C_QuestLog.GetInfo, i)
+        if okInfo and not IsSecret(info) and type(info) == "table"
+            and Plain(info.isHeader, "boolean") == false and Plain(info.isHidden, "boolean") ~= true then
+            local id = Plain(info.questID, "number")
+            if id and id > 0 then ids[#ids + 1] = id end
+        end
+    end
+    return #ids > 0 and ids or nil
+end
+
+-- What the client says about where the player is and at what stage, for placing a line nobody is named as speaking.
+-- The short field names are the ones the unmerged gossip-context capture (branch gossip-context, 2026-12-13) gives a
+-- named NPC's line and the site already reads (lib/harvest.ts readGossipContext): map, inst, diff, lvl, ct, aq, act.
+-- Added here, because there is no NPC to look the place up from: instName, instType, zone, sub, log.
+-- Every value is checked for a secret before it is stored; anything the client withholds is simply absent.
+local function WindowContext()
+    local ctx = {}
+    if C_Map and C_Map.GetBestMapForUnit then
+        local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+        if ok then ctx.map = Plain(mapID, "number") end
+    end
+    local inInstance = false
+    if GetInstanceInfo then
+        local ok, name, instanceType, difficultyID, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+        instanceType = ok and Plain(instanceType, "string")
+        if instanceType and instanceType ~= "" and instanceType ~= "none" then
+            inInstance = true
+            ctx.instType = instanceType
+            ctx.inst = Plain(instanceID, "number")
+            ctx.diff = Plain(difficultyID, "number")
+            name = Plain(name, "string")
+            if name and name ~= "" then ctx.instName = name end
+        end
+    end
+    for field, getter in pairs({ zone = GetRealZoneText, sub = GetSubZoneText }) do
+        if type(getter) == "function" then
+            local ok, name = pcall(getter)
+            name = ok and Plain(name, "string")
+            if name and name ~= "" then ctx[field] = name end
+        end
+    end
+    local okLevel, level = pcall(UnitLevel, "player")
+    if okLevel then ctx.lvl = Plain(level, "number") end
+    if UnitChromieTimeID then
+        local ok, ct = pcall(UnitChromieTimeID, "player")
+        ct = ok and Plain(ct, "number")
+        if ct and ct > 0 then ctx.ct = ct end
+    end
+    -- The quests the window itself lists: who starts and ends a quest is in the game's tables, so these can name the NPC.
+    if C_GossipInfo then
+        ctx.aq = WindowQuestIDs(C_GossipInfo.GetAvailableQuests)
+        ctx.act = WindowQuestIDs(C_GossipInfo.GetActiveQuests)
+    end
+    -- The player's own quests only inside an instance, where a story instance's quest says which story this is. In
+    -- the open world the log is thirty unrelated quests on every entry, for nothing.
+    if inInstance then ctx.log = LogQuestIDs() end
+    return ctx
+end
+
+-- The window's choices, by gossipOptionID, onto `entry` (the player's own lines; listed, never voiced).
+local function NoteUnknownOptions(entry)
+    if not C_GossipInfo or not C_GossipInfo.GetOptions then return end
+    local ok, options = pcall(C_GossipInfo.GetOptions)
+    if not ok or IsSecret(options) or type(options) ~= "table" then return end
+    for i, option in ipairs(options) do
+        if i > MAX_OPTIONS then break end
+        local id = type(option) == "table" and Plain(option.gossipOptionID, "number")
+        local name = id and Plain(option.name, "string")
+        if id and id > 0 and name and name ~= "" then
+            entry.options = entry.options or {}
+            entry.options[id] = Detokenize(name)
+        end
+    end
+end
+
+-- `unit`: what the window's "npc" unit was -- "hidden" (a secret GUID), "none", or the GUID's type ("GameObject").
+local function RecordUnknownGossip(text, unit)
+    if IsSecret(text) or type(text) ~= "string" or text == "" then return end
+    text = Detokenize(text)
+    local h = Store()
+    if h.sent[SentKey("u", text)] then
+        DebugPrint("SpeakStone: gossip with no NPC named already exported earlier, not captured again.")
+        return
+    end
+    local list = h.unknownGossip
+    local now = time()
+    for _, entry in ipairs(list) do
+        if entry.text == text then
+            local seen = entry.seen
+            if type(seen) == "table" then
+                seen.count = (seen.count or 1) + 1
+                seen.last = now
+            else
+                entry.seen = { count = 1, first = now, last = now }
+            end
+            NoteUnknownOptions(entry)
+            DebugPrint("SpeakStone: gossip with no NPC named already captured (seen " .. entry.seen.count .. "x).")
+            return entry
+        end
+    end
+    if #list >= UNKNOWN_GOSSIP_MAX then
+        DebugPrint("SpeakStone: gossip with no NPC named not captured: " .. UNKNOWN_GOSSIP_MAX
+            .. " are waiting already. '/ssharvest export' sends them in and makes room.")
+        return
+    end
+    -- ctx is where it was first seen; a later sighting only moves `seen`.
+    local entry = {
+        text = text,
+        unit = unit,
+        char = CurrentCharIndex(),
+        seen = { count = 1, first = now, last = now },
+        ctx = WindowContext(),
+    }
+    NoteUnknownOptions(entry)
+    list[#list + 1] = entry
+    DebugPrint("SpeakStone: captured this gossip text with no NPC named (npc unit: " .. tostring(unit) .. ").")
+    return entry
+end
+
 -- NPC chat lines. Same bucket shape as gossip ({ npcName, npcID, texts }),
 -- so the site can treat both alike.
 --
@@ -714,10 +887,39 @@ local function OnHarvestEvent(_, event, ...)
         -- A greeting already matched to a voiced clip is already in the
         -- corpus; recording it again only grows the store.
         local who = tostring(speaker.name or "?") .. " (" .. tostring(speaker.id or "no id") .. ")"
+        -- Nothing says who is speaking (a scripted or object window: Lorewalking's story pages, 2026-12-23), so
+        -- RecordGossip and RecordGossipOptions below keep nothing. The words go to RecordUnknownGossip instead, with
+        -- what the window did report about its unit.
+        local unknown = not speaker.id and not speaker.name
+        local unit
+        if unknown then
+            local okGuid, guid = pcall(UnitGUID, "npc")
+            unit = "none"
+            if not okGuid then
+                unit = "unknown"
+            elseif IsSecret(guid) then
+                unit = "hidden"
+            elseif type(guid) == "string" then
+                unit = guid:match("^(%a+)%-") or "unknown"
+            end
+        end
         if not ok or IsSecret(text) then
             -- Hidden by the client (instances); nothing to say about it.
+            if unknown then
+                DebugPrint("SpeakStone: this gossip window has no NPC behind it (npc unit: " .. unit
+                    .. ") and its text is hidden by the client too; nothing is captured.")
+            end
         elseif not text or text == "" then
             DebugPrint("SpeakStone: gossip from " .. who .. " has no greeting text.")
+        elseif unknown then
+            -- A clip keyed by these very words (GossipTextClips.lua) means the line is voiced already.
+            local okClip, clip = pcall(addon.GossipTextClipSound or function() end, text)
+            if okClip and clip then
+                DebugPrint("SpeakStone: this gossip window has no NPC behind it (npc unit: " .. unit
+                    .. "); its text is already voiced, not captured.")
+            else
+                RecordUnknownGossip(text, unit)
+            end
         elseif addon.GossipTextKnown and addon.GossipTextKnown(speaker.id, text) then
             DebugPrint("SpeakStone: gossip from " .. who .. " already voiced, not captured.")
         else
@@ -840,6 +1042,7 @@ function addon.HarvestEntryCount()
     for _ in pairs(h.npcChat) do count = count + 1 end
     for _ in pairs(h.bugs) do count = count + 1 end
     for _ in pairs(h.speakers) do count = count + 1 end
+    count = count + #h.unknownGossip
     return count
 end
 
@@ -956,8 +1159,9 @@ function addon.HarvestCounts()
     for _ in pairs(h.bugs) do bugs = bugs + 1 end
     local speakers = 0
     for _ in pairs(h.speakers) do speakers = speakers + 1 end
+    -- unknownLines: gossip texts from windows whose speaker the client would not name (RecordUnknownGossip).
     return quests, passages, unvoiced, npcs, lines, items, pages, missing, chatNPCs, chatLines, sent, bugs, speakers,
-        optionNPCs
+        optionNPCs, #h.unknownGossip
 end
 
 -- Minimal Lua-table serialiser. The website's parser only cares about the
@@ -1123,6 +1327,8 @@ function addon.HarvestExportBatches(maxBytes)
     for key, entry in pairs(h.npcChat) do plan[#plan + 1] = { "npcChat", key, entry } end
     for key, entry in pairs(h.bugs) do plan[#plan + 1] = { "bugs", key, entry } end
     for key, entry in pairs(h.speakers) do plan[#plan + 1] = { "speakers", key, entry } end
+    -- Its own top-level key, never inside "gossip": see RecordUnknownGossip.
+    for key, entry in ipairs(h.unknownGossip) do plan[#plan + 1] = { "unknownGossip", key, entry } end
 
     local batches = {}
     local out, size, openKind, inBatch
@@ -1244,6 +1450,9 @@ function addon.HarvestSnapshot()
     for key, entry in pairs(h.speakers) do
         if entry.npcID then snap[SentKey("s", key, entry.npcID)] = true end
     end
+    for _, entry in ipairs(h.unknownGossip) do
+        if entry.text then snap[SentKey("u", entry.text)] = true end
+    end
     return snap
 end
 
@@ -1337,6 +1546,14 @@ function addon.HarvestMarkSent(snap)
             h.speakers[key] = nil
         end
     end
+    -- A list, so it is rebuilt without the sent entries; an entry goes whole, its options and place with its text.
+    local keptUnknown = {}
+    for _, entry in ipairs(h.unknownGossip) do
+        if not (entry.text and Take(SentKey("u", entry.text))) then
+            keptUnknown[#keptUnknown + 1] = entry
+        end
+    end
+    h.unknownGossip = keptUnknown
     -- An NPC nobody remaining points at has nothing left to describe.
     local referenced = {}
     for _, entry in pairs(h.quests) do
@@ -1359,6 +1576,7 @@ function addon.HarvestWipe()
     local h = Store()
     h.quests, h.gossip, h.itemText, h.missingIDs, h.npcChat, h.bugs = {}, {}, {}, {}, {}, {}
     h.speakers = {}
+    h.unknownGossip = {}
     h.npcs = {}
     -- Nothing left to submit, so nothing to be reminded about: an empty store
     -- should not sit silently through the interval before it can prompt again.

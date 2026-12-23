@@ -534,11 +534,89 @@ local function WatchHead()
     end
 end
 
+-- --------------------------------------------------------------------------
+-- A talking head's 3D model while the game's UI is faded out
+-- --------------------------------------------------------------------------
+-- Owner, 2026-12-23 (the Lorewalking instance, Dialogue UI open): Li Li's bare head talking at the foot of the
+-- screen with no frame, name or words round it. Dialogue UI hides the game's UI by setting UIParent's alpha to 0
+-- (SetGameUIShownMethods in its Camera.lua), not by hiding it, so a talking head that arrives meanwhile is shown as
+-- usual and is invisible. But a 3D model draws at its own alpha whatever its parents' (the engine fact behind
+-- ApplyAlpha in SpeechFrame.lua), and Blizzard fades TalkingHeadFrame.MainFrame.Model on the model itself, so the
+-- head alone stayed on screen for as long as the talking head ran.
+-- While the frame round the model is faded out the model is hidden; it is shown again when the UI comes back or
+-- the head closes. Hide / Show only: the model's alpha belongs to Blizzard's fade animations. Nothing is written
+-- onto Blizzard's frame (the model we hid is remembered here), and nothing runs unless a talking head is up.
+local HEAD_FADED = 0.1             -- under this effective alpha the frame round the model counts as invisible
+local HEAD_MODEL_INTERVAL = 0.1
+local HEAD_MODEL_GRACE = 2         -- seconds a requested head gets to come up before the watch gives up
+local hiddenHeadModel, headModelTicker, headModelRequestedAt
+
+local function RestoreHeadModel()
+    local model = hiddenHeadModel
+    hiddenHeadModel = nil
+    if model then
+        pcall(model.Show, model)
+    end
+end
+
+local function StopHeadModelWatch()
+    if headModelTicker then
+        headModelTicker:Cancel()
+        headModelTicker = nil
+    end
+    headModelRequestedAt = nil
+    RestoreHeadModel()
+end
+
+local function CheckHeadModel()
+    local frame = _G.TalkingHeadFrame
+    local main = frame and frame.MainFrame
+    local model = main and main.Model
+    if not (model and model.Hide and model.Show and main.GetEffectiveAlpha)
+        or (model.IsForbidden and model:IsForbidden()) then
+        return StopHeadModelWatch()
+    end
+    if not frame:IsShown() then
+        -- Closed, or not up yet (Blizzard shows it on the same event, in no promised order).
+        RestoreHeadModel()
+        if not headModelRequestedAt or GetTime() - headModelRequestedAt > HEAD_MODEL_GRACE then
+            StopHeadModelWatch()
+        end
+        return
+    end
+    local ok, alpha = pcall(main.GetEffectiveAlpha, main)
+    if not ok or type(alpha) ~= "number" or (addon.IsSecret and addon.IsSecret(alpha)) then
+        -- Cannot tell: leave the head as Blizzard has it.
+        return RestoreHeadModel()
+    end
+    if alpha < HEAD_FADED then
+        if not hiddenHeadModel and model:IsShown()
+            and not (InCombatLockdown() and model.IsProtected and model:IsProtected()) then
+            hiddenHeadModel = model
+            model:Hide()
+            if addon.DebugPrint then
+                addon.DebugPrint("SpeakStone: the game's UI is faded out -- hiding the talking head's 3D model")
+            end
+        end
+    elseif hiddenHeadModel then
+        RestoreHeadModel()
+    end
+end
+addon.TalkingHeadModelCheck = CheckHeadModel
+
 local headEvents = CreateFrame("Frame")
 for _, event in ipairs({ "TALKINGHEAD_REQUESTED", "TALKINGHEAD_CLOSE" }) do
     pcall(headEvents.RegisterEvent, headEvents, event)
 end
 headEvents:SetScript("OnEvent", function(_, event)
+    if event ~= "TALKINGHEAD_CLOSE" then
+        -- Whatever the highlight setting. It stops itself once the head has closed (the close fades for a second
+        -- or two after TALKINGHEAD_CLOSE, so that event is too early).
+        headModelRequestedAt = GetTime()
+        if not headModelTicker then
+            headModelTicker = C_Timer.NewTicker(HEAD_MODEL_INTERVAL, CheckHeadModel)
+        end
+    end
     if event == "TALKINGHEAD_CLOSE" then
         EndHead()
         StopWatching()

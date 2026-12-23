@@ -457,6 +457,8 @@ local defaultSettings = {
     speechHideOnTaxi = false,
     controllerRumble = true,
     controllerShowLegend = true,
+    -- The "Control the speech bar" reminder before the bar is held: off unless asked for (owner, 2026-12-23).
+    controllerShowPrompt = false,
     -- On by default (2026-11-14, was off): a new quest line waits its turn behind
     -- the one being read instead of cutting it off. The speech frame shows "1/2"
     -- and a Next button.
@@ -2634,8 +2636,12 @@ end
 -- words and an id but not the NPC that says them: Forever's mount descriptions, race introductions, guard directions.
 -- Those clips are named after the text (bt<BroadcastTextID>), and this table maps the text, in the canonical form
 -- NormalizeGossipText gives (the form tools/build_gossip_texts.py stores), to the clip.
--- Exact text only: no canonical / word-overlap matching, and never a blind guess. It is the fallback for an NPC with no
--- matched clip of its own, so an NPC's own matched clip always wins. Returns the clip's FindSound results, or nil.
+-- The same words in the same order only: the exact text, or the text with case and punctuation folded (CanonicalGossip,
+-- the form an NPC's own lines are matched in). No word-overlap matching, and never a blind guess. Folding is there
+-- because the game rewords old lines in small ways: Lorewalking shows the Uldaman Lore Keeper's pages with "earthen"
+-- in lower case and a full stop where the older text has a semicolon (2026-12-23). Two clips whose texts fold to the
+-- same words are left out of the folded lookup. It is the fallback for an NPC with no matched clip of its own, so an
+-- NPC's own matched clip always wins. Returns the clip's FindSound results, or nil.
 local function GossipTextClipSound(liveText)
     local clips = SpeakStone_GossipTextClips
     if type(clips) ~= "table" or type(liveText) ~= "string" or IsSecret(liveText) then
@@ -2646,6 +2652,28 @@ local function GossipTextClipSound(liveText)
         return nil
     end
     local clip = clips[key]
+    if type(clip) ~= "string" or clip == "" then
+        -- Built once, on the first line that misses the exact lookup.
+        local folded = addon.gossipTextClipsFolded
+        if type(folded) ~= "table" or addon.gossipTextClipsFoldedOf ~= clips then
+            folded = {}
+            for text, name in pairs(clips) do
+                if type(text) == "string" and type(name) == "string" and name ~= "" then
+                    local words = CanonicalGossip(text)
+                    if words ~= "" then
+                        if folded[words] == nil then
+                            folded[words] = name
+                        elseif folded[words] ~= name then
+                            folded[words] = false
+                        end
+                    end
+                end
+            end
+            addon.gossipTextClipsFolded, addon.gossipTextClipsFoldedOf = folded, clips
+        end
+        local words = CanonicalGossip(key)
+        clip = words ~= "" and folded[words] or nil
+    end
     if (type(clip) ~= "string" or clip == "") and addon.LocalizedTextClip then
         clip = addon.LocalizedTextClip(liveText)   -- the client's language (Locales/<locale>.lua)
     end
@@ -2655,6 +2683,19 @@ local function GossipTextClipSound(liveText)
     return FindSound({ clip })
 end
 addon.GossipTextClipSound = GossipTextClipSound
+
+-- The key a gossip line is tracked under while it plays, pauses and resumes (soundData.questID): "npc<creatureID>"
+-- for the NPC in the window. A window with no creature behind it has only the clip matched by its words, so the key
+-- comes from the clip: the NPC it was voiced for ("npc7172" from npc7172_gossip2.ogg), else the clip's own name.
+function addon.GossipLineKey(npcID, soundFile)
+    if npcID then
+        return "npc" .. npcID
+    end
+    if type(soundFile) ~= "string" or soundFile == "" then
+        return nil
+    end
+    return soundFile:match("^(npc%d+)_gossip") or (soundFile:gsub("%.%w+$", ""))
+end
 
 -- Other languages (player report ae14943f, 2026-12-11: "no audio from NPC gossips" on a non-English client, quests
 -- fine). The captured texts are English, so on another language the live text never matches and every NPC with text
@@ -2940,14 +2981,16 @@ end
 -- Harvester files as that NPC's gossip from 6.4. It plays only on an exact text match, never the blind gossip1
 -- guess: an NPC with no text on file may have a gossip greeting that is not this one.
 local function PlayGossipAudio(skipDelay, greeting)
+    -- No creature behind the window (a scripted or object gossip: "npc" is nothing, the player, a game object, or
+    -- hidden by the client): the tiers below have no NPC to look up, so only a clip matched by the words on screen
+    -- can play (GossipTextClipSound). Until 2026-12-23 this returned here, and Lorewalking's story pages were silent.
     local guid = UnitGUID("npc")
-    if not guid or IsSecret(guid) then
-        return
+    if IsSecret(guid) then
+        guid = nil
     end
-
-    local npcID = CreatureIDFromGUID(guid)
-    if not npcID or IsSecret(npcID) then
-        return
+    local npcID = guid and CreatureIDFromGUID(guid) or nil
+    if IsSecret(npcID) then
+        npcID = nil
     end
 
     -- Which variant? Three tiers, strongest evidence first.
@@ -2971,7 +3014,10 @@ local function PlayGossipAudio(skipDelay, greeting)
             liveText = text
         end
     end
-    local variant, tier = ResolveGossipVariant(npcID, liveText)
+    local variant, tier
+    if npcID then
+        variant, tier = ResolveGossipVariant(npcID, liveText)
+    end
     local soundFile, soundPath, duration
     if tier == "matched" then
         soundFile, soundPath, duration = FindSound(SexTakeCandidates("npc" .. npcID .. "_gossip" .. variant))
@@ -2984,6 +3030,14 @@ local function PlayGossipAudio(skipDelay, greeting)
             soundFile, soundPath, duration = textFile, textPath, textDuration
             tier = "text"
         end
+    end
+    if not npcID and tier ~= "text" then
+        if not greeting and type(liveText) == "string" and not IsSecret(liveText) and liveText ~= ""
+            and not addon.reportedMissing["gossip-no-npc"] then
+            addon.reportedMissing["gossip-no-npc"] = true
+            DebugPrint("SpeakStone: this gossip window has no NPC behind it and no clip matches its words -- not playing")
+        end
+        return
     end
     if greeting and tier ~= "matched" and tier ~= "text" then
         return
@@ -3039,14 +3093,28 @@ local function PlayGossipAudio(skipDelay, greeting)
 
     local npcName = UnitName("npc")
     if IsSecret(npcName) then npcName = nil end
+    local clipNPC
+    if not npcID then
+        -- Whatever "npc" is here, it is not a creature: never show it (it can be the player) as the speaker. A clip
+        -- voiced for a known NPC names that NPC and gives the speech bar its head.
+        guid = nil
+        clipNPC = tonumber((soundFile:match("^npc(%d+)_gossip")))
+        local known = clipNPC and SpeakStone_NPCNames and SpeakStone_NPCNames[clipNPC]
+        if type(known) == "string" and known ~= "" then
+            npcName = known
+        elseif NpcIsPlayer() then
+            npcName = nil
+        end
+    end
     local soundData = {
-        questID = "npc" .. npcID,
+        questID = addon.GossipLineKey(npcID, soundFile),
         textType = "gossip",
         soundFile = soundFile,
         soundPath = soundPath,
         duration = duration,
         npcGUID = guid,
         npcName = npcName,
+        npcID = clipNPC,
     }
     if greeting then
         soundData.text = greeting
@@ -3491,26 +3559,25 @@ local function CurrentGossipNPC()
     return CreatureIDFromGUID(guid)
 end
 
+-- With no creature behind the window, only a clip matched by the words on screen (GossipClipFor's text fallback).
 local function GossipClipShowing()
-    local npcID = CurrentGossipNPC()
-    if not npcID then
-        return nil
-    end
     local ok, text = pcall(C_GossipInfo.GetText)
-    return addon.GossipClipFor(npcID, ok and text or nil)
+    return addon.GossipClipFor(CurrentGossipNPC(), ok and text or nil)
 end
 
 local function GossipPlaying()
     local cur = GetCurrentSound()
     local npcID = CurrentGossipNPC()
-    return cur and npcID and cur.textType == "gossip" and cur.questID == "npc" .. npcID and cur.isPlaying
+    local key = addon.GossipLineKey(npcID, not npcID and GossipClipShowing() or nil)
+    return cur and key and cur.textType == "gossip" and cur.questID == key and cur.isPlaying
 end
 
 -- This NPC's greeting, paused (addon.PauseSound).
 local function GossipPaused()
     local npcID = CurrentGossipNPC()
-    local paused = addon.PausedSound and addon.PausedSound("npc" .. tostring(npcID))
-    return npcID and paused and paused.textType == "gossip"
+    local key = addon.GossipLineKey(npcID, not npcID and GossipClipShowing() or nil)
+    local paused = key and addon.PausedSound and addon.PausedSound(key)
+    return key and paused and paused.textType == "gossip"
 end
 
 addon.CurrentGossipNPC = CurrentGossipNPC

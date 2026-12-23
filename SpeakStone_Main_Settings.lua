@@ -155,6 +155,11 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.5.1", "2026-12-23", {
+        "Lorewalking: the Lore Keeper of Norgannon in Uldaman is voiced, with 14 new pages, including during the story where the game hides who is speaking.",
+        "New voiced lines: over 100 for WoW Forever and a handful for retail.",
+        "With Dialogue UI, a talking character's head no longer hangs on the screen behind the window.",
+        "Controller: the \"Control the speech bar\" reminder is now off. Turn it back on in /ss > Controller & TV." } },
     { "6.5.0", "2026-12-22", {
         "The biggest voice update in a while: over 18,000 retail lines and 1,500 WoW Forever lines re-recorded, clearer and better acted. Update your voice packs together with this add-on.",
         "Characters keep one voice across their quests, and lines read by the wrong character are now spoken by the right one.",
@@ -407,6 +412,880 @@ function addon.SettingsSearchMatches(entries, text)
         return a.order < b.order
     end)
     return out
+end
+
+-- --------------------------------------------------------------------------
+-- The pages, one function each. CreateWindow sets which page is being built, then calls the page's function
+-- with `kit`: the window, its row builders (made inside CreateWindow because they share its search index,
+-- scroll area and refresh lists) and two calls about rows a page has put away.
+-- --------------------------------------------------------------------------
+
+-- Home page.
+local function BuildHomePage(kit)
+    local frame, UIK, Modes, refreshers, NewPage = kit.frame, kit.UIK, kit.Modes, kit.refreshers, kit.NewPage
+    local MakePageTitle, MakeHeader, MakeNote = kit.MakePageTitle, kit.MakeHeader, kit.MakeNote
+    local MakeButtonRow, MakeCard, Index, FinishPage = kit.MakeButtonRow, kit.MakeCard, kit.Index, kit.FinishPage
+    local RelayoutActive, GoToPage = kit.RelayoutActive, kit.GoToPage
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hSentence = MakeHeader(p, "Your SpeakStone, in one sentence")
+
+    local rSentence = CreateFrame("Frame", nil, p)
+    rSentence:SetSize(CONTENT_WIDTH, 60)
+    rSentence.height = 60
+    local sentence = addon.Sentence and addon.Sentence(rSentence, CONTENT_WIDTH - 8)
+    if sentence then
+        sentence:SetPoint("TOPLEFT", rSentence, "TOPLEFT", 2, -4)
+        sentence.onChange = function()
+            addon.RefreshSettingChecks()
+            RelayoutActive()
+        end
+        function rSentence:Fit() self.height = (sentence.height or 50) + 12 end
+        refreshers[#refreshers + 1] = function() sentence:Refresh() end
+    end
+
+    local rSample = MakeButtonRow(p, {
+        { label = "Hear a sample line", w = 150, selected = true,
+          tooltip = "Plays a line from one of your voice packs.",
+          onClick = function()
+              if not (addon.PlaySampleLine and addon.PlaySampleLine()) then
+                  print("|cff33ff99SpeakStone:|r no voice pack is installed yet, so there is nothing to play. See Voice packs.")
+              end
+          end },
+    }, "Click any underlined text to change it.")
+
+    -- "Start from": a preset rewrites the sentence.
+    local rPresets = CreateFrame("Frame", nil, p)
+    rPresets:SetSize(CONTENT_WIDTH, 28)
+    local startLbl = rPresets:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    startLbl:SetPoint("LEFT", rPresets, "LEFT", 2, 0)
+    startLbl:SetText("Start from:")
+    local chips, x = {}, 90
+    for _, preset in ipairs(addon.QUICK_PRESETS or {}) do
+        local w = math.max(56, #preset.label * 7 + 20)
+        local chip = UIK.Button(rPresets, preset.label, w, 22, function()
+            addon.ApplyQuickPreset(preset.key)
+            addon.RefreshSettingChecks()
+            RelayoutActive()
+        end)
+        chip:SetPoint("LEFT", rPresets, "LEFT", x, 0)
+        chip.presetKey = preset.key
+        AttachTooltip(chip, preset.label, preset.tip)
+        chips[#chips + 1] = chip
+        x = x + w + 6
+    end
+    refreshers[#refreshers + 1] = function()
+        for _, chip in ipairs(chips) do chip:SetSelected(SpeakStone_MainDB.profile == chip.presetKey) end
+    end
+    Index(rPresets, "Start from a preset", "profile full story blizzard manual tv sofa quick")
+    rPresets.height = 30
+
+    local hCover = MakeHeader(p, "What SpeakStone covers")
+    local rTiles = CreateFrame("Frame", nil, p)
+    local tileW = math.floor((CONTENT_WIDTH - 3 * 10) / 4)
+    rTiles:SetSize(CONTENT_WIDTH, 100)
+    rTiles.height = 108
+    local function Said(key)
+        if not SpeakStone_MainDB.autoPlayEnabled then return "Read when you press Play" end
+        return SpeakStone_MainDB[key] and "Read as the window opens" or "Not read on their own"
+    end
+    local TILES = {
+        { title = "Quests", page = "reading", status = function()
+            return Said("autoPlayQuests") .. "\n" .. (SpeakStone_MainDB.queueQuestSpeech and "Queued one after another" or "A new quest cuts in")
+        end },
+        { title = "Greetings", page = "reading", status = function()
+            local service = ({ read = "Vendors: greeting, then shop", silent = "Vendors open at once", off = "Vendors: the usual chat" })[Modes.Service()]
+            return Said("autoPlayGossip") .. "\n" .. service
+        end },
+        { title = "Books & letters", page = "reading", status = function()
+            return Said("autoPlayItemText") .. "\nPage by page"
+        end },
+        { title = "Zone lore", page = "lore", status = function()
+            return (SpeakStone_MainDB.zoneLoreBanner and "Banner as you arrive" or "No banner")
+                .. "\n" .. (SpeakStone_MainDB.loreNarrateZones
+                    and (SpeakStone_MainDB.loreRepeat and "Stories on every visit" or "Stories read aloud")
+                    or "Stories not read")
+        end },
+    }
+    local tiles = {}
+    for i, spec in ipairs(TILES) do
+        local tile = MakeCard(rTiles, tileW, 100, GoToPage(spec.page))
+        tile:SetPoint("TOPLEFT", rTiles, "TOPLEFT", (i - 1) * (tileW + 10), 0)
+        tile.title:SetText(spec.title)
+        tile.link = tile:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        tile.link:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 10, 8)
+        tile.link:SetText("Settings >")
+        tile.spec = spec
+        tiles[i] = tile
+    end
+    refreshers[#refreshers + 1] = function()
+        for _, tile in ipairs(tiles) do tile.text:SetText(tile.spec.status()) end
+    end
+
+    local rPacksLine = MakeNote(p, "", "GameFontHighlight")
+    rPacksLine.text:SetWidth(CONTENT_WIDTH - 120)
+    local packsBtn = UIK.Button(rPacksLine, "Voice packs", 100, 22, GoToPage("packs"))
+    packsBtn:SetPoint("TOPRIGHT", rPacksLine, "TOPRIGHT", -2, 0)
+    frame.homePacksLine = rPacksLine
+    function rPacksLine:Fit()
+        self.height = math.max(28, math.ceil(self.text:GetStringHeight() or 14) + 12)
+    end
+
+    local rFoot = MakeButtonRow(p, {
+        { label = "Open Journal", w = 120, onClick = function() OpenAudioLibraryUI() end,
+          tooltip = "Every voiced quest, greeting, book and place." },
+        { label = "Run first-time setup", w = 160, onClick = function()
+              if addon.ShowTutorial then addon.ShowTutorial(1) end
+          end, tooltip = "The short welcome again: one sentence, a sample line, your voice packs. Also /ss welcome.",
+          keywords = "tutorial welcome setup" },
+    }, "Every setting is also one search away.")
+
+    FinishPage({
+        rTitle, hSentence, rSentence, rSample, rPresets, 12,
+        hCover, rTiles, 4, rPacksLine, 10, rFoot,
+    })
+end
+
+-- Reading page.
+local function BuildReadingPage(kit)
+    local Modes = kit.Modes
+    local NewPage, MakePageTitle, MakeHeader, FinishPage = kit.NewPage, kit.MakePageTitle, kit.MakeHeader, kit.FinishPage
+    local MakeCheckPair, MakeNeedsRow, MakeSegmentRow = kit.MakeCheckPair, kit.MakeNeedsRow, kit.MakeSegmentRow
+    local RelayoutActive, NEEDS_AUTO, NEEDS_MUTE = kit.RelayoutActive, kit.NEEDS_AUTO, kit.NEEDS_MUTE
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hAuto = MakeHeader(p, "Read on its own")
+    local rAuto = MakeCheckPair(p, {
+        option = "autoPlayEnabled",
+        label = "Read automatically when a window opens",
+        tooltip = "Start reading as soon as quest, greeting or book text appears. Off: only Read Quest, a Play button or F6 starts a line.",
+        onChange = RelayoutActive,
+        keywords = "autoplay auto play manual",
+    }, nil)
+    local rKQ = MakeNeedsRow(p, { option = "autoPlayQuests", label = "Quests", indent = true, needs = NEEDS_AUTO,
+        tooltip = "Quest descriptions, progress and completion text." })
+    local rKG = MakeNeedsRow(p, { option = "autoPlayGossip", label = "NPC greetings", indent = true, needs = NEEDS_AUTO,
+        tooltip = "What an NPC says when you first talk to them.", keywords = "gossip" })
+    local rKB = MakeNeedsRow(p, { option = "autoPlayItemText", label = "Books, letters and plaques", indent = true, needs = NEEDS_AUTO,
+        tooltip = "Tomes, scrolls, letters and dungeon plaques.", keywords = "item text pages" })
+    local rKM = MakeNeedsRow(p, { option = "autoPlayInQuestMap", label = "From the quest log on the map", indent = true, needs = NEEDS_AUTO,
+        tooltip = "Read a quest when you pick it in the world map's quest list." })
+    local rKS = MakeNeedsRow(p, { option = "skipHeardQuests", label = "Skip quests I have already heard", indent = true, needs = NEEDS_AUTO,
+        tooltip = "Lines you have heard once are not read again on their own. Advanced has a button to forget them." })
+
+    local hGreet = MakeHeader(p, "Greetings")
+    local rService = MakeSegmentRow(p, "Vendors & trainers", {
+        { value = "read",   label = "Greet, then open", w = 128, tooltip = "An NPC with no quests and only a shop, trainer, bank or flight master: its greeting is read and the window opens at once. Hold Shift to see the chat." },
+        { value = "silent", label = "Open at once",     w = 104, tooltip = "The same, without reading the greeting." },
+        { value = "off",    label = "Usual chat",       w = 90,  tooltip = "Show the chat window as usual." },
+    }, Modes.Service, Modes.SetService, nil, nil, "shop merchant flight master bank service gossip skip")
+    local rMuteClick = MakeNeedsRow(p, { option = "muteGreetingOnClick", label = "Silence Blizzard's greeting from the first click",
+        needs = NEEDS_MUTE,
+        tooltip = "Mutes Blizzard's voice as you right-click an NPC that SpeakStone voices, so their own greeting never starts under ours." })
+
+    FinishPage({
+        rTitle, hAuto, rAuto,
+        rKQ, rKG, rKB, rKM, rKS,
+        12, hGreet, rService, 4, rMuteClick,
+    })
+end
+
+-- Combat & timing page.
+local function BuildCombatPage(kit)
+    local Modes = kit.Modes
+    local NewPage, MakePageTitle, MakeHeader, FinishPage = kit.NewPage, kit.MakePageTitle, kit.MakeHeader, kit.FinishPage
+    local MakeCheckPair, MakeSegmentRow = kit.MakeCheckPair, kit.MakeSegmentRow
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hFight = MakeHeader(p, "In a fight")
+    local rCombat = MakeSegmentRow(p, "A line in combat", {
+        { value = "play", label = "Keep reading",        w = 104, tooltip = "Lines start as usual during combat." },
+        { value = "wait", label = "Wait for the end",    w = 124, tooltip = "A quest line is held until the fight is over, then read." },
+        { value = "skip", label = "Stay quiet",          w = 92,  tooltip = "Nothing starts by itself in combat; Read Quest and Play still work." },
+    }, Modes.Combat, Modes.SetCombat, nil, nil, "fight combat")
+    local rInst = MakeCheckPair(p, { option = "pauseAutoPlayInInstances", label = "Quiet in dungeons, raids and battlegrounds",
+        tooltip = "Nothing is read on its own inside an instance. Play still works.", keywords = "instance bg" }, nil)
+
+    local hQuests = MakeHeader(p, "One quest after another")
+    local rQ1 = MakeCheckPair(p,
+        { option = "queueQuestSpeech", label = "Queue quests instead of cutting in",
+          tooltip = "Talking to another quest giver while a line plays puts it in a queue (1/2 and Next on the speech bar)." },
+        { option = "autoAcceptQuests", label = "Accept quests for me (Shift skips)",
+          tooltip = "Quests are accepted as they open and you hear them on the speech bar.", keywords = "auto accept",
+          onChange = function(on) if on then addon.WarnAcceptAndStop() end end })
+    local rQ2 = MakeCheckPair(p,
+        { option = "stopDialogueOnClose", label = "Stop reading when the window closes",
+          tooltip = "Closing the quest or greeting window, or walking away, stops the line.\n\n"
+              .. "With \"Accept quests for me\" on, a new quest's window closes by itself as it is accepted: "
+              .. "that line keeps playing, since you did not walk away.",
+          onChange = function(on) if on then addon.WarnAcceptAndStop() end end }, nil)
+
+    FinishPage({ rTitle, hFight, rCombat, 4, rInst, 12, hQuests, rQ1, rQ2 })
+end
+
+-- On screen page.
+local function BuildScreenPage(kit)
+    local UIK, Modes, refreshers, NewPage = kit.UIK, kit.Modes, kit.refreshers, kit.NewPage
+    local MakePageTitle, MakeHeader, MakeNote = kit.MakePageTitle, kit.MakeHeader, kit.MakeNote
+    local MakeCheckPair, MakeSegmentRow, MakeSliderRow = kit.MakeCheckPair, kit.MakeSegmentRow, kit.MakeSliderRow
+    local MakeButtonRow, MakeCard, Index, FinishPage = kit.MakeButtonRow, kit.MakeCard, kit.Index, kit.FinishPage
+    local RelayoutActive, ClearReveal = kit.RelayoutActive, kit.ClearReveal
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hStyle = MakeHeader(p, "How should lines appear when you walk away?", SPEECH_FRAME_INFO)
+
+    local rCards = CreateFrame("Frame", nil, p)
+    -- Four across (Floating added 2026-12-19, asked for on CurseForge): a little taller for the narrower cards.
+    local cardW = math.floor((CONTENT_WIDTH - 3 * 10) / 4)
+    local cardH = 72
+    rCards:SetSize(CONTENT_WIDTH, cardH)
+    rCards.height = cardH + 6
+    local STYLES = {
+        { key = "bar", title = "Speech bar", text = "Face, name and the line, low on the screen." },
+        { key = "floating", title = "Floating", text = "Just the name and words over the world. No panel." },
+        { key = "subtitles", title = "Subtitles", text = "Only the words, centred like a film's." },
+        { key = "none", title = "Sound alone", text = "You hear it; nothing is drawn." },
+    }
+    local cards = {}
+    for i, style in ipairs(STYLES) do
+        local card = MakeCard(rCards, cardW, cardH, function()
+            Modes.SetWalkAway(style.key)
+            ClearReveal()
+            addon.RefreshSettingChecks()
+            RelayoutActive()
+        end)
+        card:SetPoint("TOPLEFT", rCards, "TOPLEFT", (i - 1) * (cardW + 10), 0)
+        card.title:SetText(style.title)
+        card.text:SetText(style.text)
+        card.styleKey = style.key
+        cards[i] = card
+    end
+    refreshers[#refreshers + 1] = function()
+        local cur = Modes.WalkAway()
+        for _, card in ipairs(cards) do card:SetSelected(card.styleKey == cur) end
+    end
+    Index(rCards, "Show on screen: speech bar, floating, subtitles or sound alone",
+        "audio only walk away display floating transparent see-through hud")
+
+    local rPreview = MakeButtonRow(p, {
+        { label = "Preview", w = 90, tooltip = "Shows a sample of the chosen style in the game.",
+          onClick = function()
+              local mode = Modes.WalkAway()
+              if mode == "subtitles" then
+                  if addon.PreviewSubtitles then addon.PreviewSubtitles() end
+              elseif mode == "bar" or mode == "floating" then
+                  if addon.SpeechFramePreview then addon.SpeechFramePreview() end
+              else
+                  print("|cff33ff99SpeakStone:|r Sound alone is chosen, so nothing is drawn.")
+              end
+          end },
+    }, "Settings for another style are put away until you pick it.")
+
+    local isBar = function() return Modes.WalkAway() == "bar" end
+    local isSub = function() return Modes.WalkAway() == "subtitles" end
+    local isNone = function() return Modes.WalkAway() == "none" end
+    local isFloat = function() return Modes.WalkAway() == "floating" end
+    local isBarOrFloat = function() return isBar() or isFloat() end
+
+    -- Floating (the speech bar drawn see-through): how dark the soft shade behind the words is.
+    local hFloat = MakeHeader(p, "Floating")
+    local rFloatShade = MakeSliderRow(p, {
+        option = "speechFloatShade", title = "Shade behind the words", min = 0, max = 1, step = 0.05, default = 0.4,
+        low = "Clear", high = "Dark",
+        describe = function(v)
+            v = math.floor(v * 100 + 0.5)
+            return v == 0 and "Clear: the words alone, over the world" or (v .. "% shade")
+        end,
+        tooltip = "A soft dark glow behind the floating words, so they stay readable over snow, sunlight and spell effects. All the way left for none.",
+        keywords = "floating transparent see-through shade background opacity",
+    })
+
+    -- Speech bar
+    local hBar = MakeHeader(p, "Speech bar")
+    local rLayout = MakeSegmentRow(p, "Size", {
+        { value = "compact", label = "Compact (4 lines)", w = 132, tooltip = "Four lines that scroll with the voice, so the bar stays out of the way." },
+        { value = "full",    label = "Whole passage",     w = 112, tooltip = "Grows taller to show the whole passage at once." },
+        { value = "tv",      label = "TV / Sofa",         w = 92,  tooltip = "A larger bar and big gliding text for reading from across the room." },
+    }, Modes.BarLayout, Modes.SetBarLayout, nil, nil, "layout compact full")
+    local rPortrait = MakeSegmentRow(p, "Speaker portrait", {
+        { value = false, label = "Picture in a ring", w = 130, tooltip = "A still picture in a ring of your theme's colour." },
+        { value = true,  label = "Moving 3D head",    w = 122, tooltip = "The NPC's own model, talking along with the voice." },
+    }, function() return SpeakStone_MainDB.speechPortrait3D == true end,
+       function(v)
+           SpeakStone_MainDB.speechPortrait3D = v
+           if addon.SpeechFrameRefreshPortrait then addon.SpeechFrameRefreshPortrait() end
+       end, nil, nil, "face model 2d 3d")
+    local rBarCombat = MakeSegmentRow(p, "Bar in combat", {
+        { value = "show", label = "Show", w = 70, tooltip = "The speech bar stays as it is during combat." },
+        { value = "fade", label = "Fade", w = 70, tooltip = "The speech bar fades back during combat." },
+        { value = "hide", label = "Hide", w = 70, tooltip = "The speech bar hides in combat; the voice keeps playing." },
+    }, function()
+        local m = SpeakStone_MainDB.speechCombat
+        return (m == "fade" or m == "hide") and m or "show"
+    end, function(v)
+        SpeakStone_MainDB.speechCombat = v
+        NotifySetting("speechCombat")
+    end)
+    local rBarChecks1 = MakeCheckPair(p,
+        { option = "speechAutoScroll", label = "Scroll with the voice", tooltip = "The text scrolls along so the line being read stays in view." },
+        { option = "subtitleHighlight", label = "Light the word being read", tooltip = "The word being read is drawn in the highlight colour (Text & look).", keywords = "highlight" })
+    local rBarChecks2 = MakeCheckPair(p,
+        { option = "speechHideOnTaxi", label = "Step aside on flight paths", tooltip = "The bar hides while you fly; the voice keeps playing.", keywords = "taxi hide" },
+        { option = "speechFrameLocked", label = "Lock the bar in place", tooltip = "The bar can't be dragged by accident.", keywords = "move drag" })
+    -- Small / Large (owner 2026-12-08: the smaller bar is the default; it was the trial switch until then).
+    local rBarSize = MakeSegmentRow(p, "Speech bar", {
+        { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and three lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
+        { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
+    }, function() return SpeakStone_MainDB.speechBar == "large" and "large" or "small" end,
+       function(v)
+           SpeakStone_MainDB.speechBar = v
+           NotifySetting("speechBar")
+       end, nil, nil, "bar small large smaller trial")
+
+    -- Subtitles
+    local hSub = MakeHeader(p, "Subtitles")
+    local rSubChecks1 = MakeCheckPair(p,
+        { option = "subtitleTypeOut", label = "Type the words out", tooltip = "Words appear as the voice reaches them." },
+        { option = "subtitleHighlight", label = "Light the word being read", tooltip = "The word being read is drawn in the highlight colour (Text & look).", keywords = "highlight" })
+    local rSubChecks2 = MakeCheckPair(p,
+        { option = "subtitlesWhileOpen", label = "Also while the quest window is open", tooltip = "Subtitles show over the world even while the quest window is open." },
+        { option = "subtitleLocked", label = "Lock subtitles in place", tooltip = "Clicks pass through them to the game.", keywords = "move drag" })
+    local rSubPreview = CreateFrame("Frame", nil, p)
+    rSubPreview:SetSize(CONTENT_WIDTH, 70)
+    local fbox = UIK.FontPreview(rSubPreview, CONTENT_WIDTH - 8, 62)
+    fbox:SetPoint("TOPLEFT", 2, 0)
+    rSubPreview.height = 74
+    local rFontSize = MakeSliderRow(p, {
+        option = "subtitleFontSize", default = 18, min = 14, max = 36, step = 2, low = "14", high = "36",
+        describe = function(v) return string.format("Subtitle text size: %d", v) end,
+        title = "Subtitle text size",
+        tooltip = "Size of the subtitle words over the world.",
+        keywords = "font big large",
+    })
+    local function MakeSwatchWrap(title, option, list, default, tip, keywords)
+        local wrap = CreateFrame("Frame", nil, p)
+        wrap:SetSize(CONTENT_WIDTH, 28)
+        local sw = UIK.SwatchRow(wrap, title, option, list, default, tip, LABEL_X)
+        sw:SetPoint("TOPLEFT", 2, -2)
+        Index(wrap, title, keywords)
+        wrap.height = 30
+        return wrap
+    end
+    local rSubBack = MakeSwatchWrap("Subtitle background", "subtitleBack", addon.SubtitleBackColours, "theme", {
+        "The theme's own background.",
+        "Soft cream, yellow, blue or green with dark text can be easier on the eyes." }, "colour color dyslexia")
+    local rSubText = MakeSwatchWrap("Subtitle text", "subtitleText", addon.SubtitleTextColours, "theme", {
+        "The theme's own text colour.",
+        "Dark text on a light background, or light text on a dark one." }, "colour color")
+
+    -- Sound alone
+    local rAudioNote = MakeNote(p, "Sound alone: nothing is drawn when you walk away, so the speech bar and subtitle settings are put away. They come back when you pick another style.")
+
+    -- Other windows
+    local hOther = MakeHeader(p, "In other windows")
+    local rOtherChecks = MakeCheckPair(p,
+        { option = "syncDialogueText", label = "Reveal text in Dialogue UI", tooltip = "With Dialogue UI installed, quest text follows the voice word by word." },
+        { option = "talkingHeadHighlight", label = "Light words in talking heads", tooltip = "The word being read is lit on Blizzard's talking head." })
+    local rOtherChecks2 = MakeCheckPair(p,
+        { option = "typeOutLetters", label = "Type text letter by letter", tooltip = "Typed-out text (subtitles, Dialogue UI) appears a letter at a time instead of a word at a time." },
+        nil)
+    local rAnimSpeed = MakeSegmentRow(p, "Box animation", {
+        { value = "max",    label = "Max",    w = 54, tooltip = "The fastest fade and glide." },
+        { value = "fast",   label = "Fast",   w = 54, tooltip = "A quicker fade and glide." },
+        { value = "normal", label = "Normal", w = 64, tooltip = "The speech bar and subtitles fade and glide at the usual speed." },
+        { value = "slow",   label = "Slow",   w = 54, tooltip = "A gentler, slower fade and glide." },
+        { value = "off",    label = "Off",    w = 48, tooltip = "The speech bar and subtitles appear and go at once." },
+    }, Modes.Anim, Modes.SetAnim, nil, nil, "fade glide speed")
+    local rPreviewRow = MakeButtonRow(p, {
+        { label = "Preview Dialogue UI", w = 146, onClick = function() if addon.PreviewWindow then addon.PreviewWindow("dialogue") end end },
+        { label = "Preview talking head", w = 150, onClick = function() if addon.PreviewWindow then addon.PreviewWindow("talkinghead") end end },
+    })
+
+    FinishPage({
+        rTitle, hStyle, rCards, rPreview, 10,
+        { frame = hBar,        when = isBar, reveal = true },
+        { frame = rBarSize,    when = isBar, reveal = true },
+        { frame = rLayout,     when = isBar, reveal = true },
+        { frame = rPortrait,   when = isBar, reveal = true },
+        { frame = hFloat,      when = isFloat, reveal = true },
+        { frame = rFloatShade, when = isFloat, reveal = true },
+        { frame = rBarCombat,  when = isBarOrFloat, reveal = true },
+        { frame = rBarChecks1, when = isBarOrFloat, reveal = true },
+        { frame = rBarChecks2, when = isBarOrFloat, reveal = true },
+        { frame = hSub,        when = isSub, reveal = true },
+        { frame = rSubChecks1, when = isSub, reveal = true },
+        { frame = rSubChecks2, when = isSub, reveal = true },
+        { frame = rSubPreview, when = isSub, reveal = true },
+        { frame = rFontSize,   when = isSub, reveal = true },
+        { frame = rSubBack,    when = isSub, reveal = true },
+        { frame = rSubText,    when = isSub, reveal = true },
+        { frame = rAudioNote,  when = isNone },
+        12,
+        hOther, rOtherChecks, rOtherChecks2, 4, rAnimSpeed, 4, rPreviewRow,
+    })
+end
+
+-- Text & look page.
+local function BuildLookPage(kit)
+    local UIK = kit.UIK
+    local NewPage, MakePageTitle, MakeHeader, FinishPage = kit.NewPage, kit.MakePageTitle, kit.MakeHeader, kit.FinishPage
+    local MakeCheckPair, MakeNote, Index = kit.MakeCheckPair, kit.MakeNote, kit.Index
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hTheme = MakeHeader(p, "Theme")
+    local rTheme = CreateFrame("Frame", nil, p)
+    rTheme:SetSize(CONTENT_WIDTH, 32)
+    local themeRow = UIK.ThemeButtons(rTheme, 420)
+    themeRow:SetPoint("TOPLEFT", rTheme, "TOPLEFT", 2, 0)
+    Index(rTheme, "Theme", "parchment stone midnight dark light colour")
+    rTheme.height = 34
+    local rThemeChecks = MakeCheckPair(p,
+        { option = "followDialogueUITheme", label = "Match Dialogue UI's theme", tooltip = "Follows Dialogue UI's Brown or Dark theme.",
+          onChange = function() if addon.ThemeFollowChanged then addon.ThemeFollowChanged() end end },
+        { option = "fadeOtherParagraphs", label = "Dim text not being read", tooltip = "Paragraphs not being read are drawn fainter, so your eye stays on the spoken line." })
+
+    local hText = MakeHeader(p, "Words",
+        "The reading font is used by the speech bar, subtitles and the Journal. The highlight colour lights the word being read in the speech bar, subtitles, Dialogue UI and Blizzard's talking heads.")
+    local rFont = CreateFrame("Frame", nil, p)
+    rFont:SetSize(CONTENT_WIDTH, 32)
+    if addon.FontEntry and UIK.FontDropdown then
+        local lbl = rFont:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        lbl:SetPoint("LEFT", 2, 0)
+        lbl:SetText("Reading font")
+        local drop = UIK.FontDropdown(rFont, 260)
+        drop:SetPoint("LEFT", lbl, "LEFT", LABEL_X, 0)
+    end
+    Index(rFont, "Reading font", "typeface dyslexia text")
+    rFont.height = 34
+    local rHighlight = CreateFrame("Frame", nil, p)
+    rHighlight:SetSize(CONTENT_WIDTH, 28)
+    local sw = UIK.SwatchRow(rHighlight, "Highlight colour", "highlightColour", addon.HighlightColours, "auto", {
+        "Gold, or deep red on light paper.",
+        "Colour of the word being read in the speech bar, subtitles, Dialogue UI and talking heads." }, LABEL_X)
+    sw:SetPoint("TOPLEFT", 2, -2)
+    Index(rHighlight, "Highlight colour", "color word being read")
+    rHighlight.height = 30
+    local rTextNote = MakeNote(p, "Subtitle size and colours are on the On screen page, under Subtitles.")
+
+    FinishPage({ rTitle, hTheme, rTheme, rThemeChecks, 12, hText, rFont, rHighlight, 6, rTextNote })
+end
+
+-- Sound page.
+local function BuildSoundPage(kit)
+    local Modes = kit.Modes
+    local NewPage, MakePageTitle, MakeHeader, FinishPage = kit.NewPage, kit.MakePageTitle, kit.MakeHeader, kit.FinishPage
+    local MakeCheckPair, MakeSliderRow, RelayoutActive = kit.MakeCheckPair, kit.MakeSliderRow, kit.RelayoutActive
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hBlizz = MakeHeader(p, "Blizzard's own voice lines")
+    local rMute = MakeCheckPair(p, {
+        option = "muteGossip",
+        label = "Mute Blizzard's own voice lines and start at once",
+        tooltip = "On: the game's Dialog channel is muted while SpeakStone reads, so it starts right away. Off: SpeakStone waits for Blizzard's own line first.",
+        onChange = RelayoutActive,
+        keywords = "silence dialog channel",
+    }, nil)
+    local rDelay = MakeSliderRow(p, {
+        option = "autoPlayDelay", default = 1.0, min = 0, max = 6, step = 0.5, low = "0s", high = "6s",
+        describe = function(v) return string.format("Wait before reading: %.1fs", v) end,
+        title = "Wait before reading",
+        tooltip = "How long to give Blizzard's own voice line before SpeakStone starts.",
+        keywords = "delay pause",
+        needs = {
+            on = function() return not SpeakStone_MainDB.muteGossip end,
+            label = "Let Blizzard's voices play", w = 180,
+            why = "Only used while Blizzard's own voice lines are allowed to play.",
+            turnOn = function() Modes.SetBlizzard("wait") end,
+        },
+    })
+
+    local hMusic = MakeHeader(p, "Music and ambience")
+    local rDuck = MakeCheckPair(p, {
+        option = "duckOtherSounds",
+        label = "Lower music and ambience while a line is read",
+        tooltip = "Game music and ambience are turned down while a line is read, then put back.",
+        onChange = RelayoutActive,
+        keywords = "duck volume quieter",
+    }, nil)
+    local rDuckAmount = MakeSliderRow(p, {
+        option = "duckAmount", default = 0.7, min = 0.1, max = 1.0, step = 0.1, low = "10%", high = "100%",
+        describe = function(v) return string.format("Lower them by: %d%%", math.floor(v * 100 + 0.5)) end,
+        title = "Lower music and ambience by",
+        tooltip = "100% silences music and ambience while a line is read.",
+        keywords = "duck volume",
+        needs = {
+            on = function() return SpeakStone_MainDB.duckOtherSounds and true or false end,
+            label = "Turn on Lower music", w = 160,
+            turnOn = function()
+                SpeakStone_MainDB.duckOtherSounds = true
+                NotifySetting("duckOtherSounds")
+            end,
+        },
+    })
+
+    -- Spoken (rusty-key/spoken-wow) installed on retail: SpokenBridge.lua hands lines to its player.
+    local hSpoken = MakeHeader(p, "Spoken")
+    local rSpoken = MakeCheckPair(p, {
+        option = "playThroughSpoken",
+        label = "Play through Spoken's player",
+        tooltip = "Spoken is installed: SpeakStone's lines play in Spoken's narrator and queue, beside its own. Off: SpeakStone plays them itself.",
+    }, nil)
+    local showSpoken = function() return addon.SpokenBridge ~= nil and not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
+
+    FinishPage({
+        rTitle, hBlizz, rMute, rDelay, 12, hMusic, rDuck, rDuckAmount,
+        12,
+        { frame = hSpoken, when = showSpoken },
+        { frame = rSpoken, when = showSpoken },
+    })
+end
+
+-- Zone lore page.
+local function BuildLorePage(kit)
+    local NewPage, MakePageTitle, MakeHeader = kit.NewPage, kit.MakePageTitle, kit.MakeHeader
+    local MakeCheck, MakeCheckPair, MakeSliderRow = kit.MakeCheck, kit.MakeCheckPair, kit.MakeSliderRow
+    local MakeButtonRow, LoreMissingRows, FinishPage = kit.MakeButtonRow, kit.LoreMissingRows, kit.FinishPage
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local loreHead, loreNote, loreLink = LoreMissingRows(p)
+    local hLore = MakeHeader(p, "When you arrive",
+        "Voiced stories of zones, areas, dungeons and bosses (Lore pack), told the first time you find each place.")
+    local rLoreBanner = MakeCheckPair(p, { option = "zoneLoreBanner", label = "Show a banner when entering a new zone",
+        tooltip = "For a zone whose story is not read aloud (no clip installed, or Zones switched off below): shows its name and the opening of its story as you enter it, with Listen when there is a clip. A zone with a story to read is read, on the speech bar." }, nil)
+    local rLoreRepeat = MakeCheckPair(p, { option = "loreRepeat", label = "Tell a place's story every time you arrive",
+        tooltip = "Zones, areas and dungeons are told again each time you come back to them, not just the first time; never the same place twice within 15 minutes, and not after a /reload. Bosses are told once. Off: each story plays once, and the Journal plays any of them again.",
+        keywords = "repeat again every visit" }, nil)
+    local rLoreNarrate = CreateFrame("Frame", nil, p)
+    rLoreNarrate:SetSize(CONTENT_WIDTH, 28)
+    local loreChecks = {
+        { "loreNarrateZones", "Zones", "With the Lore pack: a zone's story the first time you enter it." },
+        { "loreNarrateAreas", "Areas", "With the Lore pack: a town, camp or landmark's story the first time you walk into it." },
+        { "loreNarrateDungeons", "Dungeons", "With the Lore pack: a dungeon or raid's story the first time you enter it." },
+        { "loreNarrateBosses", "Bosses", "With the Lore pack: a boss's story the first time you target it out of combat (or after the fight, if you pull it first)." },
+    }
+    for i, spec in ipairs(loreChecks) do
+        local c = MakeCheck(rLoreNarrate, spec[1], spec[2], spec[3], nil, 110, "story read aloud")
+        c:SetPoint("LEFT", 2 + (i - 1) * 125, 0)
+    end
+    rLoreNarrate.height = 30
+    local rLoreGap = MakeSliderRow(p, {
+        option = "loreAreaGap", min = 0, max = 10, step = 1, default = 3, low = "None", high = "10 min",
+        title = "Gap between area stories",
+        tooltip = "After an area's story, areas you find within this time are remembered but not told, so a busy zone does not chain one story after another. Zones, dungeons and bosses have no gap. Every story can still be played from the Journal.",
+        describe = function(v) return v == 0 and "Gap between area stories: none" or ("Gap between area stories: " .. v .. " min") end,
+    })
+    local rLoreMotion = MakeCheckPair(p, { option = "loreMotion", label = "Living painting: the picture drifts while a story plays",
+        tooltip = "A story's big picture pans and zooms slowly while it is told, and settles on its usual view at the end. Off: the picture stays still." }, nil)
+    local rLorePlate = MakeCheckPair(p, { option = "loreZonePlate", label = "Trial: a zone's picture as a framed plate beside its story",
+        tooltip = "A zone's story shows its loading screen, or its world map, in a frame on the left of the card with the story beside it, instead of the picture across the top. Areas are unchanged. Boss and dungeon stories have their plate either way." }, nil)
+    local hBook = MakeHeader(p, "Every story")
+    local rLoreBtns = MakeButtonRow(p, {
+        { label = "Open the lore stories", w = 160, onClick = function() if addon.LoreBookOpen then addon.LoreBookOpen() end end,
+          tooltip = "Every place and boss you have found, with its story: the Journal's Places and Dungeons sections. Also /sslore." },
+        { label = "Test a lore story", w = 140, tooltip = "Plays the story of where you stand on the speech bar, as it comes up when you find a place. Not counted as found. Needs the Lore pack.",
+          onClick = function()
+              if addon.LoreTestPlay and not addon.LoreTestPlay() then
+                  print("|cffd4a017SpeakStone|r: install the Lore pack to hear the stories.")
+              end
+          end },
+    })
+    FinishPage({ rTitle, loreHead, loreNote, loreLink, hLore, rLoreBanner, rLoreNarrate, rLoreRepeat, rLoreGap, rLoreMotion, rLorePlate, 12, hBook, rLoreBtns })
+end
+
+-- Controller & TV page.
+local function BuildPadPage(kit)
+    local UIK, refreshers, NewPage, MakePageTitle = kit.UIK, kit.refreshers, kit.NewPage, kit.MakePageTitle
+    local MakeHeader, MakeCheckPair, MakeSegmentRow = kit.MakeHeader, kit.MakeCheckPair, kit.MakeSegmentRow
+    local MakeButtonRow, Index, FinishPage = kit.MakeButtonRow, kit.Index, kit.FinishPage
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hTV = MakeHeader(p, "Controller",
+        "The TV size takes over when you pick up a controller and goes back when you use the mouse.")
+    local rPadLayout = MakeSegmentRow(p, "Button prompts", {
+        { value = "XBOX", label = "Xbox",             w = 78 },
+        { value = "PS",   label = "PlayStation",      w = 104 },
+        { value = "KBM",  label = "Keyboard & mouse", w = 136 },
+    }, function()
+        return (addon.ControllerLayout and addon.ControllerLayout()) or SpeakStone_MainDB.controllerLayout or "KBM"
+    end, function(v)
+        if addon.SetControllerLayout then
+            addon.SetControllerLayout(v)
+        else
+            SpeakStone_MainDB.controllerLayout = v
+        end
+    end, nil, nil, "gamepad controller layout")
+    local rTVChecks1 = MakeCheckPair(p,
+        { option = "speechTVOnPad", label = "TV size while on a controller",
+          tooltip = "A bigger bar and large gliding text while you use a controller; back to normal when you move the mouse.",
+          onChange = function(on)
+              if on and addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
+              NotifySetting("speechTVOnPad")
+          end },
+        { option = "controllerRumble", label = "Rumble when a quest queues",
+          tooltip = "A gentle vibration when a quest queues or the next one starts.",
+          onChange = function(on) if on and addon.Rumble then addon.Rumble("queue") end end, keywords = "vibration" })
+    local rTVChecks2 = MakeCheckPair(p,
+        { option = "controllerShowLegend", label = "Button legend under the bar",
+          tooltip = "While you control the speech bar: shows which controller button pauses, skips or stops, under it." },
+        { option = "controllerShowPrompt", label = "Remind me which button takes the bar",
+          tooltip = "Before you control the bar: a small line under it naming the button that takes it. Needs the button legend on.",
+          keywords = "control the speech bar hint prompt reminder" })
+
+    local rPadActions = CreateFrame("Frame", nil, p)
+    rPadActions:SetSize(CONTENT_WIDTH, 30)
+    local focusBtn = UIK.Button(rPadActions, "", 240, 24, function()
+        local cycle = { PADBACK = "PADLSTICK", PADLSTICK = "PADRSTICK", PADRSTICK = "PADBACK" }
+        local cur = addon.ControllerFocusButton and addon.ControllerFocusButton() or "PADBACK"
+        if addon.SetControllerFocusButton then
+            addon.SetControllerFocusButton(cycle[cur] or "PADBACK")
+        end
+        addon.RefreshSettingChecks()
+    end)
+    focusBtn:SetPoint("LEFT", 2, 0)
+    local function UpdateFocusLabel()
+        local lbl = (addon.ControllerLabel and addon.ControllerFocusButton)
+            and addon.ControllerLabel(addon.ControllerFocusButton()):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            or "View"
+        focusBtn:SetText("Focus speech bar: " .. lbl)
+    end
+    refreshers[#refreshers + 1] = UpdateFocusLabel
+    UpdateFocusLabel()
+    Index(rPadActions, "Focus speech bar button", "controller")
+    rPadActions.height = 32
+
+    local hSofa = MakeHeader(p, "From the sofa")
+    local rSofa = MakeButtonRow(p, {
+        { label = "Set up for TV / Sofa", w = 170, selected = true, keywords = "tv sofa preset couch",
+          tooltip = "Controller prompts, TV size, rumble, the button legend, quests accepted and queued, the bar out of the way in fights.",
+          onClick = function()
+              local db = SpeakStone_MainDB
+              if not (db.controllerLayout == "XBOX" or db.controllerLayout == "PS") and addon.SetControllerLayout then
+                  addon.SetControllerLayout((addon.ControllerDetect and addon.ControllerDetect()) or "XBOX")
+              end
+              db.speechTVOnPad = true
+              -- Back to the TV defaults (bar size Large, text "Larger (TV default)").
+              db.speechTVSize = nil
+              db.speechTVTextSize = nil
+              db.speechCompact = true
+              db.speechFitText = false
+              db.speechAutoScroll = true
+              db.speechCombat = "hide"
+              db.speechHideOnTaxi = false
+              db.controllerRumble = true
+              db.controllerShowLegend = true
+              db.autoAcceptQuests = true
+              db.queueQuestSpeech = true
+              db.showSpeechFrame = true
+              if addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
+              NotifySetting("speechTVOnPad")
+              NotifySetting("speechCompact")
+              addon.RefreshSettingChecks()
+              print("|cff33ff99SpeakStone:|r TV / Sofa controller settings applied.")
+          end },
+    }, "Everything a controller player needs, in one click.")
+
+    FinishPage({ rTitle, hTV, rPadLayout, 4, rTVChecks1, rTVChecks2, 4, rPadActions, 12, hSofa, rSofa })
+end
+
+-- Voice packs page. Returns its status line, which the window fills in.
+local function BuildPacksPage(kit)
+    local UIK, NewPage, MakePageTitle, MakeHeader = kit.UIK, kit.NewPage, kit.MakePageTitle, kit.MakeHeader
+    local MakeNote, MakeCheckPair, MakeButtonRow = kit.MakeNote, kit.MakeCheckPair, kit.MakeButtonRow
+    local LoreMissingRows, Index, FinishPage = kit.LoreMissingRows, kit.Index, kit.FinishPage
+
+    local rPackStatus
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hPacks = MakeHeader(p, "Installed")
+    rPackStatus = MakeNote(p, "", "GameFontHighlight")
+    local rPackBtns = MakeButtonRow(p, {
+        { label = "Browse in the Journal", w = 170, onClick = function() OpenAudioLibraryUI("packs") end,
+          tooltip = "Every pack, what it holds, and which are missing." },
+    })
+    local loreHead, loreNote, loreLink = LoreMissingRows(p)
+    local hGet = MakeHeader(p, "Get the rest")
+    local rGet = MakeNote(p, "Voice packs are separate downloads, one per expansion, from the same place you got SpeakStone, or from the website:")
+    local rUrl = CreateFrame("Frame", nil, p)
+    rUrl:SetSize(CONTENT_WIDTH, 28)
+    local urlBox = UIK.CopyBox(rUrl, "https://" .. WEBSITE, 320)
+    urlBox:SetPoint("LEFT", 2, 0)
+    Index(rUrl, "Where to get voice packs", "download website install")
+    rUrl.height = 30
+    local hIcon = MakeHeader(p, "On quests")
+    local rMissingIcon = MakeCheckPair(p, { option = "showMissingVoiceIcon", label = "Show a muted speaker when a passage has no voice yet",
+        tooltip = "A small muted speaker beside Read Quest when a passage has no voice.",
+        onChange = function() if addon.UpdateMissingVoiceIcons then addon.UpdateMissingVoiceIcons() end end }, nil)
+    FinishPage({ rTitle, hPacks, rPackStatus, rPackBtns, 12, loreHead, loreNote, loreLink, 12, hGet, rGet, rUrl, 12, hIcon, rMissingIcon })
+    return rPackStatus
+end
+
+-- Help & report page. Returns its "captured so far" line, which the window fills in.
+local function BuildHelpPage(kit)
+    local UIK, NewPage, MakePageTitle, MakeHeader = kit.UIK, kit.NewPage, kit.MakePageTitle, kit.MakeHeader
+    local MakeNote, MakeCheckPair, MakeButtonRow = kit.MakeNote, kit.MakeCheckPair, kit.MakeButtonRow
+    local Index, FinishPage = kit.Index, kit.FinishPage
+
+    local rCaptureStatus
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hReport = MakeHeader(p, "Report a line",
+        "A wrong voice, a glitch or words that don't match: report it where you hear it. Reports go out with your captured text.")
+    local rReportNow = MakeButtonRow(p, {
+        { label = "Report the line playing now", w = 200, keywords = "wrong voice glitch bug",
+          onClick = function(self) if addon.OpenReportMenu then addon.OpenReportMenu(self) end end },
+    }, "Or the last line you heard.")
+    local rReport1 = MakeCheckPair(p,
+        { option = "showReportButton", label = "Report button on the quest window",
+          tooltip = "A Report button beside Read Quest on Blizzard's quest window.",
+          onChange = function()
+              if addon.UpdateQuestButtonVisibility then addon.UpdateQuestButtonVisibility() end
+              if addon.UpdateMissingVoiceIcons then addon.UpdateMissingVoiceIcons() end
+          end },
+        { option = "showDialogueReportFlag", label = "Report flag on Dialogue UI",
+          tooltip = "A faint warning flag in the top-right corner of Dialogue UI.",
+          onChange = function() if addon.UpdateDialogueReportFlag then addon.UpdateDialogueReportFlag() end end })
+
+    local hCapture = MakeHeader(p, "Text with no voice yet",
+        "When a quest, greeting or book has no voice yet, SpeakStone keeps its words (never your character's name) so you can send them in and they can be voiced.")
+    rCaptureStatus = MakeNote(p, "", "GameFontHighlight")
+    local rCapture = MakeCheckPair(p, { option = "harvestEnabled", label = "Keep the text of lines with no voice",
+        tooltip = "Records quests, greetings and books that have no voice yet; your character's name is removed.",
+        keywords = "capture harvest",
+        onChange = function() if addon.RefreshSettingsStatus then addon.RefreshSettingsStatus() end end }, nil)
+    local rCaptureBtns = MakeButtonRow(p, {
+        { label = "Send in captured text", w = 170, selected = true, onClick = ExportHarvest, keywords = "export submit capture",
+          tooltip = "Opens the text to copy and paste on the website." },
+        { label = "Clear captures", w = 120, onClick = function() StaticPopup_Show("SPEAKSTONE_CONFIRM_CLEAR_HARVEST") end,
+          keywords = "wipe delete", tooltip = "Throws away everything captured so far." },
+    })
+
+    local hSite = MakeHeader(p, "Website")
+    local rComm = CreateFrame("Frame", nil, p)
+    rComm:SetSize(CONTENT_WIDTH, 62)
+    local copyBox = UIK.CopyBox(rComm, "https://" .. WEBSITE, CONTENT_WIDTH - 12)
+    local bw = 130
+    for i, spec in ipairs({
+        { "Submit text",     "",        "Send in captured text and get voice packs." },
+        { "Report an issue", "/report", "Flag a wrong voice or an audio glitch." },
+        { "Lend your voice", "/voice",  "Sign up to lend your voice to an NPC." },
+    }) do
+        local path = spec[2]
+        local b = UIK.Button(rComm, spec[1], bw, 22, function()
+            copyBox:SetURL("https://" .. WEBSITE .. path)
+            copyBox:SetFocus()
+            copyBox:HighlightText()
+        end)
+        b:SetPoint("TOPLEFT", 2 + (i - 1) * (bw + 6), 0)
+        AttachTooltip(b, spec[1], spec[3] .. " Puts the address below to copy (Ctrl+C).")
+        Index(rComm, spec[1], "website")
+    end
+    copyBox:SetPoint("TOPLEFT", 2, -30)
+    rComm.height = 62
+
+    local hHelp = MakeHeader(p, "Help")
+    local rHelpBtns = MakeButtonRow(p, {
+        { label = "What's new", w = 110, onClick = function() addon.ShowWhatsNew() end, keywords = "changes changelog" },
+        { label = "Run first-time setup", w = 160, keywords = "tutorial welcome",
+          onClick = function() if addon.ShowTutorial then addon.ShowTutorial(1) end end },
+    })
+    local rDebug = MakeCheckPair(p, { option = "showDebugMessages", label = "Show debug messages in chat",
+        tooltip = "Prints which clip was chosen, and when a line has no voice." }, nil)
+    local rSlash = MakeNote(p, "Typed commands: /ss (this window), /ss journal, /ss stop, /ss replay, /ss pause, /ss report, /ss welcome.")
+
+    FinishPage({
+        rTitle, hReport, rReportNow, rReport1, 12,
+        hCapture, rCaptureStatus, rCapture, rCaptureBtns, 12,
+        hSite, rComm, 12,
+        hHelp, rHelpBtns, rDebug, 4, rSlash,
+    })
+    return rCaptureStatus
+end
+
+-- Advanced page.
+local function BuildAdvancedPage(kit)
+    local UIK, NewPage, MakePageTitle, MakeHeader = kit.UIK, kit.NewPage, kit.MakePageTitle, kit.MakeHeader
+    local MakeCheckPair, MakeSliderRow, MakeButtonRow = kit.MakeCheckPair, kit.MakeSliderRow, kit.MakeButtonRow
+    local Index, FinishPage, RelayoutActive, Revealed = kit.Index, kit.FinishPage, kit.RelayoutActive, kit.Revealed
+    local ClearReveal = kit.ClearReveal
+
+    local p = NewPage()
+    local rTitle = MakePageTitle(p)
+    local hButtons = MakeHeader(p, "Buttons SpeakStone adds")
+    local rAdv1 = MakeCheckPair(p,
+        { option = "showMinimapButton", label = "Minimap button",
+          tooltip = "Left-click opens SpeakStone; right-click opens a menu to pause, replay, stop or skip.",
+          onChange = function() if addon.UpdateMinimapButtonVisibility then addon.UpdateMinimapButtonVisibility() end end },
+        { option = "showQuestButton", label = "Read Quest button",
+          tooltip = "A button at the bottom of the quest and greeting windows.",
+          onChange = function() if addon.UpdateQuestButtonVisibility then addon.UpdateQuestButtonVisibility() end end })
+    local rAdv2 = MakeCheckPair(p,
+        { option = "showKTTrackerButton", label = "Play buttons in the quest tracker",
+          tooltip = "A small play button on each quest in the objective tracker (the game's or Kaliel's Tracker). A click queues the quest after the line being read.",
+          onChange = function()
+              if addon.RefreshKTTracker then addon.RefreshKTTracker() end
+              if addon.RefreshObjectiveTracker then addon.RefreshObjectiveTracker() end
+          end }, nil)
+    -- The guide grid shown while the speech bar, subtitles or lore banner is dragged (UIKit.lua). Each change
+    -- shows the grid for a few seconds so the player sees it.
+    local hGrid = MakeHeader(p, "Guide grid when moving")
+    local function PreviewGrid() if UIK.PreviewDragGrid then UIK.PreviewDragGrid(3) end end
+    local rGridOn = MakeCheckPair(p,
+        { option = "dragGrid", label = "Show the grid and snap to it",
+          tooltip = "While you drag the speech bar, subtitles or lore banner, a grid shows the screen's centre and the lines you set below, and the frame snaps to a line it is dropped near. Hold Shift while dropping to place it freely.",
+          onChange = PreviewGrid }, nil)
+    -- The look of the grid is put away until asked for (owner, 2026-12-21: "a bit of a mess"); a search that
+    -- finds one of its rows opens it.
+    local gridOpen = false
+    local function GridShown() return gridOpen or Revealed() end
+    local gridMore = UIK.Button(rGridOn, "Show grid options", 150, 22, function()
+        gridOpen = not GridShown()
+        ClearReveal()
+        RelayoutActive()
+    end)
+    gridMore:SetPoint("RIGHT", rGridOn, "RIGHT", -2, 0)
+    AttachTooltip(gridMore, "Grid options", "Colour, line thickness, and how many columns and rows.")
+    addon.SettingsGridButton = gridMore      -- for the tests
+    function rGridOn:Fit() gridMore:SetText(GridShown() and "Hide grid options" or "Show grid options") end
+    local rGridColour = CreateFrame("Frame", nil, p)
+    rGridColour:SetSize(CONTENT_WIDTH, 28)
+    local gsw = UIK.SwatchRow(rGridColour, "Grid colour", "dragGridColour", addon.GridColours, "white", {
+        "White.", "Colour of the grid lines. The line the frame is on turns gold (white on a gold grid)." }, LABEL_X)
+    gsw:SetPoint("TOPLEFT", 2, -2)
+    Index(rGridColour, "Grid colour", "guide grid colour color lines")
+    rGridColour.height = 30
+    local function GridSlider(option, title, default, min, max, describe, tooltip, keywords)
+        return MakeSliderRow(p, { option = option, title = title, default = default, min = min, max = max, step = 1,
+            low = tostring(min), high = tostring(max), describe = describe, tooltip = tooltip, keywords = keywords })
+    end
+    local rGridWidth = GridSlider("dragGridWidth", "Grid line thickness", 2, 1, 6,
+        function(v) return string.format("Line thickness: %d (centre lines %d)", v, v + 1) end,
+        "How thick the grid lines are. The centre lines are one step thicker.", "guide grid width thick lines")
+    local rGridCols = GridSlider("dragGridCols", "Grid columns", 4, 1, 12,
+        function(v) return v == 1 and "Columns: 1 (centre line only)" or string.format("Columns: %d across", v) end,
+        "How many columns the grid splits the screen into, left to right.", "guide grid columns across wide")
+    local rGridRows = GridSlider("dragGridRows", "Grid rows", 3, 1, 12,
+        function(v) return v == 1 and "Rows: 1 (centre line only)" or string.format("Rows: %d down", v) end,
+        "How many rows the grid splits the screen into, top to bottom.", "guide grid rows down tall")
+    local hHouse = MakeHeader(p, "Housekeeping")
+    local rForget = MakeButtonRow(p, {
+        { label = "Forget the quests I have heard", w = 220, keywords = "reset heard skip",
+          onClick = function()
+              if SpeakStone_MainDB.heardQuests then wipe(SpeakStone_MainDB.heardQuests) end
+              print("SpeakStone: forgot which quests you have heard. They will be read on their own again.")
+          end },
+    }, "For \"Skip quests I have already heard\".")
+    FinishPage({ rTitle, hButtons, rAdv1, rAdv2, 12, hGrid, rGridOn,
+        { frame = rGridColour, when = GridShown }, { frame = rGridWidth, when = GridShown },
+        { frame = rGridCols, when = GridShown }, { frame = rGridRows, when = GridShown },
+        12, hHouse, rForget })
 end
 
 function SpeakStone:CreateWindow()
@@ -908,853 +1787,86 @@ function SpeakStone:CreateWindow()
         turnOn = function() Modes.SetBlizzard("mute") end,
     }
 
+    -- What a page needs from the window. The pages are built by one function each, above CreateWindow.
+    local kit = {
+        frame = frame, UIK = UIK, Modes = Modes, refreshers = refreshers,
+        NEEDS_AUTO = NEEDS_AUTO, NEEDS_MUTE = NEEDS_MUTE,
+        NewPage = NewPage, MakePageTitle = MakePageTitle, MakeHeader = MakeHeader, MakeNote = MakeNote,
+        MakeCheck = MakeCheck, MakeCheckPair = MakeCheckPair, MakeNeedsRow = MakeNeedsRow,
+        MakeSegmentRow = MakeSegmentRow, MakeSliderRow = MakeSliderRow, MakeButtonRow = MakeButtonRow,
+        MakeCard = MakeCard, LoreMissingRows = LoreMissingRows, Index = Index, FinishPage = FinishPage,
+        RelayoutActive = RelayoutActive, GoToPage = GoToPage,
+        -- A search can ask to see the rows a page has put away (revealPage). A page asks whether it was
+        -- asked for, and drops the request once the player chooses for themselves.
+        Revealed = function() return revealPage == activePage end,
+        ClearReveal = function() revealPage = nil end,
+    }
+
     -- ======================================================================
     -- Home
     -- ======================================================================
     buildingPage = PageIndex("home")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hSentence = MakeHeader(p, "Your SpeakStone, in one sentence")
-
-        local rSentence = CreateFrame("Frame", nil, p)
-        rSentence:SetSize(CONTENT_WIDTH, 60)
-        rSentence.height = 60
-        local sentence = addon.Sentence and addon.Sentence(rSentence, CONTENT_WIDTH - 8)
-        if sentence then
-            sentence:SetPoint("TOPLEFT", rSentence, "TOPLEFT", 2, -4)
-            sentence.onChange = function()
-                addon.RefreshSettingChecks()
-                RelayoutActive()
-            end
-            function rSentence:Fit() self.height = (sentence.height or 50) + 12 end
-            refreshers[#refreshers + 1] = function() sentence:Refresh() end
-        end
-
-        local rSample = MakeButtonRow(p, {
-            { label = "Hear a sample line", w = 150, selected = true,
-              tooltip = "Plays a line from one of your voice packs.",
-              onClick = function()
-                  if not (addon.PlaySampleLine and addon.PlaySampleLine()) then
-                      print("|cff33ff99SpeakStone:|r no voice pack is installed yet, so there is nothing to play. See Voice packs.")
-                  end
-              end },
-        }, "Click any underlined text to change it.")
-
-        -- "Start from": a preset rewrites the sentence.
-        local rPresets = CreateFrame("Frame", nil, p)
-        rPresets:SetSize(CONTENT_WIDTH, 28)
-        local startLbl = rPresets:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        startLbl:SetPoint("LEFT", rPresets, "LEFT", 2, 0)
-        startLbl:SetText("Start from:")
-        local chips, x = {}, 90
-        for _, preset in ipairs(addon.QUICK_PRESETS or {}) do
-            local w = math.max(56, #preset.label * 7 + 20)
-            local chip = UIK.Button(rPresets, preset.label, w, 22, function()
-                addon.ApplyQuickPreset(preset.key)
-                addon.RefreshSettingChecks()
-                RelayoutActive()
-            end)
-            chip:SetPoint("LEFT", rPresets, "LEFT", x, 0)
-            chip.presetKey = preset.key
-            AttachTooltip(chip, preset.label, preset.tip)
-            chips[#chips + 1] = chip
-            x = x + w + 6
-        end
-        refreshers[#refreshers + 1] = function()
-            for _, chip in ipairs(chips) do chip:SetSelected(SpeakStone_MainDB.profile == chip.presetKey) end
-        end
-        Index(rPresets, "Start from a preset", "profile full story blizzard manual tv sofa quick")
-        rPresets.height = 30
-
-        local hCover = MakeHeader(p, "What SpeakStone covers")
-        local rTiles = CreateFrame("Frame", nil, p)
-        local tileW = math.floor((CONTENT_WIDTH - 3 * 10) / 4)
-        rTiles:SetSize(CONTENT_WIDTH, 100)
-        rTiles.height = 108
-        local function Said(key)
-            if not SpeakStone_MainDB.autoPlayEnabled then return "Read when you press Play" end
-            return SpeakStone_MainDB[key] and "Read as the window opens" or "Not read on their own"
-        end
-        local TILES = {
-            { title = "Quests", page = "reading", status = function()
-                return Said("autoPlayQuests") .. "\n" .. (SpeakStone_MainDB.queueQuestSpeech and "Queued one after another" or "A new quest cuts in")
-            end },
-            { title = "Greetings", page = "reading", status = function()
-                local service = ({ read = "Vendors: greeting, then shop", silent = "Vendors open at once", off = "Vendors: the usual chat" })[Modes.Service()]
-                return Said("autoPlayGossip") .. "\n" .. service
-            end },
-            { title = "Books & letters", page = "reading", status = function()
-                return Said("autoPlayItemText") .. "\nPage by page"
-            end },
-            { title = "Zone lore", page = "lore", status = function()
-                return (SpeakStone_MainDB.zoneLoreBanner and "Banner as you arrive" or "No banner")
-                    .. "\n" .. (SpeakStone_MainDB.loreNarrateZones
-                        and (SpeakStone_MainDB.loreRepeat and "Stories on every visit" or "Stories read aloud")
-                        or "Stories not read")
-            end },
-        }
-        local tiles = {}
-        for i, spec in ipairs(TILES) do
-            local tile = MakeCard(rTiles, tileW, 100, GoToPage(spec.page))
-            tile:SetPoint("TOPLEFT", rTiles, "TOPLEFT", (i - 1) * (tileW + 10), 0)
-            tile.title:SetText(spec.title)
-            tile.link = tile:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-            tile.link:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 10, 8)
-            tile.link:SetText("Settings >")
-            tile.spec = spec
-            tiles[i] = tile
-        end
-        refreshers[#refreshers + 1] = function()
-            for _, tile in ipairs(tiles) do tile.text:SetText(tile.spec.status()) end
-        end
-
-        local rPacksLine = MakeNote(p, "", "GameFontHighlight")
-        rPacksLine.text:SetWidth(CONTENT_WIDTH - 120)
-        local packsBtn = UIK.Button(rPacksLine, "Voice packs", 100, 22, GoToPage("packs"))
-        packsBtn:SetPoint("TOPRIGHT", rPacksLine, "TOPRIGHT", -2, 0)
-        frame.homePacksLine = rPacksLine
-        function rPacksLine:Fit()
-            self.height = math.max(28, math.ceil(self.text:GetStringHeight() or 14) + 12)
-        end
-
-        local rFoot = MakeButtonRow(p, {
-            { label = "Open Journal", w = 120, onClick = function() OpenAudioLibraryUI() end,
-              tooltip = "Every voiced quest, greeting, book and place." },
-            { label = "Run first-time setup", w = 160, onClick = function()
-                  if addon.ShowTutorial then addon.ShowTutorial(1) end
-              end, tooltip = "The short welcome again: one sentence, a sample line, your voice packs. Also /ss welcome.",
-              keywords = "tutorial welcome setup" },
-        }, "Every setting is also one search away.")
-
-        FinishPage({
-            rTitle, hSentence, rSentence, rSample, rPresets, 12,
-            hCover, rTiles, 4, rPacksLine, 10, rFoot,
-        })
-    end
+    BuildHomePage(kit)
 
     -- ======================================================================
     -- Reading
     -- ======================================================================
     buildingPage = PageIndex("reading")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hAuto = MakeHeader(p, "Read on its own")
-        local rAuto = MakeCheckPair(p, {
-            option = "autoPlayEnabled",
-            label = "Read automatically when a window opens",
-            tooltip = "Start reading as soon as quest, greeting or book text appears. Off: only Read Quest, a Play button or F6 starts a line.",
-            onChange = RelayoutActive,
-            keywords = "autoplay auto play manual",
-        }, nil)
-        local rKQ = MakeNeedsRow(p, { option = "autoPlayQuests", label = "Quests", indent = true, needs = NEEDS_AUTO,
-            tooltip = "Quest descriptions, progress and completion text." })
-        local rKG = MakeNeedsRow(p, { option = "autoPlayGossip", label = "NPC greetings", indent = true, needs = NEEDS_AUTO,
-            tooltip = "What an NPC says when you first talk to them.", keywords = "gossip" })
-        local rKB = MakeNeedsRow(p, { option = "autoPlayItemText", label = "Books, letters and plaques", indent = true, needs = NEEDS_AUTO,
-            tooltip = "Tomes, scrolls, letters and dungeon plaques.", keywords = "item text pages" })
-        local rKM = MakeNeedsRow(p, { option = "autoPlayInQuestMap", label = "From the quest log on the map", indent = true, needs = NEEDS_AUTO,
-            tooltip = "Read a quest when you pick it in the world map's quest list." })
-        local rKS = MakeNeedsRow(p, { option = "skipHeardQuests", label = "Skip quests I have already heard", indent = true, needs = NEEDS_AUTO,
-            tooltip = "Lines you have heard once are not read again on their own. Advanced has a button to forget them." })
-
-        local hGreet = MakeHeader(p, "Greetings")
-        local rService = MakeSegmentRow(p, "Vendors & trainers", {
-            { value = "read",   label = "Greet, then open", w = 128, tooltip = "An NPC with no quests and only a shop, trainer, bank or flight master: its greeting is read and the window opens at once. Hold Shift to see the chat." },
-            { value = "silent", label = "Open at once",     w = 104, tooltip = "The same, without reading the greeting." },
-            { value = "off",    label = "Usual chat",       w = 90,  tooltip = "Show the chat window as usual." },
-        }, Modes.Service, Modes.SetService, nil, nil, "shop merchant flight master bank service gossip skip")
-        local rMuteClick = MakeNeedsRow(p, { option = "muteGreetingOnClick", label = "Silence Blizzard's greeting from the first click",
-            needs = NEEDS_MUTE,
-            tooltip = "Mutes Blizzard's voice as you right-click an NPC that SpeakStone voices, so their own greeting never starts under ours." })
-
-        FinishPage({
-            rTitle, hAuto, rAuto,
-            rKQ, rKG, rKB, rKM, rKS,
-            12, hGreet, rService, 4, rMuteClick,
-        })
-    end
+    BuildReadingPage(kit)
 
     -- ======================================================================
     -- Combat & timing
     -- ======================================================================
     buildingPage = PageIndex("combat")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hFight = MakeHeader(p, "In a fight")
-        local rCombat = MakeSegmentRow(p, "A line in combat", {
-            { value = "play", label = "Keep reading",        w = 104, tooltip = "Lines start as usual during combat." },
-            { value = "wait", label = "Wait for the end",    w = 124, tooltip = "A quest line is held until the fight is over, then read." },
-            { value = "skip", label = "Stay quiet",          w = 92,  tooltip = "Nothing starts by itself in combat; Read Quest and Play still work." },
-        }, Modes.Combat, Modes.SetCombat, nil, nil, "fight combat")
-        local rInst = MakeCheckPair(p, { option = "pauseAutoPlayInInstances", label = "Quiet in dungeons, raids and battlegrounds",
-            tooltip = "Nothing is read on its own inside an instance. Play still works.", keywords = "instance bg" }, nil)
-
-        local hQuests = MakeHeader(p, "One quest after another")
-        local rQ1 = MakeCheckPair(p,
-            { option = "queueQuestSpeech", label = "Queue quests instead of cutting in",
-              tooltip = "Talking to another quest giver while a line plays puts it in a queue (1/2 and Next on the speech bar)." },
-            { option = "autoAcceptQuests", label = "Accept quests for me (Shift skips)",
-              tooltip = "Quests are accepted as they open and you hear them on the speech bar.", keywords = "auto accept",
-              onChange = function(on) if on then addon.WarnAcceptAndStop() end end })
-        local rQ2 = MakeCheckPair(p,
-            { option = "stopDialogueOnClose", label = "Stop reading when the window closes",
-              tooltip = "Closing the quest or greeting window, or walking away, stops the line.\n\n"
-                  .. "With \"Accept quests for me\" on, a new quest's window closes by itself as it is accepted: "
-                  .. "that line keeps playing, since you did not walk away.",
-              onChange = function(on) if on then addon.WarnAcceptAndStop() end end }, nil)
-
-        FinishPage({ rTitle, hFight, rCombat, 4, rInst, 12, hQuests, rQ1, rQ2 })
-    end
+    BuildCombatPage(kit)
 
     -- ======================================================================
     -- On screen
     -- ======================================================================
     buildingPage = PageIndex("screen")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hStyle = MakeHeader(p, "How should lines appear when you walk away?", SPEECH_FRAME_INFO)
-
-        local rCards = CreateFrame("Frame", nil, p)
-        -- Four across (Floating added 2026-12-19, asked for on CurseForge): a little taller for the narrower cards.
-        local cardW = math.floor((CONTENT_WIDTH - 3 * 10) / 4)
-        local cardH = 72
-        rCards:SetSize(CONTENT_WIDTH, cardH)
-        rCards.height = cardH + 6
-        local STYLES = {
-            { key = "bar", title = "Speech bar", text = "Face, name and the line, low on the screen." },
-            { key = "floating", title = "Floating", text = "Just the name and words over the world. No panel." },
-            { key = "subtitles", title = "Subtitles", text = "Only the words, centred like a film's." },
-            { key = "none", title = "Sound alone", text = "You hear it; nothing is drawn." },
-        }
-        local cards = {}
-        for i, style in ipairs(STYLES) do
-            local card = MakeCard(rCards, cardW, cardH, function()
-                Modes.SetWalkAway(style.key)
-                revealPage = nil
-                addon.RefreshSettingChecks()
-                RelayoutActive()
-            end)
-            card:SetPoint("TOPLEFT", rCards, "TOPLEFT", (i - 1) * (cardW + 10), 0)
-            card.title:SetText(style.title)
-            card.text:SetText(style.text)
-            card.styleKey = style.key
-            cards[i] = card
-        end
-        refreshers[#refreshers + 1] = function()
-            local cur = Modes.WalkAway()
-            for _, card in ipairs(cards) do card:SetSelected(card.styleKey == cur) end
-        end
-        Index(rCards, "Show on screen: speech bar, floating, subtitles or sound alone",
-            "audio only walk away display floating transparent see-through hud")
-
-        local rPreview = MakeButtonRow(p, {
-            { label = "Preview", w = 90, tooltip = "Shows a sample of the chosen style in the game.",
-              onClick = function()
-                  local mode = Modes.WalkAway()
-                  if mode == "subtitles" then
-                      if addon.PreviewSubtitles then addon.PreviewSubtitles() end
-                  elseif mode == "bar" or mode == "floating" then
-                      if addon.SpeechFramePreview then addon.SpeechFramePreview() end
-                  else
-                      print("|cff33ff99SpeakStone:|r Sound alone is chosen, so nothing is drawn.")
-                  end
-              end },
-        }, "Settings for another style are put away until you pick it.")
-
-        local isBar = function() return Modes.WalkAway() == "bar" end
-        local isSub = function() return Modes.WalkAway() == "subtitles" end
-        local isNone = function() return Modes.WalkAway() == "none" end
-        local isFloat = function() return Modes.WalkAway() == "floating" end
-        local isBarOrFloat = function() return isBar() or isFloat() end
-
-        -- Floating (the speech bar drawn see-through): how dark the soft shade behind the words is.
-        local hFloat = MakeHeader(p, "Floating")
-        local rFloatShade = MakeSliderRow(p, {
-            option = "speechFloatShade", title = "Shade behind the words", min = 0, max = 1, step = 0.05, default = 0.4,
-            low = "Clear", high = "Dark",
-            describe = function(v)
-                v = math.floor(v * 100 + 0.5)
-                return v == 0 and "Clear: the words alone, over the world" or (v .. "% shade")
-            end,
-            tooltip = "A soft dark glow behind the floating words, so they stay readable over snow, sunlight and spell effects. All the way left for none.",
-            keywords = "floating transparent see-through shade background opacity",
-        })
-
-        -- Speech bar
-        local hBar = MakeHeader(p, "Speech bar")
-        local rLayout = MakeSegmentRow(p, "Size", {
-            { value = "compact", label = "Compact (4 lines)", w = 132, tooltip = "Four lines that scroll with the voice, so the bar stays out of the way." },
-            { value = "full",    label = "Whole passage",     w = 112, tooltip = "Grows taller to show the whole passage at once." },
-            { value = "tv",      label = "TV / Sofa",         w = 92,  tooltip = "A larger bar and big gliding text for reading from across the room." },
-        }, Modes.BarLayout, Modes.SetBarLayout, nil, nil, "layout compact full")
-        local rPortrait = MakeSegmentRow(p, "Speaker portrait", {
-            { value = false, label = "Picture in a ring", w = 130, tooltip = "A still picture in a ring of your theme's colour." },
-            { value = true,  label = "Moving 3D head",    w = 122, tooltip = "The NPC's own model, talking along with the voice." },
-        }, function() return SpeakStone_MainDB.speechPortrait3D == true end,
-           function(v)
-               SpeakStone_MainDB.speechPortrait3D = v
-               if addon.SpeechFrameRefreshPortrait then addon.SpeechFrameRefreshPortrait() end
-           end, nil, nil, "face model 2d 3d")
-        local rBarCombat = MakeSegmentRow(p, "Bar in combat", {
-            { value = "show", label = "Show", w = 70, tooltip = "The speech bar stays as it is during combat." },
-            { value = "fade", label = "Fade", w = 70, tooltip = "The speech bar fades back during combat." },
-            { value = "hide", label = "Hide", w = 70, tooltip = "The speech bar hides in combat; the voice keeps playing." },
-        }, function()
-            local m = SpeakStone_MainDB.speechCombat
-            return (m == "fade" or m == "hide") and m or "show"
-        end, function(v)
-            SpeakStone_MainDB.speechCombat = v
-            NotifySetting("speechCombat")
-        end)
-        local rBarChecks1 = MakeCheckPair(p,
-            { option = "speechAutoScroll", label = "Scroll with the voice", tooltip = "The text scrolls along so the line being read stays in view." },
-            { option = "subtitleHighlight", label = "Light the word being read", tooltip = "The word being read is drawn in the highlight colour (Text & look).", keywords = "highlight" })
-        local rBarChecks2 = MakeCheckPair(p,
-            { option = "speechHideOnTaxi", label = "Step aside on flight paths", tooltip = "The bar hides while you fly; the voice keeps playing.", keywords = "taxi hide" },
-            { option = "speechFrameLocked", label = "Lock the bar in place", tooltip = "The bar can't be dragged by accident.", keywords = "move drag" })
-        -- Small / Large (owner 2026-12-08: the smaller bar is the default; it was the trial switch until then).
-        local rBarSize = MakeSegmentRow(p, "Speech bar", {
-            { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and three lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
-            { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
-        }, function() return SpeakStone_MainDB.speechBar == "large" and "large" or "small" end,
-           function(v)
-               SpeakStone_MainDB.speechBar = v
-               NotifySetting("speechBar")
-           end, nil, nil, "bar small large smaller trial")
-
-        -- Subtitles
-        local hSub = MakeHeader(p, "Subtitles")
-        local rSubChecks1 = MakeCheckPair(p,
-            { option = "subtitleTypeOut", label = "Type the words out", tooltip = "Words appear as the voice reaches them." },
-            { option = "subtitleHighlight", label = "Light the word being read", tooltip = "The word being read is drawn in the highlight colour (Text & look).", keywords = "highlight" })
-        local rSubChecks2 = MakeCheckPair(p,
-            { option = "subtitlesWhileOpen", label = "Also while the quest window is open", tooltip = "Subtitles show over the world even while the quest window is open." },
-            { option = "subtitleLocked", label = "Lock subtitles in place", tooltip = "Clicks pass through them to the game.", keywords = "move drag" })
-        local rSubPreview = CreateFrame("Frame", nil, p)
-        rSubPreview:SetSize(CONTENT_WIDTH, 70)
-        local fbox = UIK.FontPreview(rSubPreview, CONTENT_WIDTH - 8, 62)
-        fbox:SetPoint("TOPLEFT", 2, 0)
-        rSubPreview.height = 74
-        local rFontSize = MakeSliderRow(p, {
-            option = "subtitleFontSize", default = 18, min = 14, max = 36, step = 2, low = "14", high = "36",
-            describe = function(v) return string.format("Subtitle text size: %d", v) end,
-            title = "Subtitle text size",
-            tooltip = "Size of the subtitle words over the world.",
-            keywords = "font big large",
-        })
-        local function MakeSwatchWrap(title, option, list, default, tip, keywords)
-            local wrap = CreateFrame("Frame", nil, p)
-            wrap:SetSize(CONTENT_WIDTH, 28)
-            local sw = UIK.SwatchRow(wrap, title, option, list, default, tip, LABEL_X)
-            sw:SetPoint("TOPLEFT", 2, -2)
-            Index(wrap, title, keywords)
-            wrap.height = 30
-            return wrap
-        end
-        local rSubBack = MakeSwatchWrap("Subtitle background", "subtitleBack", addon.SubtitleBackColours, "theme", {
-            "The theme's own background.",
-            "Soft cream, yellow, blue or green with dark text can be easier on the eyes." }, "colour color dyslexia")
-        local rSubText = MakeSwatchWrap("Subtitle text", "subtitleText", addon.SubtitleTextColours, "theme", {
-            "The theme's own text colour.",
-            "Dark text on a light background, or light text on a dark one." }, "colour color")
-
-        -- Sound alone
-        local rAudioNote = MakeNote(p, "Sound alone: nothing is drawn when you walk away, so the speech bar and subtitle settings are put away. They come back when you pick another style.")
-
-        -- Other windows
-        local hOther = MakeHeader(p, "In other windows")
-        local rOtherChecks = MakeCheckPair(p,
-            { option = "syncDialogueText", label = "Reveal text in Dialogue UI", tooltip = "With Dialogue UI installed, quest text follows the voice word by word." },
-            { option = "talkingHeadHighlight", label = "Light words in talking heads", tooltip = "The word being read is lit on Blizzard's talking head." })
-        local rOtherChecks2 = MakeCheckPair(p,
-            { option = "typeOutLetters", label = "Type text letter by letter", tooltip = "Typed-out text (subtitles, Dialogue UI) appears a letter at a time instead of a word at a time." },
-            nil)
-        local rAnimSpeed = MakeSegmentRow(p, "Box animation", {
-            { value = "max",    label = "Max",    w = 54, tooltip = "The fastest fade and glide." },
-            { value = "fast",   label = "Fast",   w = 54, tooltip = "A quicker fade and glide." },
-            { value = "normal", label = "Normal", w = 64, tooltip = "The speech bar and subtitles fade and glide at the usual speed." },
-            { value = "slow",   label = "Slow",   w = 54, tooltip = "A gentler, slower fade and glide." },
-            { value = "off",    label = "Off",    w = 48, tooltip = "The speech bar and subtitles appear and go at once." },
-        }, Modes.Anim, Modes.SetAnim, nil, nil, "fade glide speed")
-        local rPreviewRow = MakeButtonRow(p, {
-            { label = "Preview Dialogue UI", w = 146, onClick = function() if addon.PreviewWindow then addon.PreviewWindow("dialogue") end end },
-            { label = "Preview talking head", w = 150, onClick = function() if addon.PreviewWindow then addon.PreviewWindow("talkinghead") end end },
-        })
-
-        FinishPage({
-            rTitle, hStyle, rCards, rPreview, 10,
-            { frame = hBar,        when = isBar, reveal = true },
-            { frame = rBarSize,    when = isBar, reveal = true },
-            { frame = rLayout,     when = isBar, reveal = true },
-            { frame = rPortrait,   when = isBar, reveal = true },
-            { frame = hFloat,      when = isFloat, reveal = true },
-            { frame = rFloatShade, when = isFloat, reveal = true },
-            { frame = rBarCombat,  when = isBarOrFloat, reveal = true },
-            { frame = rBarChecks1, when = isBarOrFloat, reveal = true },
-            { frame = rBarChecks2, when = isBarOrFloat, reveal = true },
-            { frame = hSub,        when = isSub, reveal = true },
-            { frame = rSubChecks1, when = isSub, reveal = true },
-            { frame = rSubChecks2, when = isSub, reveal = true },
-            { frame = rSubPreview, when = isSub, reveal = true },
-            { frame = rFontSize,   when = isSub, reveal = true },
-            { frame = rSubBack,    when = isSub, reveal = true },
-            { frame = rSubText,    when = isSub, reveal = true },
-            { frame = rAudioNote,  when = isNone },
-            12,
-            hOther, rOtherChecks, rOtherChecks2, 4, rAnimSpeed, 4, rPreviewRow,
-        })
-    end
+    BuildScreenPage(kit)
 
     -- ======================================================================
     -- Text & look
     -- ======================================================================
     buildingPage = PageIndex("look")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hTheme = MakeHeader(p, "Theme")
-        local rTheme = CreateFrame("Frame", nil, p)
-        rTheme:SetSize(CONTENT_WIDTH, 32)
-        local themeRow = UIK.ThemeButtons(rTheme, 420)
-        themeRow:SetPoint("TOPLEFT", rTheme, "TOPLEFT", 2, 0)
-        Index(rTheme, "Theme", "parchment stone midnight dark light colour")
-        rTheme.height = 34
-        local rThemeChecks = MakeCheckPair(p,
-            { option = "followDialogueUITheme", label = "Match Dialogue UI's theme", tooltip = "Follows Dialogue UI's Brown or Dark theme.",
-              onChange = function() if addon.ThemeFollowChanged then addon.ThemeFollowChanged() end end },
-            { option = "fadeOtherParagraphs", label = "Dim text not being read", tooltip = "Paragraphs not being read are drawn fainter, so your eye stays on the spoken line." })
-
-        local hText = MakeHeader(p, "Words",
-            "The reading font is used by the speech bar, subtitles and the Journal. The highlight colour lights the word being read in the speech bar, subtitles, Dialogue UI and Blizzard's talking heads.")
-        local rFont = CreateFrame("Frame", nil, p)
-        rFont:SetSize(CONTENT_WIDTH, 32)
-        if addon.FontEntry and UIK.FontDropdown then
-            local lbl = rFont:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-            lbl:SetPoint("LEFT", 2, 0)
-            lbl:SetText("Reading font")
-            local drop = UIK.FontDropdown(rFont, 260)
-            drop:SetPoint("LEFT", lbl, "LEFT", LABEL_X, 0)
-        end
-        Index(rFont, "Reading font", "typeface dyslexia text")
-        rFont.height = 34
-        local rHighlight = CreateFrame("Frame", nil, p)
-        rHighlight:SetSize(CONTENT_WIDTH, 28)
-        local sw = UIK.SwatchRow(rHighlight, "Highlight colour", "highlightColour", addon.HighlightColours, "auto", {
-            "Gold, or deep red on light paper.",
-            "Colour of the word being read in the speech bar, subtitles, Dialogue UI and talking heads." }, LABEL_X)
-        sw:SetPoint("TOPLEFT", 2, -2)
-        Index(rHighlight, "Highlight colour", "color word being read")
-        rHighlight.height = 30
-        local rTextNote = MakeNote(p, "Subtitle size and colours are on the On screen page, under Subtitles.")
-
-        FinishPage({ rTitle, hTheme, rTheme, rThemeChecks, 12, hText, rFont, rHighlight, 6, rTextNote })
-    end
+    BuildLookPage(kit)
 
     -- ======================================================================
     -- Sound
     -- ======================================================================
     buildingPage = PageIndex("sound")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hBlizz = MakeHeader(p, "Blizzard's own voice lines")
-        local rMute = MakeCheckPair(p, {
-            option = "muteGossip",
-            label = "Mute Blizzard's own voice lines and start at once",
-            tooltip = "On: the game's Dialog channel is muted while SpeakStone reads, so it starts right away. Off: SpeakStone waits for Blizzard's own line first.",
-            onChange = RelayoutActive,
-            keywords = "silence dialog channel",
-        }, nil)
-        local rDelay = MakeSliderRow(p, {
-            option = "autoPlayDelay", default = 1.0, min = 0, max = 6, step = 0.5, low = "0s", high = "6s",
-            describe = function(v) return string.format("Wait before reading: %.1fs", v) end,
-            title = "Wait before reading",
-            tooltip = "How long to give Blizzard's own voice line before SpeakStone starts.",
-            keywords = "delay pause",
-            needs = {
-                on = function() return not SpeakStone_MainDB.muteGossip end,
-                label = "Let Blizzard's voices play", w = 180,
-                why = "Only used while Blizzard's own voice lines are allowed to play.",
-                turnOn = function() Modes.SetBlizzard("wait") end,
-            },
-        })
-
-        local hMusic = MakeHeader(p, "Music and ambience")
-        local rDuck = MakeCheckPair(p, {
-            option = "duckOtherSounds",
-            label = "Lower music and ambience while a line is read",
-            tooltip = "Game music and ambience are turned down while a line is read, then put back.",
-            onChange = RelayoutActive,
-            keywords = "duck volume quieter",
-        }, nil)
-        local rDuckAmount = MakeSliderRow(p, {
-            option = "duckAmount", default = 0.7, min = 0.1, max = 1.0, step = 0.1, low = "10%", high = "100%",
-            describe = function(v) return string.format("Lower them by: %d%%", math.floor(v * 100 + 0.5)) end,
-            title = "Lower music and ambience by",
-            tooltip = "100% silences music and ambience while a line is read.",
-            keywords = "duck volume",
-            needs = {
-                on = function() return SpeakStone_MainDB.duckOtherSounds and true or false end,
-                label = "Turn on Lower music", w = 160,
-                turnOn = function()
-                    SpeakStone_MainDB.duckOtherSounds = true
-                    NotifySetting("duckOtherSounds")
-                end,
-            },
-        })
-
-        -- Spoken (rusty-key/spoken-wow) installed on retail: SpokenBridge.lua hands lines to its player.
-        local hSpoken = MakeHeader(p, "Spoken")
-        local rSpoken = MakeCheckPair(p, {
-            option = "playThroughSpoken",
-            label = "Play through Spoken's player",
-            tooltip = "Spoken is installed: SpeakStone's lines play in Spoken's narrator and queue, beside its own. Off: SpeakStone plays them itself.",
-        }, nil)
-        local showSpoken = function() return addon.SpokenBridge ~= nil and not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
-
-        FinishPage({
-            rTitle, hBlizz, rMute, rDelay, 12, hMusic, rDuck, rDuckAmount,
-            12,
-            { frame = hSpoken, when = showSpoken },
-            { frame = rSpoken, when = showSpoken },
-        })
-    end
+    BuildSoundPage(kit)
 
     -- ======================================================================
     -- Zone lore
     -- ======================================================================
     buildingPage = PageIndex("lore")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local loreHead, loreNote, loreLink = LoreMissingRows(p)
-        local hLore = MakeHeader(p, "When you arrive",
-            "Voiced stories of zones, areas, dungeons and bosses (Lore pack), told the first time you find each place.")
-        local rLoreBanner = MakeCheckPair(p, { option = "zoneLoreBanner", label = "Show a banner when entering a new zone",
-            tooltip = "For a zone whose story is not read aloud (no clip installed, or Zones switched off below): shows its name and the opening of its story as you enter it, with Listen when there is a clip. A zone with a story to read is read, on the speech bar." }, nil)
-        local rLoreRepeat = MakeCheckPair(p, { option = "loreRepeat", label = "Tell a place's story every time you arrive",
-            tooltip = "Zones, areas and dungeons are told again each time you come back to them, not just the first time; never the same place twice within 15 minutes, and not after a /reload. Bosses are told once. Off: each story plays once, and the Journal plays any of them again.",
-            keywords = "repeat again every visit" }, nil)
-        local rLoreNarrate = CreateFrame("Frame", nil, p)
-        rLoreNarrate:SetSize(CONTENT_WIDTH, 28)
-        local loreChecks = {
-            { "loreNarrateZones", "Zones", "With the Lore pack: a zone's story the first time you enter it." },
-            { "loreNarrateAreas", "Areas", "With the Lore pack: a town, camp or landmark's story the first time you walk into it." },
-            { "loreNarrateDungeons", "Dungeons", "With the Lore pack: a dungeon or raid's story the first time you enter it." },
-            { "loreNarrateBosses", "Bosses", "With the Lore pack: a boss's story the first time you target it out of combat (or after the fight, if you pull it first)." },
-        }
-        for i, spec in ipairs(loreChecks) do
-            local c = MakeCheck(rLoreNarrate, spec[1], spec[2], spec[3], nil, 110, "story read aloud")
-            c:SetPoint("LEFT", 2 + (i - 1) * 125, 0)
-        end
-        rLoreNarrate.height = 30
-        local rLoreGap = MakeSliderRow(p, {
-            option = "loreAreaGap", min = 0, max = 10, step = 1, default = 3, low = "None", high = "10 min",
-            title = "Gap between area stories",
-            tooltip = "After an area's story, areas you find within this time are remembered but not told, so a busy zone does not chain one story after another. Zones, dungeons and bosses have no gap. Every story can still be played from the Journal.",
-            describe = function(v) return v == 0 and "Gap between area stories: none" or ("Gap between area stories: " .. v .. " min") end,
-        })
-        local rLoreMotion = MakeCheckPair(p, { option = "loreMotion", label = "Living painting: the picture drifts while a story plays",
-            tooltip = "A story's big picture pans and zooms slowly while it is told, and settles on its usual view at the end. Off: the picture stays still." }, nil)
-        local rLorePlate = MakeCheckPair(p, { option = "loreZonePlate", label = "Trial: a zone's picture as a framed plate beside its story",
-            tooltip = "A zone's story shows its loading screen, or its world map, in a frame on the left of the card with the story beside it, instead of the picture across the top. Areas are unchanged. Boss and dungeon stories have their plate either way." }, nil)
-        local hBook = MakeHeader(p, "Every story")
-        local rLoreBtns = MakeButtonRow(p, {
-            { label = "Open the lore stories", w = 160, onClick = function() if addon.LoreBookOpen then addon.LoreBookOpen() end end,
-              tooltip = "Every place and boss you have found, with its story: the Journal's Places and Dungeons sections. Also /sslore." },
-            { label = "Test a lore story", w = 140, tooltip = "Plays the story of where you stand on the speech bar, as it comes up when you find a place. Not counted as found. Needs the Lore pack.",
-              onClick = function()
-                  if addon.LoreTestPlay and not addon.LoreTestPlay() then
-                      print("|cffd4a017SpeakStone|r: install the Lore pack to hear the stories.")
-                  end
-              end },
-        })
-        FinishPage({ rTitle, loreHead, loreNote, loreLink, hLore, rLoreBanner, rLoreNarrate, rLoreRepeat, rLoreGap, rLoreMotion, rLorePlate, 12, hBook, rLoreBtns })
-    end
+    BuildLorePage(kit)
 
     -- ======================================================================
     -- Controller & TV
     -- ======================================================================
     buildingPage = PageIndex("pad")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hTV = MakeHeader(p, "Controller",
-            "The TV size takes over when you pick up a controller and goes back when you use the mouse.")
-        local rPadLayout = MakeSegmentRow(p, "Button prompts", {
-            { value = "XBOX", label = "Xbox",             w = 78 },
-            { value = "PS",   label = "PlayStation",      w = 104 },
-            { value = "KBM",  label = "Keyboard & mouse", w = 136 },
-        }, function()
-            return (addon.ControllerLayout and addon.ControllerLayout()) or SpeakStone_MainDB.controllerLayout or "KBM"
-        end, function(v)
-            if addon.SetControllerLayout then
-                addon.SetControllerLayout(v)
-            else
-                SpeakStone_MainDB.controllerLayout = v
-            end
-        end, nil, nil, "gamepad controller layout")
-        local rTVChecks1 = MakeCheckPair(p,
-            { option = "speechTVOnPad", label = "TV size while on a controller",
-              tooltip = "A bigger bar and large gliding text while you use a controller; back to normal when you move the mouse.",
-              onChange = function(on)
-                  if on and addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
-                  NotifySetting("speechTVOnPad")
-              end },
-            { option = "controllerRumble", label = "Rumble when a quest queues",
-              tooltip = "A gentle vibration when a quest queues or the next one starts.",
-              onChange = function(on) if on and addon.Rumble then addon.Rumble("queue") end end, keywords = "vibration" })
-        local rTVChecks2 = MakeCheckPair(p,
-            { option = "controllerShowLegend", label = "Button legend under the bar",
-              tooltip = "Shows which controller button pauses, skips or stops, under the speech bar." },
-            nil)
-
-        local rPadActions = CreateFrame("Frame", nil, p)
-        rPadActions:SetSize(CONTENT_WIDTH, 30)
-        local focusBtn = UIK.Button(rPadActions, "", 240, 24, function()
-            local cycle = { PADBACK = "PADLSTICK", PADLSTICK = "PADRSTICK", PADRSTICK = "PADBACK" }
-            local cur = addon.ControllerFocusButton and addon.ControllerFocusButton() or "PADBACK"
-            if addon.SetControllerFocusButton then
-                addon.SetControllerFocusButton(cycle[cur] or "PADBACK")
-            end
-            addon.RefreshSettingChecks()
-        end)
-        focusBtn:SetPoint("LEFT", 2, 0)
-        local function UpdateFocusLabel()
-            local lbl = (addon.ControllerLabel and addon.ControllerFocusButton)
-                and addon.ControllerLabel(addon.ControllerFocusButton()):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-                or "View"
-            focusBtn:SetText("Focus speech bar: " .. lbl)
-        end
-        refreshers[#refreshers + 1] = UpdateFocusLabel
-        UpdateFocusLabel()
-        Index(rPadActions, "Focus speech bar button", "controller")
-        rPadActions.height = 32
-
-        local hSofa = MakeHeader(p, "From the sofa")
-        local rSofa = MakeButtonRow(p, {
-            { label = "Set up for TV / Sofa", w = 170, selected = true, keywords = "tv sofa preset couch",
-              tooltip = "Controller prompts, TV size, rumble, the button legend, quests accepted and queued, the bar out of the way in fights.",
-              onClick = function()
-                  local db = SpeakStone_MainDB
-                  if not (db.controllerLayout == "XBOX" or db.controllerLayout == "PS") and addon.SetControllerLayout then
-                      addon.SetControllerLayout((addon.ControllerDetect and addon.ControllerDetect()) or "XBOX")
-                  end
-                  db.speechTVOnPad = true
-                  -- Back to the TV defaults (bar size Large, text "Larger (TV default)").
-                  db.speechTVSize = nil
-                  db.speechTVTextSize = nil
-                  db.speechCompact = true
-                  db.speechFitText = false
-                  db.speechAutoScroll = true
-                  db.speechCombat = "hide"
-                  db.speechHideOnTaxi = false
-                  db.controllerRumble = true
-                  db.controllerShowLegend = true
-                  db.autoAcceptQuests = true
-                  db.queueQuestSpeech = true
-                  db.showSpeechFrame = true
-                  if addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
-                  NotifySetting("speechTVOnPad")
-                  NotifySetting("speechCompact")
-                  addon.RefreshSettingChecks()
-                  print("|cff33ff99SpeakStone:|r TV / Sofa controller settings applied.")
-              end },
-        }, "Everything a controller player needs, in one click.")
-
-        FinishPage({ rTitle, hTV, rPadLayout, 4, rTVChecks1, rTVChecks2, 4, rPadActions, 12, hSofa, rSofa })
-    end
+    BuildPadPage(kit)
 
     -- ======================================================================
     -- Voice packs
     -- ======================================================================
     buildingPage = PageIndex("packs")
-    local rPackStatus
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hPacks = MakeHeader(p, "Installed")
-        rPackStatus = MakeNote(p, "", "GameFontHighlight")
-        local rPackBtns = MakeButtonRow(p, {
-            { label = "Browse in the Journal", w = 170, onClick = function() OpenAudioLibraryUI("packs") end,
-              tooltip = "Every pack, what it holds, and which are missing." },
-        })
-        local loreHead, loreNote, loreLink = LoreMissingRows(p)
-        local hGet = MakeHeader(p, "Get the rest")
-        local rGet = MakeNote(p, "Voice packs are separate downloads, one per expansion, from the same place you got SpeakStone, or from the website:")
-        local rUrl = CreateFrame("Frame", nil, p)
-        rUrl:SetSize(CONTENT_WIDTH, 28)
-        local urlBox = UIK.CopyBox(rUrl, "https://" .. WEBSITE, 320)
-        urlBox:SetPoint("LEFT", 2, 0)
-        Index(rUrl, "Where to get voice packs", "download website install")
-        rUrl.height = 30
-        local hIcon = MakeHeader(p, "On quests")
-        local rMissingIcon = MakeCheckPair(p, { option = "showMissingVoiceIcon", label = "Show a muted speaker when a passage has no voice yet",
-            tooltip = "A small muted speaker beside Read Quest when a passage has no voice.",
-            onChange = function() if addon.UpdateMissingVoiceIcons then addon.UpdateMissingVoiceIcons() end end }, nil)
-        FinishPage({ rTitle, hPacks, rPackStatus, rPackBtns, 12, loreHead, loreNote, loreLink, 12, hGet, rGet, rUrl, 12, hIcon, rMissingIcon })
-    end
+    local rPackStatus = BuildPacksPage(kit)
 
     -- ======================================================================
     -- Help & report
     -- ======================================================================
     buildingPage = PageIndex("help")
-    local rCaptureStatus
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hReport = MakeHeader(p, "Report a line",
-            "A wrong voice, a glitch or words that don't match: report it where you hear it. Reports go out with your captured text.")
-        local rReportNow = MakeButtonRow(p, {
-            { label = "Report the line playing now", w = 200, keywords = "wrong voice glitch bug",
-              onClick = function(self) if addon.OpenReportMenu then addon.OpenReportMenu(self) end end },
-        }, "Or the last line you heard.")
-        local rReport1 = MakeCheckPair(p,
-            { option = "showReportButton", label = "Report button on the quest window",
-              tooltip = "A Report button beside Read Quest on Blizzard's quest window.",
-              onChange = function()
-                  if addon.UpdateQuestButtonVisibility then addon.UpdateQuestButtonVisibility() end
-                  if addon.UpdateMissingVoiceIcons then addon.UpdateMissingVoiceIcons() end
-              end },
-            { option = "showDialogueReportFlag", label = "Report flag on Dialogue UI",
-              tooltip = "A faint warning flag in the top-right corner of Dialogue UI.",
-              onChange = function() if addon.UpdateDialogueReportFlag then addon.UpdateDialogueReportFlag() end end })
-
-        local hCapture = MakeHeader(p, "Text with no voice yet",
-            "When a quest, greeting or book has no voice yet, SpeakStone keeps its words (never your character's name) so you can send them in and they can be voiced.")
-        rCaptureStatus = MakeNote(p, "", "GameFontHighlight")
-        local rCapture = MakeCheckPair(p, { option = "harvestEnabled", label = "Keep the text of lines with no voice",
-            tooltip = "Records quests, greetings and books that have no voice yet; your character's name is removed.",
-            keywords = "capture harvest",
-            onChange = function() if addon.RefreshSettingsStatus then addon.RefreshSettingsStatus() end end }, nil)
-        local rCaptureBtns = MakeButtonRow(p, {
-            { label = "Send in captured text", w = 170, selected = true, onClick = ExportHarvest, keywords = "export submit capture",
-              tooltip = "Opens the text to copy and paste on the website." },
-            { label = "Clear captures", w = 120, onClick = function() StaticPopup_Show("SPEAKSTONE_CONFIRM_CLEAR_HARVEST") end,
-              keywords = "wipe delete", tooltip = "Throws away everything captured so far." },
-        })
-
-        local hSite = MakeHeader(p, "Website")
-        local rComm = CreateFrame("Frame", nil, p)
-        rComm:SetSize(CONTENT_WIDTH, 62)
-        local copyBox = UIK.CopyBox(rComm, "https://" .. WEBSITE, CONTENT_WIDTH - 12)
-        local bw = 130
-        for i, spec in ipairs({
-            { "Submit text",     "",        "Send in captured text and get voice packs." },
-            { "Report an issue", "/report", "Flag a wrong voice or an audio glitch." },
-            { "Lend your voice", "/voice",  "Sign up to lend your voice to an NPC." },
-        }) do
-            local path = spec[2]
-            local b = UIK.Button(rComm, spec[1], bw, 22, function()
-                copyBox:SetURL("https://" .. WEBSITE .. path)
-                copyBox:SetFocus()
-                copyBox:HighlightText()
-            end)
-            b:SetPoint("TOPLEFT", 2 + (i - 1) * (bw + 6), 0)
-            AttachTooltip(b, spec[1], spec[3] .. " Puts the address below to copy (Ctrl+C).")
-            Index(rComm, spec[1], "website")
-        end
-        copyBox:SetPoint("TOPLEFT", 2, -30)
-        rComm.height = 62
-
-        local hHelp = MakeHeader(p, "Help")
-        local rHelpBtns = MakeButtonRow(p, {
-            { label = "What's new", w = 110, onClick = function() addon.ShowWhatsNew() end, keywords = "changes changelog" },
-            { label = "Run first-time setup", w = 160, keywords = "tutorial welcome",
-              onClick = function() if addon.ShowTutorial then addon.ShowTutorial(1) end end },
-        })
-        local rDebug = MakeCheckPair(p, { option = "showDebugMessages", label = "Show debug messages in chat",
-            tooltip = "Prints which clip was chosen, and when a line has no voice." }, nil)
-        local rSlash = MakeNote(p, "Typed commands: /ss (this window), /ss journal, /ss stop, /ss replay, /ss pause, /ss report, /ss welcome.")
-
-        FinishPage({
-            rTitle, hReport, rReportNow, rReport1, 12,
-            hCapture, rCaptureStatus, rCapture, rCaptureBtns, 12,
-            hSite, rComm, 12,
-            hHelp, rHelpBtns, rDebug, 4, rSlash,
-        })
-    end
+    local rCaptureStatus = BuildHelpPage(kit)
 
     -- ======================================================================
     -- Advanced
     -- ======================================================================
     buildingPage = PageIndex("advanced")
-    do
-        local p = NewPage()
-        local rTitle = MakePageTitle(p)
-        local hButtons = MakeHeader(p, "Buttons SpeakStone adds")
-        local rAdv1 = MakeCheckPair(p,
-            { option = "showMinimapButton", label = "Minimap button",
-              tooltip = "Left-click opens SpeakStone; right-click opens a menu to pause, replay, stop or skip.",
-              onChange = function() if addon.UpdateMinimapButtonVisibility then addon.UpdateMinimapButtonVisibility() end end },
-            { option = "showQuestButton", label = "Read Quest button",
-              tooltip = "A button at the bottom of the quest and greeting windows.",
-              onChange = function() if addon.UpdateQuestButtonVisibility then addon.UpdateQuestButtonVisibility() end end })
-        local rAdv2 = MakeCheckPair(p,
-            { option = "showKTTrackerButton", label = "Play buttons in the quest tracker",
-              tooltip = "A small play button on each quest in the objective tracker (the game's or Kaliel's Tracker). A click queues the quest after the line being read.",
-              onChange = function()
-                  if addon.RefreshKTTracker then addon.RefreshKTTracker() end
-                  if addon.RefreshObjectiveTracker then addon.RefreshObjectiveTracker() end
-              end }, nil)
-        -- The guide grid shown while the speech bar, subtitles or lore banner is dragged (UIKit.lua). Each change
-        -- shows the grid for a few seconds so the player sees it.
-        local hGrid = MakeHeader(p, "Guide grid when moving")
-        local function PreviewGrid() if UIK.PreviewDragGrid then UIK.PreviewDragGrid(3) end end
-        local rGridOn = MakeCheckPair(p,
-            { option = "dragGrid", label = "Show the grid and snap to it",
-              tooltip = "While you drag the speech bar, subtitles or lore banner, a grid shows the screen's centre and the lines you set below, and the frame snaps to a line it is dropped near. Hold Shift while dropping to place it freely.",
-              onChange = PreviewGrid }, nil)
-        -- The look of the grid is put away until asked for (owner, 2026-12-21: "a bit of a mess"); a search that
-        -- finds one of its rows opens it.
-        local gridOpen = false
-        local function GridShown() return gridOpen or revealPage == activePage end
-        local gridMore = UIK.Button(rGridOn, "Show grid options", 150, 22, function()
-            gridOpen = not GridShown()
-            revealPage = nil
-            RelayoutActive()
-        end)
-        gridMore:SetPoint("RIGHT", rGridOn, "RIGHT", -2, 0)
-        AttachTooltip(gridMore, "Grid options", "Colour, line thickness, and how many columns and rows.")
-        addon.SettingsGridButton = gridMore      -- for the tests
-        function rGridOn:Fit() gridMore:SetText(GridShown() and "Hide grid options" or "Show grid options") end
-        local rGridColour = CreateFrame("Frame", nil, p)
-        rGridColour:SetSize(CONTENT_WIDTH, 28)
-        local gsw = UIK.SwatchRow(rGridColour, "Grid colour", "dragGridColour", addon.GridColours, "white", {
-            "White.", "Colour of the grid lines. The line the frame is on turns gold (white on a gold grid)." }, LABEL_X)
-        gsw:SetPoint("TOPLEFT", 2, -2)
-        Index(rGridColour, "Grid colour", "guide grid colour color lines")
-        rGridColour.height = 30
-        local function GridSlider(option, title, default, min, max, describe, tooltip, keywords)
-            return MakeSliderRow(p, { option = option, title = title, default = default, min = min, max = max, step = 1,
-                low = tostring(min), high = tostring(max), describe = describe, tooltip = tooltip, keywords = keywords })
-        end
-        local rGridWidth = GridSlider("dragGridWidth", "Grid line thickness", 2, 1, 6,
-            function(v) return string.format("Line thickness: %d (centre lines %d)", v, v + 1) end,
-            "How thick the grid lines are. The centre lines are one step thicker.", "guide grid width thick lines")
-        local rGridCols = GridSlider("dragGridCols", "Grid columns", 4, 1, 12,
-            function(v) return v == 1 and "Columns: 1 (centre line only)" or string.format("Columns: %d across", v) end,
-            "How many columns the grid splits the screen into, left to right.", "guide grid columns across wide")
-        local rGridRows = GridSlider("dragGridRows", "Grid rows", 3, 1, 12,
-            function(v) return v == 1 and "Rows: 1 (centre line only)" or string.format("Rows: %d down", v) end,
-            "How many rows the grid splits the screen into, top to bottom.", "guide grid rows down tall")
-        local hHouse = MakeHeader(p, "Housekeeping")
-        local rForget = MakeButtonRow(p, {
-            { label = "Forget the quests I have heard", w = 220, keywords = "reset heard skip",
-              onClick = function()
-                  if SpeakStone_MainDB.heardQuests then wipe(SpeakStone_MainDB.heardQuests) end
-                  print("SpeakStone: forgot which quests you have heard. They will be read on their own again.")
-              end },
-        }, "For \"Skip quests I have already heard\".")
-        FinishPage({ rTitle, hButtons, rAdv1, rAdv2, 12, hGrid, rGridOn,
-            { frame = rGridColour, when = GridShown }, { frame = rGridWidth, when = GridShown },
-            { frame = rGridCols, when = GridShown }, { frame = rGridRows, when = GridShown },
-            12, hHouse, rForget })
-    end
+    BuildAdvancedPage(kit)
 
     -- ----------------------------------------------------------------------
     -- Search results
@@ -1834,6 +1946,9 @@ function SpeakStone:CreateWindow()
             y = y - 38
         end
         for i = math.min(n, 40) + 1, #results.rows do results.rows[i]:Hide() end
+        -- Rows are made here, after the window's own recolour pass: without this a new row keeps the game's
+        -- white text and drop shadow, which is hard to read on the light theme (owner, 2026-12-23).
+        if addon.ThemeRecolour then addon.ThemeRecolour(results) end
         results:SetHeight(-y + 10)
         UpdateScrollRange(-y + 10)
         SetScroll(0)
@@ -1919,21 +2034,24 @@ function SpeakStone:CreateWindow()
         end
 
         if addon.HarvestCounts then
-            local capturedQuests, passages, _, npcs, glines, items, pages, _, _, _, _, bugs, _, optionNPCs =
+            local capturedQuests, passages, _, npcs, glines, items, pages, _, _, _, _, bugs, _, optionNPCs, unknownLines =
                 addon.HarvestCounts()
             bugs = bugs or 0
             optionNPCs = optionNPCs or 0
+            unknownLines = unknownLines or 0
             local function Count(n, one, many) return n .. " " .. (n == 1 and one or many) end
             local parts = {}
             if npcs > 0 then table.insert(parts, (glines == 1 and "greeting" or "greetings") .. " from " .. Count(npcs, "NPC", "NPCs")) end
+            -- Windows whose speaker the client would not name (Harvester.lua RecordUnknownGossip).
+            if unknownLines > 0 then table.insert(parts, Count(unknownLines, "greeting", "greetings") .. " with no NPC named") end
             if items > 0 then table.insert(parts, Count(pages, "page", "pages") .. " in " .. Count(items, "book", "books")) end
             if capturedQuests > 0 then table.insert(parts, Count(passages, "passage", "passages") .. " from " .. Count(capturedQuests, "quest", "quests")) end
             if bugs > 0 then table.insert(parts, Count(bugs, "reported line", "reported lines")) end
             -- Not in `entries`: options alone never make the store "ready to send in" (Harvester.lua HarvestEntryCount).
             if optionNPCs > 0 then table.insert(parts, "gossip choices from " .. Count(optionNPCs, "NPC", "NPCs")) end
 
-            local entries = capturedQuests + npcs + items + bugs
-            local headline = glines > 0 and glines or entries
+            local entries = capturedQuests + npcs + items + bugs + unknownLines
+            local headline = (glines + unknownLines) > 0 and (glines + unknownLines) or entries
             local recording = SpeakStone_MainDB.harvestEnabled
             local ready = addon.HarvestShouldSubmit and addon.HarvestShouldSubmit(entries)
 

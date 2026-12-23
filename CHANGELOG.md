@@ -1,5 +1,25 @@
 # Changelog
 
+## 6.5.1 (2026-12-23)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### Voices
+
+- Retail: the Lore Keeper of Norgannon in Uldaman has 14 new voiced pages. They also play during Lorewalking: Mysteries of the Earthen, where the game hides who is speaking.
+- Retail: a handful of other new lines, among them Rosalyn Brightdawn at the Trading Post and "A Fitting End".
+- WoW Forever: over 100 new quest and greeting lines.
+
+### Add-on
+
+- With Dialogue UI, a talking character's 3D head no longer stays on screen by itself while the window is open.
+- Controller: the "Control the speech bar" reminder is off by default. Turn it on in /ss > Controller & TV. The list of buttons still shows once you take the bar.
+- Settings search results are easy to read on the light theme.
+- Journal > Packs: the last pack no longer sits on top of the link below it.
+- Text capture (/ssharvest) also keeps greetings from windows where the game hides the speaker, so we can voice them.
+
+Update the base add-on together with your voice packs to hear the new Lore Keeper pages.
+
 ## 6.5.0 (2026-12-22)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

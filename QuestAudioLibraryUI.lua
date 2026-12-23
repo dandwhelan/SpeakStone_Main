@@ -1164,11 +1164,13 @@ local function BuildUI()
     packsView.hint = Text(packsView, "GameFontHighlightSmall", 820)
     packsView.hint:SetPoint("TOPLEFT", packsView.summary, "BOTTOMLEFT", 0, -6)
     packsView.rows = {}
+    -- Where the rows start, their usual height, and the room kept at the foot for the link (label and box).
+    local PACK_ROWS_TOP, PACK_ROW_H, PACK_ROWS_FOOT = 62, 28, 70
     for i = 1, 16 do
         local row = CreateFrame("Frame", nil, packsView)
-        row:SetPoint("TOPLEFT", packsView, "TOPLEFT", 14, -62 - (i - 1) * 28)
+        row:SetPoint("TOPLEFT", packsView, "TOPLEFT", 14, -PACK_ROWS_TOP - (i - 1) * PACK_ROW_H)
         row:SetPoint("RIGHT", packsView, "RIGHT", -14, 0)
-        row:SetHeight(28)
+        row:SetHeight(PACK_ROW_H)
         row.stripe = row:CreateTexture(nil, "BACKGROUND")
         row.stripe:SetAllPoints()
         row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -1212,7 +1214,18 @@ local function BuildUI()
         packsView.hint:SetText(have == total and "Every pack is installed. Check CurseForge now and then for updates."
             or "A tick means every part of that expansion's audio is installed; a cross means none of it is.")
         packsView.hint:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
+        packsView.linkLabel:SetText((have == total and "Every SpeakStone pack on CurseForge" or "Get the missing packs on CurseForge")
+            .. " (Ctrl+C to copy the address):")
         packsView.linkLabel:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
+        -- The rows share the room between the heading and the link at the foot: at a fixed 28 the fourteenth
+        -- row (the Lore pack, 2026-12) ran under the link (owner, 2026-12-23).
+        local viewH = packsView:GetHeight()
+        if type(viewH) ~= "number" or viewH <= 0 then viewH = (frame:GetHeight() or 0) - 122 end
+        local listed = math.min(#rows, #packsView.rows)
+        local rowH = PACK_ROW_H
+        if listed > 0 then
+            rowH = math.max(18, math.min(PACK_ROW_H, math.floor((viewH - PACK_ROWS_TOP - PACK_ROWS_FOOT) / listed)))
+        end
         addon.ThemeShadow(packsView.linkLabel)
         for _, fs in ipairs({ packsView.summary, packsView.hint }) do addon.ThemeShadow(fs) end
         for i, row in ipairs(packsView.rows) do
@@ -1221,6 +1234,9 @@ local function BuildUI()
                 row:Hide()
             else
                 row:Show()
+                row:SetPoint("TOPLEFT", packsView, "TOPLEFT", 14, -PACK_ROWS_TOP - (i - 1) * rowH)
+                row:SetHeight(rowH)
+                row.icon:SetSize(math.min(20, rowH - 4), math.min(20, rowH - 4))
                 if i % 2 == 0 then
                     row.stripe:SetColorTexture(ui.hover[1], ui.hover[2], ui.hover[3], ui.hover[4])
                 else

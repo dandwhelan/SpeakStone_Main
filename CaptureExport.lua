@@ -247,11 +247,16 @@ do
         end
 
         local quests, passages, unvoiced, npcs, lines, items, pages = addon.HarvestCounts()
+        local unknownLines = select(15, addon.HarvestCounts()) or 0
         print("SpeakStone capture: " .. (SpeakStone_MainDB.harvestEnabled and "|cff00ff00on|r" or "|cffff0000off|r"))
         -- Greetings and book text first: neither exists in the client's own
         -- files nor anywhere scrapeable, so capture is the only way they can
         -- ever be obtained. Quest text can at least be sourced elsewhere.
         print("  " .. npcs .. " NPC(s), " .. lines .. " greeting line(s).")
+        if unknownLines > 0 then
+            -- A window whose speaker the client would not name (Harvester.lua RecordUnknownGossip).
+            print("  " .. unknownLines .. " greeting line(s) from windows with no NPC named.")
+        end
         print("  " .. items .. " book(s)/plaque(s), " .. pages .. " page(s).")
         print("  " .. quests .. " quest(s), " .. passages .. " passage(s).")
         if unvoiced > 0 then

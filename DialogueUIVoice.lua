@@ -58,7 +58,7 @@ local function Matches(sd)
     if shown.kind == "quest" then
         return sd.questID == shown.id and sd.textType == shown.textType
     end
-    return sd.textType == "gossip" and sd.questID == "npc" .. shown.id
+    return sd.textType == "gossip" and sd.questID == (shown.key or "npc" .. tostring(shown.id))
 end
 
 local function DoesFileExist(interactionType, id, arg1, arg2)
@@ -74,10 +74,16 @@ local function DoesFileExist(interactionType, id, arg1, arg2)
                 return addon.QuestClipFor(id, textType) ~= nil
             end
         elseif interactionType == "gossip" then
-            -- Game objects (plaques, boards) have no gossip clips.
             if type(id) == "number" and (arg1 == "Creature" or arg1 == "Vehicle") then
                 shown = { kind = "gossip", id = id, at = GetTime() }
                 return addon.GossipClipFor(id, arg2) ~= nil
+            end
+            -- Not a creature (a game object, a scripted window): no clips of its own, only one matched by the
+            -- words on screen (addon.GossipClipFor's text fallback).
+            local clip = addon.GossipClipFor(nil, arg2)
+            if clip then
+                shown = { kind = "gossip", key = addon.GossipLineKey(nil, clip), at = GetTime() }
+                return true
             end
         end
         return false
@@ -203,19 +209,17 @@ local function LineOnPage(handler)
         return line
     elseif handler == "HandleGossip" then
         local npcID = addon.CurrentGossipNPC and addon.CurrentGossipNPC()
-        if not npcID then
-            return nil
-        end
         local ok, text = pcall(C_GossipInfo.GetText)
         text = ok and not Secret(text) and text or nil
+        -- No creature behind the window: only a clip matched by its words.
         local soundFile = addon.GossipClipFor(npcID, text)
         if not soundFile then
             return nil
         end
         local guid, npcName = UnitGUID("npc"), UnitName("npc")
-        if Secret(guid) then guid = nil end
+        if Secret(guid) or not npcID then guid = nil end
         if Secret(npcName) then npcName = nil end
-        return { questID = "npc" .. npcID, textType = "gossip", soundFile = soundFile,
+        return { questID = addon.GossipLineKey(npcID, soundFile), textType = "gossip", soundFile = soundFile,
                  npcGUID = guid, npcName = npcName, text = text }
     end
     return nil

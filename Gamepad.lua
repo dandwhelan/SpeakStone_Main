@@ -247,12 +247,21 @@ local function Badges(frame, on)
     end
 end
 
+-- The legend shows while the player holds the bar. The reminder before that ("<button> Control the speech bar")
+-- is off unless asked for (owner, 2026-12-23: "too big and takes up too much space ... a default option to hide
+-- it"): it sat under every line a controller player heard.
+local function HintWanted()
+    local db = DB()
+    if db.controllerShowLegend == false then return false end
+    return listener.focused or db.controllerShowPrompt == true
+end
+
 local function UpdateHint()
     local frame = addon.SpeechFrameGet and addon.SpeechFrameGet()
     if not frame then return end
     BuildHint(frame)
     Badges(frame, listener.focused and Layout() ~= nil and frame:IsShown())
-    if not Layout() or not frame:IsShown() or DB().controllerShowLegend == false then
+    if not Layout() or not frame:IsShown() or not HintWanted() then
         hint:Hide()
         return
     end
@@ -372,7 +381,7 @@ listener:SetScript("OnUpdate", function(self, elapsed)
         if self.idleAccum < 0.2 then return end
         self.idleAccum = 0
     end
-    local wantHint = shown and Layout() ~= nil and DB().controllerShowLegend ~= false
+    local wantHint = shown and Layout() ~= nil and HintWanted()
     local hasHint = hint and hint:IsShown() or false
     if hasHint ~= wantHint then
         UpdateHint()
