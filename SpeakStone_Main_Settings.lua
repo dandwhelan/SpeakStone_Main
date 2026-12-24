@@ -155,6 +155,9 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.5.3", "2026-12-24", {
+        "More than 1,200 NPC greetings that already had a voice but stayed silent now play: greetings written in more than one paragraph.",
+        "The same greetings now also play when the game is in German, French, Spanish, Italian, Portuguese, Russian, Korean or Chinese." } },
     { "6.5.2", "2026-12-24", {
         "Kum'isha the Collector has a new voice, the same one on every line, in retail and WoW Forever.",
         "WoW Forever: 16 new voiced lines, and 10 more lines moved to a voice that fits who is speaking.",

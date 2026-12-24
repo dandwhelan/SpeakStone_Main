@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.5.3 (2026-12-24)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### Fixes
+
+- Retail: more than 1,200 NPC greetings that already had a voice but stayed silent now play. They are greetings written in more than one paragraph; the add-on did not recognise them on screen.
+- Retail: the same greetings now also play when the game is in German, French, Spanish, Italian, Portuguese, Russian, Korean or Chinese.
+- WoW Forever: no change to what you hear; kept in step with retail.
+
+Update the base add-on together with your voice packs.
+
 ## 6.5.2 (2026-12-24)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
