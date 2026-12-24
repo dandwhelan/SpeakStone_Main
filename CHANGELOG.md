@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.5.2 (2026-12-24)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### Voices
+
+- Kum'isha the Collector has a new voice, the same one on every line, in retail and WoW Forever.
+- WoW Forever: 16 new quest and greeting lines.
+- WoW Forever: 10 more lines moved to a voice that fits who is speaking, among them the Gnomeregan and Thunder Bluff commendation officers, Commander Folkar and four night elf quest lines.
+- Retail: a new greeting for Seraphina Bloodheart, and one line of "The Voidspire" in the right voice.
+
+Update the base add-on together with your voice packs.
+
 ## 6.5.1 (2026-12-23)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

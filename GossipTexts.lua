@@ -523,7 +523,6 @@ SpeakStone_GossipTexts = {
 },
 [1092]={ -- Captain Rugelfuss
   ["At ease, traveler. This is no time for formalities. With the Alliance forces under attack, the protection of the Dwarven territories becomes even more critical. The recent Trogg uprising poses a dreadful threat to the King's land."]=1,
-  ["At ease, $r. This is no time for formalities. With the Alliance forces under attack, the protection of the Dwarven territories becomes even more critical. The recent Trogg uprising poses a dreadful threat to the King's land."]=1,
 },
 [1103]={ -- Eldrin
   ["I can tell that your wardrobe is in dire need of care."]=1,
@@ -2113,7 +2112,6 @@ SpeakStone_GossipTexts = {
   ["Ah, so you have. You are most welcome in Ironforge, $c. This city is the seat of the Bronzebeard Clan. We are an ancient and proud people and our craftsmen are second to none. You'll find no finer creations of metal or stonework than dwarven-make. We are also amongst boldest of explorers on Azeroth. If you have a taste for adventure, you will be in good company amongst our people. Thank you for speaking with me, adventurer. Go now with the blessings of the Bronzebeard Clan. I wish you and your people well."]=2,
   ["Ah, so you have. You are most welcome in Ironforge, hero. This city is the seat of the Bronzebeard Clan. We are an ancient and proud people and our craftsmen are second to none. You'll find no finer creations of metal or stonework than those of dwarven-make. We are also amongst the boldest of explorers on Azeroth. If you have a taste for adventure, you will be in good company amongst our people. Thank you for speaking with me, adventurer. Go now with the blessings of the Bronzebeard Clan. I wish you and your people well."]=2,
   ["Ah, so you have. You are most welcome in Ironforge, mage. This city is the seat of the Bronzebeard Clan. We are an ancient and proud people and our craftsmen are second to none. You'll find no finer creations of metal or stonework than dwarven-make. We are also amongst boldest of explorers on Azeroth. If you have a taste for adventure, you will be in good company amongst our people. Thank you for speaking with me, adventurer. Go now with the blessings of the Bronzebeard Clan. I wish you and your people well."]=2,
-  ["Ah, so you have. You are most welcome in Ironforge, $c. This city is the seat of the Bronzebeard Clan. We are an ancient and proud people and our craftsmen are second to none. You'll find no finer creations of metal or stonework than those of dwarven-make. We are also amongst the boldest of explorers on Azeroth. If you have a taste for adventure, you will be in good company amongst our people. Thank you for speaking with me, adventurer. Go now with the blessings of the Bronzebeard Clan. I wish you and your people well."]=2,
   ["Welcome to Ironforge, hero."]=3,
 },
 [2785]={ -- Theldurin the Lost
@@ -3698,7 +3696,6 @@ SpeakStone_GossipTexts = {
 [3616]={ -- Onu
   ["The wind whispers to those who listen... Do you hear it?"]=1,
   ["You may. You have proven quite... resourceful, thus far. I hope you find what you are looking for, young traveler."]=2,
-  ["You may. You have proven quite... resourceful, thus far. I hope you find what you are looking for, young $r."]=2,
 },
 [3620]={ -- Harruk
   ["You've come for training in order to pass it on to your pets?"]=1,
@@ -4494,6 +4491,9 @@ SpeakStone_GossipTexts = {
 },
 [4791]={ -- Nazeer Bloodpike
   ["We may not be in open war with the Alliance, but blood is still shed between us."]=1,
+},
+[4794]={ -- Morgan Stern
+  ["Researching in Theramore is an interesting job, but it's sure hard to find a soft bed in this town!"]=1,
 },
 [4877]={ -- Jandia
   ["Hail, friend. Can I interest you in any of my trade supplies?"]=1,
@@ -9635,7 +9635,7 @@ SpeakStone_GossipTexts = {
 [14720]={ -- High Overlord Saurfang
   ["I am he that watches they. I am the fist of retribution. That which does quell the recalcitrant. Dare you defy the Warchief? Dare you face my merciless judgement?"]=1,
 },
-[14721]={ -- Field Marshal Stonebridge
+[14721]={ -- Field Marshal Afrasiabi
   ["The Lord of Blackrock hangs from the arches!"]=1,
   ["Move along, citizen. There is nothing to see here."]=2,
 },
@@ -9894,7 +9894,6 @@ SpeakStone_GossipTexts = {
 [14991]={ -- League of Arathor Emissary
   ["Thank you for the offer, $c. Unfortunately you are not yet experienced enough to weather the hazards of Arathi Basin."]=1,
   ["Will you help us in our time of great need at Arathi Basin, hero? The chance for increased honor and standing is greater than ever, and your assistance is sure to help to turn the tide against The Defilers. Can we count on you?"]=2,
-  ["Will you help us in our time of great need at Arathi Basin, $c? The chance for increased honor and standing is greater than ever, and your assistance is sure to help to turn the tide against The Defilers. Can we count on you?"]=2,
 },
 [15006]={ -- Deze Snowbane
   ["I am sorry $c, but you need to be more powerful before I can allow you to enter Arathi Basin."]=1,
@@ -42950,8 +42949,8 @@ SpeakStone_GossipTranscribed = {
   ["The things I would teach you would turn your brain to jelly, come back when you've learned sufficiently."]=4,
 },
 [5499]={
-  ["Listen carefully, adventurer, for I have much knowledge to impart."]=1,
   ["Shut inside this little house, I dream of joining the battles that rage outside the city walls. Still, duty compels me to share my knowledge with others who fight in my stead... for now."]=1,
+  ["Listen carefully, adventurer, for I have much knowledge to impart."]=1,
   ["You are beyond my limited abilities. Seek out the night elf Ainethil in the Craftsmen's Terrace of Darnassus. She can teach you more. I only wish that I could go with you."]=2,
   ["My teachings would be too advanced for you at this stage. If you wish to learn more of potions, speak with Tel'Athir here instead."]=3,
   ["Listen carefully adventurer, for I have much knowledge to impart."]=4,

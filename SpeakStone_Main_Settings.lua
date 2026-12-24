@@ -155,6 +155,10 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "6.5.2", "2026-12-24", {
+        "Kum'isha the Collector has a new voice, the same one on every line, in retail and WoW Forever.",
+        "WoW Forever: 16 new voiced lines, and 10 more lines moved to a voice that fits who is speaking.",
+        "Retail: Seraphina Bloodheart now greets you, and one line of The Voidspire is in the right voice." } },
     { "6.5.1", "2026-12-23", {
         "Lorewalking: the Lore Keeper of Norgannon in Uldaman is voiced, with 14 new pages, including during the story where the game hides who is speaking.",
         "New voiced lines: over 100 for WoW Forever and a handful for retail.",
