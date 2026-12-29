@@ -866,10 +866,19 @@ local function ShowLookArt(look)
     if scroll and not frame.scrollArt then BuildScroll() end
     if frame.scrollArt then frame.scrollArt:SetShown(scroll and true or false) end
     local spec = look and look.art
+    -- A look that makes its own frame (the quest window).
+    if frame.ownArt then frame.ownArt:SetShown(spec and spec.build ~= nil or false) end
+    if spec and spec.build then
+        if not frame.ownArt then
+            if frame:GetFrameLevel() < 2 then frame:SetFrameLevel(2) end
+            frame.ownArt = spec.build(frame)
+        end
+        spec = nil
+    end
     if spec and not frame.lookArt then BuildLookArt() end
     local art = frame.lookArt
     if not art then return end
-    art:SetShown(spec ~= nil and spec ~= false)
+    art:SetShown(spec and true or false)
     if not spec then return end
     local from, to = spec.top / spec.h * spec.v, (1 - spec.bottom / spec.h) * spec.v
     for part, v in pairs({ top = { 0, from }, middle = { from, to }, bottom = { to, spec.v } }) do
@@ -924,7 +933,7 @@ local function ApplyLayout()
     frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -TextRight(), 0)
     local paper = ScrollLook()
     ShowLookArt(paper and Look())
-    frame.name:SetJustifyH(paper and Look().centre and "CENTER" or "LEFT")
+    frame.name:SetJustifyH(paper and (Look().centre or Look().nameCentre) and "CENTER" or "LEFT")
     frame.subtitle:SetJustifyH(paper and Look().centre and "CENTER" or "LEFT")
     frame.subtitle:SetWordWrap(paper and Look().subLines ~= nil)
     if frame.subtitle.SetMaxLines then frame.subtitle:SetMaxLines(paper and Look().subLines or 1) end

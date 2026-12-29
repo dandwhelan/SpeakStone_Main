@@ -10,11 +10,15 @@ local addonName, addon = ...
 --   subTop                the quest's name; unset, it follows under the name. subInline: beside the name instead
 --   clear                 the text starts no higher than this
 --   timeRow, timeLeft, timeRight, timeGap, textBottom   the progress line and its times, and the text's end, from the bottom
---   art                   one picture in three parts: a top and a bottom that keep their shape, a middle that stretches
+--   art                   one picture in three parts: a top and a bottom that keep their shape, a middle that stretches;
+--                         or build: a function that makes the whole frame (the quest window, from the game's own art)
 --   tag                   a label behind the name, as wide as the name
 --   lines                 how many lines show unless the player picked; shrink: fewer for a line that needs fewer
 --
 -- The pictures and their sizes come from tools/build_speech_looks.py.
+--
+-- "The game's own art" (owner, 2026-12-29, after calling the drawn mock-ups a child's game): the quest window is made of
+-- the pieces Blizzard builds its windows from, so nothing is shipped for it and it needs no new file on disk.
 
 local ART = "Interface\\AddOns\\" .. addonName .. "\\Art\\"
 local LOOKS = ART .. "Looks\\"
@@ -30,6 +34,81 @@ local LEXEND = { key = "_look_lexend", path = "Interface\\AddOns\\" .. addonName
 
 local function Title(name)
     return { key = "_look_" .. name, path = LOOKS .. name .. ".ttf" }
+end
+
+-- The game's own quest title typeface; it has Latin letters only, like the ones above.
+local MORPHEUS = { key = "morpheus", path = "Fonts\\MORPHEUS.TTF" }
+
+local function Atlas(name)
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) or nil
+end
+
+-- The metal window with the gold portrait ring, each piece half the size of its picture: atlas, the corners it is
+-- pinned to (point, x, y from the same point of the bar), size. The offsets are the game's own for this frame.
+local METAL = "UI-Frame-Metal-"
+local WINDOW_CORNERS = {
+    { "TOPLEFT", "UI-Frame-PortraitMetal-CornerTopLeft-2x", -13, 16, 75 },
+    { "TOPRIGHT", METAL .. "CornerTopRight-2x", 4, 16, 75 },
+    { "BOTTOMLEFT", METAL .. "CornerBottomLeft-2x", -13, -3, 32 },
+    { "BOTTOMRIGHT", METAL .. "CornerBottomRight-2x", 4, -3, 32 },
+}
+-- atlas, corner it starts at and the point of it, corner it ends at and the point of it.
+local WINDOW_EDGES = {
+    { "_" .. METAL .. "EdgeTop-2x", "TOPLEFT", "TOPRIGHT", "TOPRIGHT", "TOPLEFT", h = 75 },
+    { "_" .. METAL .. "EdgeBottom-2x", "BOTTOMLEFT", "BOTTOMRIGHT", "BOTTOMRIGHT", "BOTTOMLEFT", h = 32 },
+    { "!" .. METAL .. "EdgeLeft-2x", "TOPLEFT", "BOTTOMLEFT", "BOTTOMLEFT", "TOPLEFT", w = 75 },
+    { "!" .. METAL .. "EdgeRight-2x", "TOPRIGHT", "BOTTOMRIGHT", "BOTTOMRIGHT", "TOPRIGHT", w = 75 },
+}
+-- The quest page's paper, without its torn rim: only as much of its height as the bar is tall, so it is never squashed.
+local PAGE, PAGE_RIM = "QuestBG-Parchment", 16
+
+local function CropPage(page, info)
+    local width, height = page:GetWidth() or 0, page:GetHeight() or 0
+    if width <= 0 or height <= 0 then return end
+    local wide, tall = info.width - 2 * PAGE_RIM, info.height - 2 * PAGE_RIM
+    local shown = math.min(height * wide / width, tall)
+    local u = (info.rightTexCoord - info.leftTexCoord) / info.width
+    local v = (info.bottomTexCoord - info.topTexCoord) / info.height
+    page:SetTexCoord(info.leftTexCoord + PAGE_RIM * u, info.rightTexCoord - PAGE_RIM * u,
+        info.topTexCoord + PAGE_RIM * v, info.topTexCoord + (PAGE_RIM + shown) * v)
+end
+
+local function BuildWindow(frame)
+    local art = CreateFrame("Frame", nil, frame)
+    art:SetAllPoints()
+    art:SetFrameLevel(frame:GetFrameLevel() - 1)       -- under the bar's own words
+    local page, info = art:CreateTexture(nil, "BACKGROUND"), Atlas(PAGE)
+    page:SetPoint("TOPLEFT", 1, -20)
+    page:SetPoint("BOTTOMRIGHT", -2, 3)
+    if info then
+        page:SetTexture(info.file or info.filename)
+        art:SetScript("OnSizeChanged", function() CropPage(page, info) end)
+        CropPage(page, info)
+    else
+        -- A client without it: plain parchment colour, so the dark words can still be read.
+        page:SetColorTexture(0.84, 0.75, 0.57, 1)
+    end
+
+    local corner = {}
+    for _, c in ipairs(WINDOW_CORNERS) do
+        local t = art:CreateTexture(nil, "BORDER", nil, 1)
+        if Atlas(c[2]) then t:SetAtlas(c[2]) end
+        t:SetSize(c[5], c[5])
+        t:SetPoint(c[1], c[3], c[4])
+        corner[c[1]] = t
+    end
+    for _, e in ipairs(WINDOW_EDGES) do
+        local t, edge = art:CreateTexture(nil, "BORDER"), Atlas(e[1])
+        if edge then
+            t:SetHorizTile(edge.tilesHorizontally or false)
+            t:SetVertTile(edge.tilesVertically or false)
+            t:SetAtlas(e[1])
+        end
+        if e.h then t:SetHeight(e.h) else t:SetWidth(e.w) end
+        t:SetPoint(e[2], corner[e[2]], e[3])
+        t:SetPoint(e[4], corner[e[4]], e[5])
+    end
+    return art
 end
 
 addon.SpeechLooks = {
@@ -150,7 +229,25 @@ addon.SpeechLooks = {
         },
         unread = "|cffa39a90", narrUnread = "|cff948468",
     },
+    window = {
+        label = "Quest window", tooltip = "Made of the game's own art: its metal window, gold portrait ring and quest parchment.",
+        w = 540, left = 68, right = 26,
+        -- The picture fills the ring's hole (54 across); the bar's own ring is clear.
+        face = { size = 60, at = "TOPLEFT", x = -5, y = 8 },
+        nameTop = 5, nameLeft = 64, nameRight = 16, nameCentre = true, subTop = 33, clear = 36,
+        timeRow = 22, timeLeft = 68, timeRight = 26, timeGap = 36, textBottom = 35,
+        nameSize = 13, subSize = 18, subFont = "sub", timeSize = 11, textUp = 0,
+        art = { build = BuildWindow },
+        fonts = { sub = MORPHEUS },
+        ink = {
+            text = { 0.18, 0.12, 0.06 }, title = { 1, 0.82, 0 }, sub = { 0.12, 0.07, 0.02 },
+            narr = { 0.55, 0.2, 0.1 }, quiet = { 0.36, 0.25, 0.12 },
+            live = { 0.62, 0.36, 0.06 }, ring = { 0, 0, 0, 0 }, halo = { 0, 0, 0, 0 },
+            track = { 0.36, 0.25, 0.12, 0.3 },
+        },
+        unread = "|cff775731", narrUnread = "|cff96532f",
+    },
 }
 
 -- In the order the settings show them.
-addon.SpeechLookOrder = { "scroll", "keystone", "banner", "bubble", "card", "letter", "ribbon" }
+addon.SpeechLookOrder = { "scroll", "keystone", "banner", "bubble", "card", "letter", "ribbon", "window" }
