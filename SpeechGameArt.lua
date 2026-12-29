@@ -484,9 +484,9 @@ local LOOKS = {
     isles = GameLook("Dragon Isles", "Carved silver dragons round old parchment.", BuildSet(ISLES), ON_PAPER,
         Torn({ ringArt = "silver" })),
     grove = GameLook("Fae grove", "Night fae branches and blue leaves over midnight wood.", BuildSet(GROVE), ON_NIGHT,
-        { ringArt = "silver", nameRight = 66, bareLeft = 66 }),
+        { ringArt = "silver", nameRight = 66, bareLeft = 66, right = 36, timeRight = 36 }),
     midnight = GameLook("Midnight", "The violet frame of Midnight's own story windows.", BuildSet(MIDNIGHT), ON_NIGHT,
-        { ringArt = "silver", banner = { x = 4, y = 8 } }),
+        { ringArt = "silver", right = 36, timeRight = 36, banner = { x = 4, y = 8 } }),
     earthen = GameLook("Earthen", "Khaz Algar's bronze and amber.", BuildSet(EARTHEN), ON_DARK,
         { ringArt = "bronze", banner = { x = 4, y = 8 } }),
 }
