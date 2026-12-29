@@ -45,9 +45,9 @@ read_globals = {
     "SpeakStone_VoicedLines", "SpeakStone_VoicedLinesLocale",
     "SpeakStoneAudioLibraryUI", "SpeakStoneSettingsFrame", "SpeakStoneTutorialFrame",
 
-    -- Other add-ons (all optional, always checked before use): Dialogue UI, Kaliel's Tracker, LibStub.
+    -- Other add-ons (all optional, always checked before use): Dialogue UI, Kaliel's Tracker, LibStub, Spoken.
     "DUIBookFrame", "KT_CampaignQuestObjectiveTracker", "KT_QuestMapFrame_ShowQuestDetails",
-    "KT_QuestObjectiveTracker", "KT_QuestsFrame", "LibStub",
+    "KT_QuestObjectiveTracker", "KT_QuestsFrame", "LibStub", "Spoken",
 
     -- WoW API and Blizzard UI. A new one used in the code goes here; a name not listed is flagged, which is how a
     -- typo in a global gets caught.
@@ -67,6 +67,7 @@ read_globals = {
     "ReloadUI", "StaticPopup_Hide", "StaticPopup_Show", "StopSound", "UIParent", "UNKNOWN", "UNKNOWNOBJECT",
     "UnitAffectingCombat", "UnitCanAttack", "UnitChromieTimeID", "UnitClass", "UnitCreatureType", "UnitExists", "UnitFactionGroup",
     "UnitGUID", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitLevel", "UnitName", "UnitOnTaxi", "UnitRace", "UnitSex",
+    "C_AddOnProfiler", "GetActiveQuestID", "GetAvailableQuestInfo", "GetFramerate", "GetNumActiveQuests", "GetNumAvailableQuests", "GetPhysicalScreenSize",
     "WorldFrame", "YES", "debugprofilestop", "debugstack", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strlower",
     "strsplit", "strtrim", "time", "tinsert", "wipe",
 }
