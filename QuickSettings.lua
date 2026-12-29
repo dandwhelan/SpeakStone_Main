@@ -249,7 +249,7 @@ function addon.PlaySampleLine()
         if files[i]:find("_description") then pick = i break end
         pick = pick or i
     end
-    sample = addon.PlayClip("Interface\\AddOns\\" .. packs[pick] .. "\\Sounds\\" .. files[pick], "Dialog")
+    sample = addon.PlayClip("Interface\\AddOns\\" .. packs[pick] .. "\\Sounds\\" .. files[pick], addon.VoiceChannel())
     return sample ~= nil
 end
 

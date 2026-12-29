@@ -226,6 +226,21 @@ local function StopClipPlayer(player)
     end
 end
 
+-- The sound channel the voices play on, so the game's volume slider they follow (Settings > Sound).
+-- Dialog only works while SpeakStone is not muting that channel, and while reading stops with the window: the game cuts
+-- everything on Dialog when a quest or gossip window closes (player report, 2026-10-20). Otherwise it is Master.
+function addon.VoiceChannel()
+    local db = SpeakStone_MainDB
+    local channel = db and db.voiceChannel
+    if channel == "SFX" then
+        return "SFX"
+    end
+    if channel == "Dialog" and not db.muteGossip and db.stopDialogueOnClose then
+        return "Dialog"
+    end
+    return "Master"
+end
+
 -- Play a clip, starting at the chunk that holds `fromSeconds` (0 or nil: the top). Returns a player, or nil when
 -- nothing could start: player.handle is the sound playing now, player.offset the clip time it started at, and
 -- player:Stop() stops it and every chunk still to come. A clip with no chunks is one PlaySoundFile, as before.
@@ -340,6 +355,8 @@ local defaultSettings = {
     -- cutting a sentence off, matching how Blizzard's own voiced dialogue
     -- behaves (it doesn't stop just because you closed the quest frame).
     stopDialogueOnClose = false,
+    -- Which of the game's volume sliders the voices follow: "Master", "SFX" or "Dialog" (addon.VoiceChannel).
+    voiceChannel = "Master",
     -- Off by default again, owner's call: new players get a quiet chat. The
     -- Helper / Tester profile and /ssdebug turn it on for bug reports.
     showDebugMessages = false,
@@ -585,6 +602,13 @@ local function InitializeAddonDB()
         SpeakStone_MainDB.speechBar = SpeakStone_MainDB.speechSmallerTrial == true and "small" or "large"
     end
     SpeakStone_MainDB.speechSmallerTrial = nil
+
+    -- voiceChannel became a setting: a player whose lines already played on Dialog (Blizzard's voices not muted, reading
+    -- stops with the window) keeps that. Before the defaults, for the same reason as above.
+    if SpeakStone_MainDB.voiceChannel == nil and SpeakStone_MainDB.muteGossip == false
+        and SpeakStone_MainDB.stopDialogueOnClose then
+        SpeakStone_MainDB.voiceChannel = "Dialog"
+    end
 
     for option, default in pairs(defaultSettings) do
         if SpeakStone_MainDB[option] == nil then
@@ -1559,17 +1583,9 @@ local function DoPlaySound(soundData)
     -- A clip starting (this one resumed, or another line) leaves nothing paused.
     addon.pausedSound = nil
 
-    -- The game stops anything playing on the Dialog channel when the quest or
-    -- gossip window closes, whatever this addon does. With "stop narration when
-    -- the window closes" off (the default) that cut every clip short, so the
-    -- setting looked broken (player report, 2026-10-20). Narration that should
-    -- outlive the window plays on Master instead.
-    local audioChannel = "Dialog"
+    local audioChannel = addon.VoiceChannel()
     if SpeakStone_MainDB.muteGossip then
         MuteDialogChannel()
-        audioChannel = "Master"
-    elseif not SpeakStone_MainDB.stopDialogueOnClose then
-        audioChannel = "Master"
     end
 
     -- resumeFrom: set by ReplaySound for a Resume; a chunked clip starts at the chunk holding that time.
