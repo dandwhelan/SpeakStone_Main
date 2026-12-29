@@ -420,7 +420,8 @@ local defaultSettings = {
     -- should be the new default, give users on next login or on the tutorial, the option to pick"); it was the
     -- trial switch speechSmallerTrial from 2026-12-05. A player from before keeps the bar they had (see
     -- InitializeAddonDB) and picks on the setup's "Speech bar" page. Switches live.
-    -- "float" is Floating (below); "scroll" is a parchment scroll (2026-12-29, SpeechFrame.lua).
+    -- "float" is Floating (below); "scroll", "keystone" and the other
+    -- drawn looks are in SpeechLooks.lua (2026-12-29).
     speechBar = "small",
     -- The bar's buttons and time: "hover" (hidden until you point at the bar or click it) or "always".
     speechButtons = "hover",

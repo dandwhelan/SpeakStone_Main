@@ -181,48 +181,34 @@ local function ButtonsAlways()
     return DB().speechButtons == "always"
 end
 
--- Scroll (speechBar = "scroll"; owner, 2026-12-29, from the trailer): a parchment between two gold rods, whatever the
--- theme. The name in old-style small capitals, the quest under it in red, then a few lines that darken as they are
--- read with the spoken word in red. The speaker's round picture sits at the top right; a progress line
--- with the clip's times, and "+N" for the lines waiting, along the bottom (owner, 2026-12-29).  A lore story keeps its own card, picture and all (ScrollLook is off for it).
+-- The drawn looks (SpeechLooks.lua): the Scroll (owner, 2026-12-29, from the trailer) and the ones after it. Whatever
+-- the theme, each has its own frame, typefaces and colours, a round picture, words that change colour as they are read,
+-- and along the bottom a progress line with the clip's times and "+N" for the lines waiting. A lore story keeps its own
+-- card, picture and all (ScrollLook is off for it).
+local function Look()
+    return addon.SpeechLooks[DB().speechBar]
+end
+
 local function ScrollStyle()
-    return DB().speechBar == "scroll"
+    return Look() ~= nil
 end
 
 local function ScrollLook()
     return ScrollStyle() and not loreLayout
 end
 
--- Its measures and colours, in one table: this file is close to Lua's limit of 200 locals.
+-- The Scroll's parchment and rods.
 local SCROLL = {
     ART = "Interface\\AddOns\\" .. addonName .. "\\Art\\Scroll\\",
-    W = 560, SIDE = 34,                     -- the bar's width; from its edge to the text
     ROD_H = 15, ROD_KNOB = 17, PAPER_INSET = 12,
-    NAME_TOP = 24,
-    PORTRAIT = 50, PORTRAIT_TOP = 21,       -- the round picture, and how far down it starts
-    TIME_ROW = 29,                          -- the middle of the progress line and its times, from the bottom
-    TEXT_BOTTOM = 42,                       -- from the bar's bottom up to the last line
-    INK = {
-        text = { 0.13, 0.09, 0.05 }, title = { 0.13, 0.09, 0.05 }, sub = { 0.63, 0.11, 0.09 },
-        narr = { 0.62, 0.22, 0.17 }, quiet = { 0.42, 0.33, 0.2 },
-        live = { 0.63, 0.11, 0.09 }, ring = { 0.62, 0.45, 0.18 }, track = { 0.42, 0.33, 0.2, 0.3 },
-    },
-    UNREAD = "|cff8a7650", NARR_UNREAD = "|cffbd8270",
     NOT_LATIN = { ruRU = true, koKR = true, zhCN = true, zhTW = true },
 }
 
--- The scroll's own typefaces (Art/Scroll, SIL OFL 1.1). They hold Latin letters only, so a Russian, Korean or Chinese
--- client keeps the game's fonts, as does one that cannot load the files yet (new files need a full client restart).
-SCROLL.FONTS = {
-    title = { key = "_scroll_title", path = SCROLL.ART .. "IMFeENsc28P.ttf" },
-    text = { key = "_scroll_text", path = SCROLL.ART .. "CrimsonPro-Medium.ttf" },
-    italic = { key = "_scroll_italic", path = SCROLL.ART .. "CrimsonPro-MediumItalic.ttf" },
-}
-
+-- A look's own typeface, or nil where the game's is used instead (SpeechLooks.lua says when).
 local function ScrollFont(which)
     if SCROLL.NOT_LATIN[GetLocale()] or not addon.FontUsable then return nil end
-    local entry = SCROLL.FONTS[which]
-    return addon.FontUsable(entry) and entry.path or nil
+    local entry = Look().fonts[which]
+    return entry and addon.FontUsable(entry) and entry.path or nil
 end
 
 -- How many lines show at a time, 1 to 6: the player's pick (speechLines; owner, 2026-12-29: "let users be able to pick
@@ -231,7 +217,8 @@ end
 local function Lines()
     local n = tonumber(DB().speechLines)
     if n and n >= 1 then return math.min(6, math.floor(n)) end
-    return (Trial() or Floating() or ScrollLook()) and 3 or TEXT_LINES
+    if ScrollLook() then return Look().lines or 3 end
+    return (Trial() or Floating()) and 3 or TEXT_LINES
 end
 addon.SpeechFrameLines = Lines
 
@@ -418,12 +405,12 @@ end
 -- player picked another), the rest in faded ink. "Fade other paragraphs" off keeps the unread words dark too.
 -- at: the spoken word's token, or nil before the first word.
 local function ScrollSegTexts(at)
-    local plain, lit = frame.plain, addon.HighlightCode(true)
-    local fade = addon.FadeCode(true) ~= nil
+    local plain, lit = frame.plain, addon.HighlightCode(not Look().dark)
+    local fade, look = addon.FadeCode(true) ~= nil, Look()
     local from, to = at and at.s or 1, at and at.e or 0
     local texts = {}
     for i, seg in ipairs(frame.segs) do
-        local unread = fade and (seg.narr and SCROLL.NARR_UNREAD or SCROLL.UNREAD) or nil
+        local unread = fade and (seg.narr and look.narrUnread or look.unread) or nil
         -- Read, being read, not read yet: each cut to this block.
         local read = plain:sub(seg.da, math.min(seg.db, from - 1))
         local word = to >= from and plain:sub(math.max(seg.da, from), math.min(seg.db, to)) or ""
@@ -520,6 +507,7 @@ local function LayoutSegments(texts)
     -- gaps had put the whole-line scroll steps between lines, a line cut in half at each edge under the fades.
     local grid = WholeLines()
     local float = Floating()
+    local centre = float or ScrollLook() and Look().centre
     local y = 0
     for i, seg in ipairs(frame.segs) do
         local fs = frame.segFS[i]
@@ -530,8 +518,8 @@ local function LayoutSegments(texts)
             fs:SetWordWrap(true)
             frame.segFS[i] = fs
         end
-        local indent = (seg.narr and not float) and NARR_INDENT or 0
-        fs:SetJustifyH(float and "CENTER" or "LEFT")
+        local indent = (seg.narr and not centre) and NARR_INDENT or 0
+        fs:SetJustifyH(centre and "CENTER" or "LEFT")
         fs:SetFontObject(seg.narr and frame.narrFont or frame.textFont)
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", child, "TOPLEFT", indent, -y)
@@ -803,7 +791,7 @@ local FLOAT_W, FLOAT_H, FLOAT_ICON, FLOAT_SIDE = 600, 133, 30, 16
 local function LayoutSizes()
     if Floating() then return FLOAT_W, FLOAT_H, FLOAT_ICON end
     if loreLayout then return LORE_WIDTH[loreLayout] or 480, 146, loreLayout == "ring" and 84 or 0 end
-    if ScrollStyle() then return SCROLL.W, 162, SCROLL.PORTRAIT end
+    if ScrollStyle() then return Look().w, 162, Look().face.size end
     if Trial() then return 580, 132, 60 end
     return 720, 146, 84
 end
@@ -816,17 +804,17 @@ end
 
 local function TextLeft()
     if Floating() then return FLOAT_SIDE end
-    if ScrollLook() then return SCROLL.SIDE end
+    if ScrollLook() then return Look().left end
     return PortraitLeft() + math.max(PORTRAIT, 1) + 14
 end
 
 -- From the text's right end to the bar's.
 local function TextRight()
-    return ScrollLook() and SCROLL.SIDE or 16
+    return ScrollLook() and Look().right or 16
 end
 
 -- --------------------------------------------------------------------------
--- The scroll: its parchment and rods
+-- The drawn looks' frames
 -- --------------------------------------------------------------------------
 
 local function BuildScroll()
@@ -852,6 +840,52 @@ local function BuildScroll()
             knob:SetSize(SCROLL.ROD_KNOB, SCROLL.ROD_KNOB)
             knob:SetPoint(along, rod, along, along == "LEFT" and -SCROLL.ROD_KNOB / 2 or SCROLL.ROD_KNOB / 2, 0)
         end
+    end
+end
+
+-- Every other look's frame: one picture in three parts, its top and bottom kept and its middle stretched with the bar.
+local function BuildLookArt()
+    local art = CreateFrame("Frame", nil, frame)
+    art:SetAllPoints()
+    if frame:GetFrameLevel() < 2 then frame:SetFrameLevel(2) end
+    art:SetFrameLevel(frame:GetFrameLevel() - 1)
+    for _, part in ipairs({ "top", "middle", "bottom" }) do art[part] = art:CreateTexture(nil, "BACKGROUND") end
+    art.top:SetPoint("TOPLEFT")
+    art.top:SetPoint("TOPRIGHT")
+    art.bottom:SetPoint("BOTTOMLEFT")
+    art.bottom:SetPoint("BOTTOMRIGHT")
+    art.middle:SetPoint("TOPLEFT", art.top, "BOTTOMLEFT")
+    art.middle:SetPoint("BOTTOMRIGHT", art.bottom, "TOPRIGHT")
+    art.tag = art:CreateTexture(nil, "ARTWORK")
+    frame.lookArt = art
+end
+
+-- look: whose frame to show, or false for none.
+local function ShowLookArt(look)
+    local scroll = look and not look.art
+    if scroll and not frame.scrollArt then BuildScroll() end
+    if frame.scrollArt then frame.scrollArt:SetShown(scroll and true or false) end
+    local spec = look and look.art
+    if spec and not frame.lookArt then BuildLookArt() end
+    local art = frame.lookArt
+    if not art then return end
+    art:SetShown(spec ~= nil and spec ~= false)
+    if not spec then return end
+    local from, to = spec.top / spec.h * spec.v, (1 - spec.bottom / spec.h) * spec.v
+    for part, v in pairs({ top = { 0, from }, middle = { from, to }, bottom = { to, spec.v } }) do
+        art[part]:SetTexture(spec.file)
+        art[part]:SetTexCoord(0, spec.u, v[1], v[2])
+    end
+    art.top:SetHeight(spec.top)
+    art.bottom:SetHeight(spec.bottom)
+    local tag = look.tag
+    art.tag:SetShown(tag ~= nil)
+    if tag then
+        art.tag:SetTexture(tag.file)
+        art.tag:SetTexCoord(0, tag.u, 0, tag.v)
+        art.tag:SetHeight(tag.h)
+        art.tag:ClearAllPoints()
+        art.tag:SetPoint("TOPLEFT", frame.name, "TOPLEFT", tag.x, tag.y)
     end
 end
 
@@ -889,8 +923,11 @@ local function ApplyLayout()
     end
     frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -TextRight(), 0)
     local paper = ScrollLook()
-    if paper and not frame.scrollArt then BuildScroll() end
-    if frame.scrollArt then frame.scrollArt:SetShown(paper) end
+    ShowLookArt(paper and Look())
+    frame.name:SetJustifyH(paper and Look().centre and "CENTER" or "LEFT")
+    frame.subtitle:SetJustifyH(paper and Look().centre and "CENTER" or "LEFT")
+    frame.subtitle:SetWordWrap(paper and Look().subLines ~= nil)
+    if frame.subtitle.SetMaxLines then frame.subtitle:SetMaxLines(paper and Look().subLines or 1) end
     -- The scroll's times stand at the ends of its progress line, always in view, so the header's goes.
     frame.progress:SetHeight(paper and 3 or 2)
     frame.timeNow:SetShown(paper)
@@ -902,9 +939,10 @@ local function ApplyLayout()
         frame.progress:SetWidth(math.floor(WIDTH * 0.42))
     elseif paper then
         frame.timeNow:ClearAllPoints()
-        frame.timeNow:SetPoint("LEFT", frame, "BOTTOMLEFT", SCROLL.SIDE, SCROLL.TIME_ROW)
+        local look = Look()
+        frame.timeNow:SetPoint("LEFT", frame, "BOTTOMLEFT", look.timeLeft, look.timeRow)
         -- A fixed start, not the time's own end: that shifts as its digits change.
-        frame.progress:SetPoint("LEFT", frame, "BOTTOMLEFT", SCROLL.SIDE + 38, SCROLL.TIME_ROW)
+        frame.progress:SetPoint("LEFT", frame, "BOTTOMLEFT", look.timeLeft + look.timeGap, look.timeRow)
         frame.progress:SetPoint("RIGHT", frame.timeAll, "LEFT", -8, 0)
     else
         -- 8 below the text, not 4: at 4 the line ran through the last line's descenders ("p", "y"; owner's
@@ -1484,8 +1522,8 @@ function addon.SpeechFrameApplyFont()
     local custom = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.textFont, 12 + add, flags)
     local serif = paper and not custom and ScrollFont("text")
     if serif then
-        -- Crimson Pro is drawn small for its size: 3 points more match the other fonts.
-        add = add + 3
+        -- Some are drawn small for their size (Crimson Pro by 3 points).
+        add = add + Look().textUp
         frame.textFont:SetFont(serif, 13 + add, flags)
     elseif not custom then
         frame.textFont:SetFont((GameFontHighlight:GetFont()), 13 + add, flags)
@@ -1517,10 +1555,11 @@ function addon.SpeechFrameApplyFont()
             if fs.ssBaseFont then
                 local path, size = fs.ssBaseFont[1], fs.ssBaseFont[2]
                 if paper and fs == frame.queueTag then
-                    path, size = ScrollFont("text") or path, 14
+                    path, size = ScrollFont("text") or path, Look().timeSize
                 elseif paper then
-                    path = ScrollFont("title") or path
-                    size = (fs == frame.name and 23 or 14) + math.floor(TextAdd() / 2)
+                    path = ScrollFont(fs == frame.subtitle and Look().subFont or "title") or path
+                    size = (fs == frame.name and Look().nameSize or Look().subSize) + math.floor(TextAdd() / 2)
+                    if fs == frame.name then frame.nameFont = { path, size } end
                 end
                 fs:SetFont(path, size, flags)
             end
@@ -1528,8 +1567,8 @@ function addon.SpeechFrameApplyFont()
     end
     if paper then
         local path = ScrollFont("text") or (GameFontHighlight:GetFont())
-        frame.timeNow:SetFont(path, 14, "")
-        frame.timeAll:SetFont(path, 14, "")
+        frame.timeNow:SetFont(path, Look().timeSize, "")
+        frame.timeAll:SetFont(path, Look().timeSize, "")
     end
     frame.measure:Show()
     frame.measure:SetText("A")
@@ -1600,8 +1639,8 @@ function addon.SpeechFramePaint()
         frame.queueTag:SetTextColor(sub[1], sub[2], sub[3])
     end
     if paper then
-        -- Ink on parchment, whatever the theme, with no drop shadow.
-        local ink = SCROLL.INK
+        -- The look's own colours, whatever the theme, with no drop shadow.
+        local ink = Look().ink
         frame.textFont:SetTextColor(unpack(ink.text))
         frame.narrFont:SetTextColor(unpack(ink.narr))
         frame.name:SetTextColor(unpack(ink.title))
@@ -1612,11 +1651,14 @@ function addon.SpeechFramePaint()
         frame.progress:SetStatusBarColor(unpack(ink.live))
         frame.track:SetColorTexture(unpack(ink.track))
         frame.ring:SetColorTexture(unpack(ink.ring))
-        frame.ringHalo:SetColorTexture(ink.ring[1], ink.ring[2], ink.ring[3], 0.35)
+        local halo = ink.halo or { ink.ring[1], ink.ring[2], ink.ring[3], 0.35 }
+        frame.ringHalo:SetColorTexture(halo[1], halo[2], halo[3], halo[4])
         for _, fs in ipairs({ frame.textFont, frame.narrFont, frame.name, frame.subtitle, frame.queueTag,
             frame.timeNow, frame.timeAll }) do
-            fs:SetShadowColor(0, 0, 0, 0)
-            fs:SetShadowOffset(0, 0)
+            -- Over the world itself (the ribbon's header) the words need one.
+            local world = Look().headShadow and (fs == frame.name or fs == frame.subtitle)
+            fs:SetShadowColor(0, 0, 0, world and 1 or 0)
+            fs:SetShadowOffset(world and 1 or 0, world and -1 or 0)
         end
     end
     frame.filledFor = nil         -- the header carries the theme's colour for the title
@@ -2106,34 +2148,69 @@ local function FloatHeader()
     frame.queueTag:SetPoint("BOTTOMLEFT", hasTitle and frame.subtitle or frame.name, "BOTTOMRIGHT", 10, hasTitle and 0 or 1)
 end
 
--- The scroll's header: the name, the quest under it, the text under both, the round picture at the top
--- right; "+N" (lines waiting) at the bottom right, after the clip's length.
+-- A drawn look's header: the name, the quest and the picture where the look puts them (SpeechLooks.lua), the text under
+-- them; "+N" (lines waiting) at the bottom right, after the clip's length.
 local function ScrollHeader()
     frame.headerInline, frame.headerInset = true, nil
-    local side, hasTitle = SCROLL.SIDE, (frame.subtitle:GetText() or "") ~= ""
-    local width = WIDTH - 2 * side - SCROLL.PORTRAIT - 12
+    local look, name, sub = Look(), frame.name, frame.subtitle
+    local hasTitle = (sub:GetText() or "") ~= ""
+    local width = WIDTH - look.nameLeft - look.nameRight
     frame.portraitArea:ClearAllPoints()
-    frame.portraitArea:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -side, -SCROLL.PORTRAIT_TOP)
-    frame.name:ClearAllPoints()
-    frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", side, -SCROLL.NAME_TOP)
-    frame.name:SetWidth(width)
-    frame.subtitle:ClearAllPoints()
-    frame.subtitle:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -1)
-    frame.subtitle:SetWidth(width)
+    frame.portraitArea:SetPoint(look.face.at, frame, look.face.at, look.face.x, look.face.y)
+    -- A long name is written smaller, down to 70%, before the game cuts it short.
+    if look.art and frame.nameFont then
+        local path, size = frame.nameFont[1], frame.nameFont[2]
+        local room = look.subInline and hasTitle and width * 0.6 or width
+        name:SetFont(path, size, "")
+        local natural = Unbounded(name)
+        if natural > room then
+            name:SetFont(path, math.max(math.ceil(size * 0.7), math.floor(size * room / natural)), "")
+        end
+    end
+    name:ClearAllPoints()
+    if look.nameBottom then
+        name:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", look.nameLeft, look.nameBottom)
+    else
+        name:SetPoint("TOPLEFT", frame, "TOPLEFT", look.nameLeft, -look.nameTop)
+    end
+    sub:ClearAllPoints()
+    if look.subInline then
+        name:SetWidth(math.min(Unbounded(name) + 2, hasTitle and width * 0.6 or width))
+        sub:SetPoint("BOTTOMLEFT", name, "BOTTOMRIGHT", 8, 0)
+        sub:SetWidth(math.max(1, width - 8 - name:GetWidth()))
+    else
+        name:SetWidth(width)
+        if look.subTop then
+            sub:SetPoint("TOPLEFT", frame, "TOPLEFT", look.left, -look.subTop)
+            sub:SetWidth(WIDTH - look.left - look.right)
+        else
+            sub:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -1)
+            sub:SetWidth(width)
+        end
+    end
+    if look.tag then frame.lookArt.tag:SetWidth(math.min(Unbounded(name), width) + look.tag.pad) end
     frame.queueTag:ClearAllPoints()
-    frame.queueTag:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -side, SCROLL.TIME_ROW)
+    frame.queueTag:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -look.timeRight, look.timeRow)
     frame.timeAll:ClearAllPoints()
     if frame.queueTag:IsShown() then
         frame.timeAll:SetPoint("RIGHT", frame.queueTag, "LEFT", -12, 0)
     else
-        frame.timeAll:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -side, SCROLL.TIME_ROW)
+        frame.timeAll:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -look.timeRight, look.timeRow)
     end
-    -- The text starts under the picture as well as under the header.
-    frame.headHeight = math.max(SCROLL.PORTRAIT_TOP + SCROLL.PORTRAIT + 4, SCROLL.NAME_TOP + (frame.name:GetStringHeight() or 23)
-        + (hasTitle and 1 + (frame.subtitle:GetStringHeight() or 14) or 0) + 8)
+    -- The text starts under the header, and under the picture where that stands above it.
+    local bottom = 0
+    if not look.subInline then
+        local subHeight = hasTitle and (sub:GetStringHeight() or 14) or 0
+        if look.subTop then
+            bottom = hasTitle and look.subTop + subHeight + 6 or 0
+        else
+            bottom = look.nameTop + (name:GetStringHeight() or 23) + (hasTitle and 1 + subHeight or 0) + 8
+        end
+    end
+    frame.headHeight = math.max(look.clear or 0, bottom)
     frame.scroll:ClearAllPoints()
-    frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", side, -frame.headHeight)
-    frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -side, 0)
+    frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", look.left, -frame.headHeight)
+    frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -look.right, 0)
 end
 
 -- The name's width and the header's place for the room the buttons leave. The name keeps at most 60% of the row
@@ -2211,6 +2288,9 @@ local function Fill(sd)
         and not ScrollLook()) then
         lines = math.max(lines, math.min(MAX_FIT_LINES, math.ceil(textHeight / frame.lineHeight)))
     end
+    if ScrollLook() and Look().shrink then
+        lines = math.max(1, math.min(lines, math.ceil(textHeight / frame.lineHeight - 0.05)))
+    end
     local scrollHeight = frame.lineHeight * lines
     frame.scroll:SetHeight(scrollHeight)
     -- Room under the text, when it does not all fit, so the last sentence can roll up to the middle like the
@@ -2225,7 +2305,7 @@ local function Fill(sd)
     -- Never shorter than the portrait needs.
     local saved = frame.headerInline and HEADER_ROW or 0
     if ScrollLook() then
-        SetBarHeight(frame.headHeight + scrollHeight + SCROLL.TEXT_BOTTOM)
+        SetBarHeight(math.max(Look().minH or 0, frame.headHeight + scrollHeight + Look().textBottom))
     else
         -- Three lines' room even for a shorter text, but no more than the player's own one or two take.
         local least = (loreLayout or lines >= 3) and HEIGHT - BASE_LINE - saved or 0

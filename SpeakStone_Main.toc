@@ -49,6 +49,7 @@ Fonts.lua
 Inflate.lua
 UIKit.lua
 QuickSettings.lua
+SpeechLooks.lua
 SpeechFrame.lua
 Gamepad.lua
 Subtitles.lua

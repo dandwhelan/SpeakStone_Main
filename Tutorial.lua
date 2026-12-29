@@ -409,7 +409,7 @@ end
 local function ApplyTVSize(on)
     local db = DB()
     -- The TV size is the large bar's (the small one ignores it, owner 2026-12-05).
-    if on and db.speechBar ~= "scroll" then
+    if on and not addon.SpeechLooks[db.speechBar] then
         db.speechBar = "large"
         if addon.SpeechSettingChanged then addon.SpeechSettingChanged("speechBar") end
     end
@@ -690,7 +690,7 @@ local function BuildSpeechBar()
     -- The bar picked now, as one of the cards' keys.
     local function Mine()
         local bar = DB().speechBar
-        return (bar == "large" or bar == "float" or bar == "scroll") and bar or "small"
+        return (bar == "large" or bar == "float" or addon.SpeechLooks[bar]) and bar or "small"
     end
 
     -- A card with no shape in BAR_SHAPES (Floating, Scroll) is the label and its line alone, half the page wide: the

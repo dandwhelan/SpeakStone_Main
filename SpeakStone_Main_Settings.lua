@@ -774,18 +774,33 @@ local function BuildScreenPage(kit)
         { option = "speechHideOnTaxi", label = "Step aside on flight paths", tooltip = "The bar hides while you fly; the voice keeps playing.", keywords = "taxi hide" },
         { option = "speechFrameLocked", label = "Lock the bar in place", tooltip = "The bar can't be dragged by accident.", keywords = "move drag" })
     -- Small / Large (owner 2026-12-08: the smaller bar is the default; it was the trial switch until then).
+    local function PickBar(v)
+        SpeakStone_MainDB.speechBar = v
+        NotifySetting("speechBar")
+    end
     local rBarSize = MakeSegmentRow(p, "Speech bar", {
         { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and a few lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
         { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
-        { value = "scroll", label = "Scroll", w = 80, tooltip = "A parchment scroll between gold rods: words darken as they are read, with the clip's times below. Size below is for the large bar; TV / Sofa works here too." },
     }, function()
         local bar = SpeakStone_MainDB.speechBar
-        return (bar == "large" or bar == "scroll") and bar or "small"
-    end,
-       function(v)
-           SpeakStone_MainDB.speechBar = v
-           NotifySetting("speechBar")
-       end, nil, nil, "bar small large smaller trial scroll parchment")
+        if addon.SpeechLooks[bar] then return nil end
+        return bar == "large" and bar or "small"
+    end, PickBar, nil, nil, "bar small large smaller trial")
+    -- The drawn looks (SpeechLooks.lua), four to a row. The bar shows itself when one is picked.
+    local rBarLooks, looks = {}, {}
+    for i, key in ipairs(addon.SpeechLookOrder) do
+        local look = addon.SpeechLooks[key]
+        looks[#looks + 1] = { value = key, label = look.label, w = 88, tooltip = look.tooltip }
+        if #looks == 4 or i == #addon.SpeechLookOrder then
+            rBarLooks[#rBarLooks + 1] = MakeSegmentRow(p, #rBarLooks == 0 and "Drawn looks" or "", looks, function()
+                return SpeakStone_MainDB.speechBar
+            end, function(v)
+                PickBar(v)
+                if addon.SpeechFrameShowPreview then addon.SpeechFrameShowPreview() end
+            end, nil, nil, "speech bar look style parchment scroll")
+            looks = {}
+        end
+    end
 
     -- Subtitles
     local hSub = MakeHeader(p, "Subtitles")
@@ -850,6 +865,8 @@ local function BuildScreenPage(kit)
         rTitle, hStyle, rCards, rPreview, 10,
         { frame = hBar,        when = isBar, reveal = true },
         { frame = rBarSize,    when = isBar, reveal = true },
+        { frame = rBarLooks[1], when = isBar, reveal = true },
+        { frame = rBarLooks[2], when = isBar, reveal = true },
         { frame = rLayout,     when = isBar, reveal = true },
         { frame = rPortrait,   when = isBar, reveal = true },
         { frame = hFloat,      when = isFloat, reveal = true },
