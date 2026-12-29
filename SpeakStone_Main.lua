@@ -467,6 +467,9 @@ local defaultSettings = {
     muteGreetingOnClick = true,
     subtitleHighlight = true,
     subtitleRows = 2,
+    -- "bar", or "crawl": the Space crawl (SubtitleCrawl.lua), over a starry sky or straight over the world.
+    subtitleStyle = "bar",
+    subtitleCrawlStars = true,
     subtitleLocked = false,
     -- Compact four scrolling lines is the default (owner, 2026-11-22): stays
     -- compact and glides smoothly with the voice instead of growing a giant box.
@@ -550,7 +553,7 @@ local defaultSettings = {
 
 -- Saved only once the player picks something else, so putting everything back is taking them away.
 local UNSET_SETTINGS = { "speechScale", "speechTVScale", "speechTVSize", "speechTextSize", "speechTVTextSize", "speechLines",
-    "speechFramePos", "subtitlePos", "subtitleScale", "zoneLoreBannerPos", "speechBarBeforeFloat", "speechBarBeforeTV",
+    "speechFramePos", "subtitlePos", "subtitleCrawlPos", "subtitleScale", "zoneLoreBannerPos", "speechBarBeforeFloat", "speechBarBeforeTV",
     "speechHeadZoom", "controllerLayout", "controllerFocusButton", "settingsPage" }
 
 -- Every setting as on a new install. What the player has gathered (favourites, heard quests, found places, captures) stays.

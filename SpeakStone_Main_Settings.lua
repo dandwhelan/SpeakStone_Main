@@ -721,10 +721,12 @@ local function BuildScreenPage(kit)
     local isSub = function() return Modes.WalkAway() == "subtitles" end
     local isNone = function() return Modes.WalkAway() == "none" end
     local isFloat = function() return Modes.WalkAway() == "floating" end
+    local isCrawl = function() return isSub() and addon.SubtitlesCrawl() end
+    local isSubBar = function() return isSub() and not addon.SubtitlesCrawl() end
     local isBarOrFloat = function() return isBar() or isFloat() end
     -- What only the two plain bars have: the drawn looks bring their own shape and picture.
     local isPlain = function() return isBar() and not addon.SpeechLooks[SpeakStone_MainDB.speechBar] end
-    local hasColours = function() return isPlain() or isFloat() or isSub() end
+    local hasColours = function() return isPlain() or isFloat() or isSubBar() end
     local isLarge = function() return isPlain() and SpeakStone_MainDB.speechBar == "large" end
 
     -- Floating (the speech bar drawn see-through): how dark the soft shade behind the words is.
@@ -915,6 +917,21 @@ local function BuildScreenPage(kit)
 
     -- Subtitles
     local hSub = MakeHeader(p, "Subtitles")
+    local styles = {}
+    for i, style in ipairs(addon.SubtitleStyles) do
+        styles[i] = { value = style.key, label = style.label, w = 104, tooltip = style.tip }
+    end
+    local rSubStyle = MakeSegmentRow(p, "Style", styles,
+        function() return addon.SubtitlesCrawl() and "crawl" or "bar" end, function(v)
+        SpeakStone_MainDB.subtitleStyle = v
+        NotifySetting("subtitleStyle")
+        RelayoutActive()
+        -- A line being read changes to it by itself.
+        if not (addon.activeSound and addon.activeSound.isPlaying) then addon.PreviewSubtitles() end
+    end, nil, nil, "subtitles space crawl film star yellow scroll perspective")
+    local rSubStars = MakeCheckPair(p,
+        { option = "subtitleCrawlStars", label = "Starry sky behind the words", indent = true,
+          tooltip = "A patch of night sky with soft edges. Off: the words alone, with a dark outline, over the world." }, nil)
     local subRows = {}
     for n = 1, 4 do subRows[n] = { value = n, label = tostring(n), w = 34 } end
     local rSubRows = MakeSegmentRow(p, "Lines at a time", subRows, function() return addon.SubtitleRows() end, function(v)
@@ -976,12 +993,14 @@ local function BuildScreenPage(kit)
         { frame = rLines,      when = isBarOrFloat, reveal = true },
         { frame = rPortrait,   when = isPlain, reveal = true },
         { frame = rBarScroll,  when = isBarOrFloat, reveal = true },
-        { frame = rSubPreview, when = isSub, reveal = true },
+        { frame = rSubStyle,   when = isSub, reveal = true },
+        { frame = rSubStars,   when = isCrawl, reveal = true },
+        { frame = rSubPreview, when = isSubBar, reveal = true },
         { frame = rFontSize,   when = isSub, reveal = true },
-        { frame = rSubRows,    when = isSub, reveal = true },
-        { frame = rSubBack,    when = isSub, reveal = true },
-        { frame = rSubText,    when = isSub, reveal = true },
-        { frame = rSubChecks1, when = isSub, reveal = true },
+        { frame = rSubRows,    when = isSubBar, reveal = true },
+        { frame = rSubBack,    when = isSubBar, reveal = true },
+        { frame = rSubText,    when = isSubBar, reveal = true },
+        { frame = rSubChecks1, when = isSubBar, reveal = true },
         { frame = rSubChecks2, when = isSub, reveal = true },
         { frame = rSubPlace,   when = isSub, reveal = true },
         { frame = hFx,         when = isDrawn, reveal = true, gap = 10 },

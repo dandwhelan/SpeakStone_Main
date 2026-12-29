@@ -58,6 +58,7 @@ SpeechCards.lua
 SpeechPicker.lua
 Gamepad.lua
 Subtitles.lua
+SubtitleCrawl.lua
 DialogueSync.lua
 DialogueUIVoice.lua
 KalielsTracker.lua
