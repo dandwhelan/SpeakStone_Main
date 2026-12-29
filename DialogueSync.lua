@@ -71,6 +71,41 @@ local function Restore(s)
     end
 end
 
+-- The page was built again or added to: put back what is still ours, then bind afresh. A gossip reply is added UNDER
+-- the page already read (Dialogue UI's gossip history), in FontStrings that stay up, so letting go of them without
+-- their text left "The earthen are a syn" on screen for good (owner, 2026-12-25).
+local function LetGo(s)
+    if s.paras then
+        Restore(s)
+        s.paras = nil
+    end
+    s.lastIndex = nil
+end
+
+-- Greetings: the pages already read stay above the new one, and "Back" shows the same words a second time. Only the
+-- lowest copy is being read. `found` is top to bottom; working up from the bottom, each paragraph has to come before
+-- the one under it in the spoken text, and one that cannot is history.
+local function DropHistory(found, spoken)
+    local kept, limit = {}, #spoken + 1
+    for i = #found, 1, -1 do
+        local para = found[i]
+        local t = Norm(para.orig)
+        local pos, from = nil, 1
+        while true do
+            local at = spoken:find(t, from, true)
+            if not at or at >= limit then
+                break
+            end
+            pos, from = at, at + 1
+        end
+        if pos then
+            para.pos, limit = pos, pos
+            table.insert(kept, 1, para)
+        end
+    end
+    return kept
+end
+
 local function EndSync()
     local s = sync
     if not s then
@@ -98,6 +133,7 @@ local function Bind(sd)
     -- A clip whose narrator reads the stage directions (addon.ClipNarrated): their paragraphs are read too.
     local narrated = addon.ClipNarrated and addon.ClipNarrated(sd.soundFile, sd.text)
     local found, missed = {}, {}
+    local placed = true   -- every paragraph has a position on screen
     local wholeInner = spoken:match("^<(.*)>$")
     local wholePassage = wholeInner and not wholeInner:find("[<>]")
     for _, fs in ui.fontStringPool:EnumerateActive() do
@@ -122,8 +158,10 @@ local function Bind(sd)
                     words = addon.SubtitleWords(orig, narrated)
                 end
             end
+            local top = fs:GetTop()
+            placed = placed and top ~= nil
             found[#found + 1] = {
-                fs = fs, orig = orig, shown = orig, top = fs:GetTop() or 0, chars = #t, words = words,
+                fs = fs, orig = orig, shown = orig, top = top or 0, chars = #t, words = words,
             }
             -- Dark text means light paper (the parchment theme).
             local r, g, b = fs:GetTextColor()
@@ -132,6 +170,10 @@ local function Bind(sd)
             end
         end
     end
+    table.sort(found, function(a, b) return a.top > b.top end)
+    if sd.textType == "gossip" and placed then
+        found = DropHistory(found, spoken)
+    end
     local matched = 0
     for _, para in ipairs(found) do
         matched = matched + para.chars
@@ -139,7 +181,6 @@ local function Bind(sd)
     if #found == 0 or matched < MIN_MATCH * #spoken then
         return nil
     end
-    table.sort(found, function(a, b) return a.top > b.top end)
     -- Time against the WHOLE spoken text, not just the paragraphs found on
     -- screen (2026-11-16, owner saw the highlight drift in Forever 5.0.11).
     -- A paragraph Dialogue UI changed (quotes, spacing, the player's name)
@@ -169,7 +210,7 @@ local function Bind(sd)
     local cursor = 1
     for _, para in ipairs(found) do
         local t = Norm(para.orig)
-        local pos = spoken:find(t, cursor, true) or spoken:find(t, 1, true)
+        local pos = para.pos or spoken:find(t, cursor, true) or spoken:find(t, 1, true)
         para.a = WordsBefore(pos) + 1
         para.b = para.a + #para.words - 1
         cursor = pos + #t
@@ -183,7 +224,8 @@ end
 
 local function Draw(s, index, share)
     local db = DB()
-    local typeOut = db.subtitleTypeOut ~= false
+    -- A chat reply that waited its turn (queueGossipReplies) has been on screen whole: lit as it is read, not blanked.
+    local typeOut = db.subtitleTypeOut ~= false and not s.sd.waitedTurn
     local highlight = db.subtitleHighlight ~= false
     local fade = db.fadeOtherParagraphs ~= false
     local partial = typeOut and share and math.floor(share * 32) or -1
@@ -261,7 +303,11 @@ local function Follow(s, index)
             local top, bottom = ui.ContentFrame:GetTop(), para.fs:GetBottom()
             if top and bottom then
                 local target = math.min(range, (top - bottom) - ui.scrollViewHeight)
-                if target > (s.scrolledTo or 0) then
+                -- Never back up either: Dialogue UI puts a gossip reply at the top of the window with the old page
+                -- scrolled away above it, and going to where the reply's end just fits brought the old page back
+                -- (owner, 2026-12-25).
+                local at = tonumber(ui.ScrollFrame.scrollTarget) or 0
+                if target > math.max(s.scrolledTo or 0, at) then
                     s.scrolledTo = target
                     pcall(ui.ScrollTo, ui, target)
                 end
@@ -294,9 +340,7 @@ local function Tick()
     -- A page rebuilt under us is no longer ours.
     for _, para in ipairs(s.paras) do
         if #para.words > 0 and para.fs:GetText() ~= para.shown then
-            Undim(s.paras)
-            s.paras = nil
-            s.lastIndex = nil
+            LetGo(s)
             return
         end
     end
@@ -336,7 +380,7 @@ local function Tick()
         local elapsed = math.max(0, GetTime() - sd.startedAt)
         index = elapsed >= duration and #s.words or addon.SubtitleWordAt(s.times, elapsed + LEAD)
         if elapsed < duration and addon.SubtitleLetterShare then
-            share = addon.SubtitleLetterShare(s.times, index, elapsed + LEAD, duration)
+            share = addon.SubtitleLetterShare(s.times, index, elapsed + LEAD, duration, s.words[index])
         end
     end
     Draw(s, index, share)
@@ -368,6 +412,10 @@ end
 -- The playback code has a quest line it is about to read: blank its words now.
 function addon.QuestTextSyncExpect(sd)
     if sd and sd.duration and sd.duration > 0 then
+        -- Spoken Quests reads this page itself and marks its words: they must be there to find (SpokenBridge.lua).
+        if addon.SpokenBridge and addon.SpokenBridge.SpokenWillRead and addon.SpokenBridge.SpokenWillRead(sd) then
+            return EndSync()
+        end
         StartSync(sd, true)
     end
 end
@@ -396,8 +444,7 @@ function addon.QuestTextSyncHook()
             addon.dialogueSyncHooked = true
             hooksecurefunc(ui, name, function()
                 if sync then
-                    Undim(sync.paras)
-                    sync.paras = nil
+                    LetGo(sync)
                     Tick()
                 end
             end)

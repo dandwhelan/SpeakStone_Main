@@ -99,10 +99,13 @@ function addon.ZoneLorePlay(entry)
     local file, path, duration = addon.ZoneLoreClip(entry)
     if not path then return false end
     addon.ZoneLoreMarkHeard(entry)
+    local face, faceCoords
+    if addon.LoreFaceFor then face, faceCoords = addon.LoreFaceFor(entry) end
     addon.ReplaySound({
         questID = ClipBase(entry), textType = "lore",
         soundFile = file, soundPath = path, duration = duration,
         npcName = NARRATOR, title = entry.title, text = entry.text,
+        loreFace = face, loreFaceCoords = faceCoords, loreMap = entry.map,
     })
     return true
 end
@@ -136,9 +139,9 @@ local function PaintBanner()
     banner.title:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
     banner.text:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
     if addon.ThemeShadow then
-        addon.ThemeShadow(banner.kicker)
-        addon.ThemeShadow(banner.title)
-        addon.ThemeShadow(banner.text)
+        addon.ThemeShadow(banner.kicker, addon.Theme())
+        addon.ThemeShadow(banner.title, addon.Theme())
+        addon.ThemeShadow(banner.text, addon.Theme())
     end
 end
 

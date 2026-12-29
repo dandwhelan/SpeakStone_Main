@@ -697,10 +697,11 @@ local function PartLabel(short)
     return nil
 end
 
--- Rows for the Voice packs tab: { label, parts = { { label, installed, clips } }, have, total, clips }, in
--- expansion order, and the totals. A family with no pack installed at all (WoW Forever on a retail install) is
+-- Rows for the Voice packs tab: { label, parts = { { label, name, installed, off, clips } }, have, total, clips }, in
+-- expansion order, and the totals. off: installed, but switched off in the game's AddOns list (it counts as had). A family with no pack installed at all (WoW Forever on a retail install) is
 -- left out; the retail family is always there, so a missing pack shows as missing.
 function addon.GuidePackRows(installedPacks)
+    local PackOff = addon.PackOff or function() return false end
     local installed = {}
     for _, pack in ipairs(installedPacks or {}) do installed[pack.name] = pack.clips or 0 end
     local rows, byLabel, seen = {}, {}, {}
@@ -727,12 +728,11 @@ function addon.GuidePackRows(installedPacks)
                 local clips = installed[name]
                 local part = PartLabel(short)
                 if part == row.label or (part and addon.IS_FOREVER) then part = nil end
-                row.parts[#row.parts + 1] = { label = part, installed = clips ~= nil, clips = clips or 0 }
+                local off = clips == nil and PackOff(name)
+                row.parts[#row.parts + 1] = { label = part, name = name, installed = clips ~= nil, off = off, clips = clips or 0 }
                 row.total = row.total + 1
-                if clips then
-                    row.have = row.have + 1
-                    row.clips = row.clips + clips
-                end
+                row.have = row.have + ((clips or off) and 1 or 0)
+                row.clips = row.clips + (clips or 0)
             end
             -- An optional extra (the Lore pack): listed as missing (optional), never counted in "N of M installed".
             for _, short in ipairs(family.optional or {}) do
@@ -741,7 +741,8 @@ function addon.GuidePackRows(installedPacks)
                 local row = Row(ExpansionOf(name))
                 local clips = installed[name]
                 row.optional = true
-                row.parts[#row.parts + 1] = { installed = clips ~= nil, clips = clips or 0 }
+                row.parts[#row.parts + 1] = { name = name, installed = clips ~= nil,
+                    off = clips == nil and PackOff(name), clips = clips or 0 }
                 row.clips = row.clips + (clips or 0)
             end
         end
@@ -749,7 +750,7 @@ function addon.GuidePackRows(installedPacks)
     for name, clips in pairs(installed) do
         if not seen[name] and name ~= "SpeakStone_Main" then
             local row = Row("Other packs")
-            row.parts[#row.parts + 1] = { label = name:gsub("^SpeakStone_", ""), installed = true, clips = clips }
+            row.parts[#row.parts + 1] = { label = name:gsub("^SpeakStone_", ""), name = name, installed = true, clips = clips }
             row.total, row.have, row.clips = row.total + 1, row.have + 1, row.clips + clips
         end
     end
@@ -860,7 +861,7 @@ local SEARCH_HINTS = {
 local function BuildUI()
     local frame = addon.UIK.Window("SpeakStoneAudioLibraryUI", WINDOW_W, WINDOW_H, "SpeakStone Journal")
     tinsert(UISpecialFrames, "SpeakStoneAudioLibraryUI")
-    local function Colours() return addon.Theme().ui end
+    local function Colours() return addon.MenuTheme().ui end
 
     -- Sections: the Journal's rail (Journal.lua), a column inside the window's left edge, picks them. The buttons across
     -- the top are kept, hidden, as the fallback when the rail is not there (a harness, an old Journal.lua).
@@ -1182,11 +1183,73 @@ local function BuildUI()
         row.parts = Text(row, "GameFontNormalSmall", 380)
         row.parts:SetPoint("LEFT", row, "LEFT", 270, 0)
         row.parts:SetJustifyV("MIDDLE")
-        row.count = Text(row, "GameFontNormalSmall", 150, "RIGHT")
+        row.count = Text(row, "GameFontNormalSmall", 110, "RIGHT")
         row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         row.count:SetJustifyV("MIDDLE")
+        row.played = Text(row, "GameFontNormalSmall", 150)
+        row.played:SetPoint("LEFT", row, "LEFT", 565, 0)
+        row.played:SetJustifyV("MIDDLE")
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", function(self)
+            if not (GameTooltip and self.data) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:SetText(self.data.label)
+            local on, off = false, false
+            for _, part in ipairs(self.data.parts) do
+                local named = part.label and (part.label .. ": ") or ""
+                if part.installed then
+                    on = true
+                    local ago, idle = addon.PackIdle(part.name)
+                    local text = named .. (ago and ("last played " .. addon.AgoText(ago)) or "not played yet")
+                    if idle then GameTooltip:AddLine(text, 1, 0.42, 0.37) else GameTooltip:AddLine(text, 1, 1, 1) end
+                else
+                    off = off or part.off
+                    GameTooltip:AddLine(named .. (part.off and "switched off" or "not installed"), 0.7, 0.7, 0.7)
+                end
+            end
+            if on and self.idle then
+                GameTooltip:AddLine("Not using it for now? Switch it off in the game's AddOns list (Esc > AddOns) to save a "
+                    .. "little memory. Its lines stay silent until you switch it back on.", 1, 0.82, 0, true)
+                GameTooltip:AddLine("Uninstalling it also makes the game start and close a little faster.", 1, 0.82, 0, true)
+            elseif off then
+                GameTooltip:AddLine("Its lines stay silent until you switch it back on in the game's AddOns list "
+                    .. "(Esc > AddOns).", 1, 0.82, 0, true)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         packsView.rows[i] = row
     end
+    -- When each last played, on its own so it can follow the clock without counting every clip again.
+    function packsView:PaintPlayed()
+        if not addon.PackIdle then return end
+        local ui, light = Colours(), addon.MenuTheme().light
+        for _, row in ipairs(self.rows) do
+            local best, idle, on = nil, true, false
+            for _, part in ipairs(row.data and row.data.parts or {}) do
+                if part.installed then
+                    local ago, long = addon.PackIdle(part.name)
+                    on, idle = true, idle and long
+                    if ago and (not best or ago < best) then best = ago end
+                end
+            end
+            row.idle = on and idle
+            row.played:SetText(not on and "" or best and ("Played " .. addon.AgoText(best)) or "Not played yet")
+            if row.idle then
+                if light then row.played:SetTextColor(0.63, 0.17, 0.13) else row.played:SetTextColor(1, 0.42, 0.37) end
+            else
+                row.played:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
+            end
+            addon.ThemeShadow(row.played)
+        end
+    end
+    packsView:SetScript("OnUpdate", function(self, elapsed)   -- only while the page is open
+        self.since = (self.since or 0) + elapsed
+        if self.since >= 5 then
+            self.since = 0
+            self:PaintPlayed()
+        end
+    end)
     packsView.linkLabel = Text(packsView, "GameFontNormalSmall", 600)
     packsView.linkLabel:SetPoint("BOTTOMLEFT", packsView, "BOTTOMLEFT", 20, 46)
     packsView.linkLabel:SetText("Get the missing packs on CurseForge (Ctrl+C to copy the address):")
@@ -1206,13 +1269,15 @@ local function BuildUI()
         local rows, have, total, clips = addon.GuidePackRows(installed)
         packsView.bg:SetColorTexture(ui.inset[1], ui.inset[2], ui.inset[3], ui.inset[4])
         packsView.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 0.6)
-        local good = addon.Theme().light and "|cff1b6b2a" or "|cff4fd16f"
-        local bad = addon.Theme().light and "|cffa02b20" or "|cffff6b5e"
+        local good = addon.MenuTheme().light and "|cff1b6b2a" or "|cff4fd16f"
+        local bad = addon.MenuTheme().light and "|cffa02b20" or "|cffff6b5e"
+        local quiet = string.format("|cff%02x%02x%02x", ui.dim[1] * 255, ui.dim[2] * 255, ui.dim[3] * 255)
         packsView.summary:SetText(string.format("%d of %d voice packs installed  \194\183  %s clips",
             have, total, Thousands(clips)))
         packsView.summary:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
-        packsView.hint:SetText(have == total and "Every pack is installed. Check CurseForge now and then for updates."
+        packsView.hint:SetText((have == total and "Every pack is installed. Check CurseForge now and then for updates."
             or "A tick means every part of that expansion's audio is installed; a cross means none of it is.")
+            .. " Red: it has played nothing for 30 minutes.")
         packsView.hint:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
         packsView.linkLabel:SetText((have == total and "Every SpeakStone pack on CurseForge" or "Get the missing packs on CurseForge")
             .. " (Ctrl+C to copy the address):")
@@ -1230,6 +1295,7 @@ local function BuildUI()
         for _, fs in ipairs({ packsView.summary, packsView.hint }) do addon.ThemeShadow(fs) end
         for i, row in ipairs(packsView.rows) do
             local data = rows[i]
+            row.data = data
             if not data then
                 row:Hide()
             else
@@ -1242,23 +1308,27 @@ local function BuildUI()
                 else
                     row.stripe:SetColorTexture(0, 0, 0, 0)
                 end
-                local all, none = data.have == data.total, data.have == 0
+                local all, none, anyOff = data.have == data.total, data.have == 0, false
+                for _, part in ipairs(data.parts) do anyOff = anyOff or part.off end
                 local extra = data.optional and data.parts[1] and data.parts[1].installed
-                row.icon:SetTexture(data.optional and (extra and TICK or CROSS) or all and TICK or (none and CROSS or PARTIAL))
+                row.icon:SetTexture(anyOff and PARTIAL or data.optional and (extra and TICK or CROSS) or all and TICK
+                    or (none and CROSS or PARTIAL))
                 row.name:SetText(data.label)
                 row.name:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
                 local parts = {}
                 if data.optional then
                     -- Optional: missing, and what it adds.
-                    parts[1] = extra and (good .. "Installed|r")
+                    parts[1] = anyOff and (quiet .. "Switched off|r") or extra and (good .. "Installed|r")
                         or (bad .. "Missing (optional): stories of zones, areas, dungeons and bosses|r")
                 elseif #data.parts > 1 or (data.parts[1] and data.parts[1].label) then
                     for _, part in ipairs(data.parts) do
                         local name = part.label or "Installed"
-                        parts[#parts + 1] = part.installed and (good .. name .. "|r") or (bad .. name .. " (missing)|r")
+                        parts[#parts + 1] = part.installed and (good .. name .. "|r")
+                            or part.off and (quiet .. name .. " (off)|r") or (bad .. name .. " (missing)|r")
                     end
                 else
-                    parts[1] = all and (good .. "Installed|r") or (bad .. "Not installed|r")
+                    parts[1] = anyOff and (quiet .. "Switched off|r") or all and (good .. "Installed|r")
+                        or (bad .. "Not installed|r")
                 end
                 row.parts:SetText(table.concat(parts, "   "))
                 row.count:SetText(data.clips > 0 and (Thousands(data.clips) .. " clips") or "")
@@ -1266,6 +1336,7 @@ local function BuildUI()
                 for _, fs in ipairs({ row.name, row.parts, row.count }) do addon.ThemeShadow(fs) end
             end
         end
+        packsView:PaintPlayed()
     end
 
     -- Reading along: while the clip for the text on the page plays, the word being spoken is lit.
@@ -1301,7 +1372,7 @@ local function BuildUI()
         local litKey = index .. (span and (":" .. span[1]) or "")
         if target.lastIndex ~= litKey then
             target.lastIndex = litKey
-            local light = target.light or addon.ThemeIsLight()
+            local light = target.light or addon.MenuTheme().light
             target.fs:SetText(Lit(target.plain, target.tokens, target.spoken, index,
                 addon.HighlightCode(light), span, addon.FadeCode and addon.FadeCode(light)))
             -- Long text: keep the place in view.
@@ -1391,8 +1462,8 @@ local function BuildUI()
             end
         end)
         button:SetPoint("TOPLEFT", qv, "TOPLEFT", 20 + (i - 1) * 112, -132)
-        local path = button.label:GetFont()
-        button.label:SetFont(path, 30, "OUTLINE")
+        button.label.ssOwnType = true
+        button.label:SetFont((GameFontHighlight:GetFont()), 30, "OUTLINE")
         button.glyph = part[2]
         button.kind = part[1]
         button.caption = Text(qv, "GameFontNormalSmall", 96, "CENTER")
@@ -1441,7 +1512,8 @@ local function BuildUI()
     local activeDebugSound = nil
     -- A clip player with :Stop() (addon.PlayClip: chunked clips play all their chunks). The plain fallback is for a
     -- load without SpeakStone_Main.lua (headless tests).
-    local function PlayClip(path, channel, fromSeconds)
+    local function PlayClip(path, fromSeconds)
+        local channel = addon.VoiceChannel and addon.VoiceChannel() or "Master"
         if addon.PlayClip then
             return addon.PlayClip(path, channel, fromSeconds)
         end
@@ -1788,7 +1860,7 @@ local function BuildUI()
         end
         if self.pausedAt then
             local at = self.pausedAt
-            local player = PlayClip(self.playFile, "Dialog", at)
+            local player = PlayClip(self.playFile, at)
             if not player then
                 self:StopAudio()
                 return
@@ -1957,7 +2029,7 @@ local function BuildUI()
     function frame:RefreshBook()
         if not view.book then return end
         local book, idx = view.book, view.index
-        local light = addon.ThemeIsLight ~= nil and addon.ThemeIsLight() == true
+        local light = addon.MenuTheme().light
         parchment:SetShown(not light)
         edge:SetShown(not light)
         local name = BookName(book.base)
@@ -2081,7 +2153,7 @@ local function BuildUI()
             print("SpeakStone Journal: page " .. index .. " of '" .. BookName(book.base) .. "' not found")
             return false
         end
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if not player then return false end
         if addon.NoteRecent then addon.NoteRecent("b:" .. book.base) end
         activeDebugSound = player
@@ -2126,10 +2198,7 @@ local function BuildUI()
     function frame:PlaySpecificAudio(questID, audioType)
         self:StopAudio()
         -- Narration running behind the window would otherwise play over the
-        -- preview -- and with "silence Blizzard's own voice lines" on it is
-        -- holding Sound_DialogVolume at zero, which is the channel the
-        -- preview plays on, so the preview was silent for as long as the
-        -- narration lasted.
+        -- preview.
         if addon.StopCurrentSound then
             addon.StopCurrentSound()
         end
@@ -2145,7 +2214,7 @@ local function BuildUI()
             return
         end
 
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if player then
             activeDebugSound = player
             if addon.NoteRecent then addon.NoteRecent("q:" .. questID) end
@@ -2179,7 +2248,7 @@ local function BuildUI()
             return
         end
 
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if player then
             activeDebugSound = player
             if addon.NoteRecent then addon.NoteRecent("g:" .. npcID .. ":" .. variant) end
@@ -2205,7 +2274,7 @@ local function BuildUI()
             soundPath, length = path, duration
         end
         if not soundPath then return false end
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if not player then return false end
         activeDebugSound = player
         self.playKey, self.playStarted, self.playDuration = "l:" .. entry.clip, GetTime(), tonumber(length)
@@ -2559,7 +2628,7 @@ local function BuildUI()
                     button.length:SetShown(has and true or false)
                     if has then
                         local playing = activePlayingQuestID == entry.id and activePlayingType == button.kind
-                        button:SetText((playing and "|cff00ff00" or addon.Theme().titleCode) .. button.glyph .. "|r")
+                        button:SetText((playing and "|cff00ff00" or addon.MenuTheme().titleCode) .. button.glyph .. "|r")
                         Ink(button.caption, ui.text)
                         local len = self:GetAudioDuration(entry.id, button.kind)
                         button.length:SetText(len and string.format("%.1fs", len) or "")
@@ -2575,9 +2644,8 @@ local function BuildUI()
                     button:SetSelected(button.kind == passage)
                 end
                 local plain = LiveText(addon.QuestTextFor and addon.QuestTextFor(entry.id, passage))
-                if not (addon.ApplyReadingFont and addon.ApplyReadingFont(qv.text, 16, "")) then
-                    qv.text:SetFontObject("QuestFont")
-                end
+                qv.text.ssOwnType = addon.ApplyReadingFont and addon.ApplyReadingFont(qv.text, 16, "")
+                if not qv.text.ssOwnType then (addon.MenuFont or qv.text.SetFontObject)(qv.text, "QuestFont") end
                 qv.text:SetText(plain or "(The words of this part are not on file.)")
                 qv.text:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
                 addon.ThemeShadow(qv.text)
@@ -2604,9 +2672,8 @@ local function BuildUI()
                 for line, variant in pairs(SpeakStone_GossipTexts and SpeakStone_GossipTexts[entry.npcID] or {}) do
                     if variant == entry.variant then text = line break end
                 end
-                if not (addon.ApplyReadingFont and addon.ApplyReadingFont(gv.text, 16, "")) then
-                    gv.text:SetFontObject("QuestFont")
-                end
+                gv.text.ssOwnType = addon.ApplyReadingFont and addon.ApplyReadingFont(gv.text, 16, "")
+                if not gv.text.ssOwnType then (addon.MenuFont or gv.text.SetFontObject)(gv.text, "QuestFont") end
                 gv.text:SetText(text or "(The words of this line are not on file.)")
                 if text and not text:find("|", 1, true) then
                     self.readTarget = { fs = gv.text, plain = text, key = "g:" .. entry.npcID .. ":" .. entry.variant, ink = ui.text }

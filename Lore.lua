@@ -387,6 +387,24 @@ function addon.LorePlateFor(entry)
     return nil
 end
 
+-- A story's picture for a small round frame (Spoken's portrait; owner 2026-12-28: "no art?"): file, texcoords. Its round
+-- picture, else the middle square of its loading screen or painting. nil when the game has none.
+function addon.LoreFaceFor(entry)
+    local ring, crop, wide, aspect, centre = addon.LoreArtFor(entry)
+    if ring then return ring, crop end
+    local plate = wide and addon.LoreScreenPlate(wide, aspect, centre) or addon.LorePlateFor(entry)
+    if not (plate and plate.file) then return nil end
+    local l, r, t, b = unpack(plate.coords)
+    if plate.aspect > 1 then
+        local mid, half = (l + r) / 2, (r - l) / plate.aspect / 2
+        l, r = mid - half, mid + half
+    else
+        local mid, half = (t + b) / 2, (b - t) * plate.aspect / 2
+        t, b = mid - half, mid + half
+    end
+    return plate.file, { l, r, t, b }
+end
+
 local LORE_KIND = { zone = "Zone", area = "Area", dungeon = "Dungeon", boss = "Boss" }
 local function LoreWhere(entry)
     local where = entry.parent and entry.parent.title or entry.group
@@ -403,6 +421,7 @@ function addon.LorePlay(entry, notFound)      -- notFound: a test play, not coun
     toldAt[entry.clip] = GetTime and GetTime() or 0
     local ring, ringCoords, wide, wideAspect, wideCentre = addon.LoreArtFor(entry)
     local plate = addon.LorePlateFor(entry)
+    local face, faceCoords = addon.LoreFaceFor(entry)
     if plate then ring, ringCoords, wide = nil, nil, nil end
     addon.ReplaySound({
         questID = entry.clip, textType = "lore", soundFile = file, soundPath = path, duration = duration,
@@ -413,7 +432,8 @@ function addon.LorePlay(entry, notFound)      -- notFound: a test play, not coun
         loreWhere = LoreWhere(entry),
         loreBanner = wide, loreBannerAspect = wideAspect, loreBannerCentre = wideCentre,
         portraitArt = (not wide) and ring or nil, portraitCoords = (not wide) and ringCoords or nil,
-        lorePlate = plate,
+        lorePlate = plate, loreDelve = entry.delve or entry.parent and entry.parent.delve or nil,
+        loreFace = face, loreFaceCoords = faceCoords, loreMap = entry.map,      -- for Spoken's window (SpokenBridge.lua)
     })
     return true
 end

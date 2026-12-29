@@ -16,9 +16,10 @@ local addonName, addon = ...
 -- passed on from addon.SpeechFrameNotify.
 
 local GOLD = "|cfff0c94a"
+local DEEP_RED = "|cffb01e1e"
 -- The colour of the word being read. "auto" is gold, and deep red where the
 -- text sits on light paper (Dialogue UI's parchment theme), where gold is
--- hard to read.
+-- hard to read. So is "gold" (owner, 2026-12-29: "make it red", "dark red").
 local HIGHLIGHT_COLOURS = {
     { key = "auto", label = "Automatic", rgb = { 0.94, 0.79, 0.29 } },
     { key = "gold", label = "Gold", code = GOLD, rgb = { 0.94, 0.79, 0.29 } },
@@ -26,7 +27,7 @@ local HIGHLIGHT_COLOURS = {
     { key = "cyan", label = "Cyan", code = "|cff5fe0ff", rgb = { 0.37, 0.88, 1 } },
     { key = "green", label = "Green", code = "|cff7dff7d", rgb = { 0.49, 1, 0.49 } },
     { key = "pink", label = "Pink", code = "|cffff7ab8", rgb = { 1, 0.48, 0.72 } },
-    { key = "red", label = "Deep red", code = "|cffb01e1e", rgb = { 0.69, 0.12, 0.12 } },
+    { key = "red", label = "Deep red", code = DEEP_RED, rgb = { 0.69, 0.12, 0.12 } },
 }
 addon.HighlightColours = HIGHLIGHT_COLOURS
 
@@ -96,6 +97,7 @@ end
 local UPDATE_INTERVAL = 0.05
 local LEAD = 0.12              -- seconds the typing runs ahead of the voice
 local LINGER_SECONDS = 1.5
+local CRAWL_LINGER = 4         -- the last words drift off
 local WIDTH = 720
 local LINE_SPACING = 3
 local DEFAULT_FONT_SIZE = 18
@@ -104,6 +106,7 @@ local MIN_SCALE, MAX_SCALE = 0.6, 2.0
 local DEFAULT_POS = { 0, 150 }  -- x from the screen's middle, y from its foot
 
 local frame, driver, current, lingerUntil
+local dock, dockStyle          -- the picture in the setup it stands in (UIK.BarStage), and the style shown there
 
 local function DB()
     return SpeakStone_MainDB or {}
@@ -167,7 +170,10 @@ end
 -- Letter by letter (typeOutLetters, on by default; player request 2026-12-04: "type out by letters instead of the
 -- whole words"). How far into word `index` the voice is at `elapsed`, 0..1: the share of the time between its start
 -- and the next word's (the clip's end for the last word). Nil when letters are off, so the word shows whole.
-function addon.SubtitleLetterShare(times, index, elapsed, duration)
+-- word: the word itself. The time to the next word can hold a pause (a sentence's end), and the letters must not be
+-- spread over that: they are done by the time a slow reader has said it.
+local SAY_AT_LEAST, SAY_A_LETTER = 0.15, 0.09
+function addon.SubtitleLetterShare(times, index, elapsed, duration, word)
     if not times or not index or index < 1 or (SpeakStone_MainDB and SpeakStone_MainDB.typeOutLetters == false) then
         return nil
     end
@@ -175,6 +181,9 @@ function addon.SubtitleLetterShare(times, index, elapsed, duration)
     local to = times[index + 1] or duration
     if not from or not to or to <= from then
         return nil
+    end
+    if word then
+        to = math.min(to, from + SAY_AT_LEAST + SAY_A_LETTER * #word)
     end
     return math.max(0, math.min(1, (elapsed - from) / (to - from)))
 end
@@ -316,15 +325,90 @@ function addon.SubtitleWordTimesAnchored(words, starts, marks, duration)
     return times
 end
 
--- Word start times for a clip: the pack's sentence timings anchor them when they fit this text and clip (and then
--- `starts`, the first word of each sentence, comes back too); otherwise the plain estimate and no starts. Every place
+-- Word start times as measured from the recording (tools/word_timings.py; the third return of SentenceTimesFor). One
+-- character a word: the time since the word before it, in twentieths of a second, "!" = 0 and on through ASCII without
+-- digits, the double quote, the comma and the backslash. The last one, "~", adds its time and names no word. A comma ends
+-- a sentence. The text on screen can have a word more or less than the voiced one (a name of two words): that sentence
+-- alone goes by the weights, between its own measured start and the next one's. Nil when the two do not fit.
+local STEP, STEPS, LONGEST = 0.05, {}, 0
+for byte = 33, 126 do
+    local ch = string.char(byte)
+    if not ch:find('[%d",\\]') then
+        STEPS[byte] = LONGEST
+        LONGEST = LONGEST + 1
+    end
+end
+LONGEST = LONGEST - 1
+
+function addon.SubtitleWordTimesHeard(words, starts, code, duration)
+    if type(code) ~= "string" or #words == 0 then
+        return nil
+    end
+    local said, all, at = { {} }, {}, 0
+    for i = 1, #code do
+        local byte = code:byte(i)
+        if byte == 44 then
+            said[#said + 1] = {}
+        else
+            local step = STEPS[byte]
+            if not step then
+                return nil
+            end
+            at = at + step
+            if step < LONGEST then
+                local sentence = said[#said]
+                sentence[#sentence + 1] = at * STEP
+                all[#all + 1] = at * STEP
+            end
+        end
+    end
+    if #all == 0 or all[#all] > duration + STEP then
+        return nil
+    end
+    if #all == #words then
+        return all
+    end
+    if #said ~= #starts then
+        return nil
+    end
+    local times = {}
+    for s, first in ipairs(starts) do
+        local last = (starts[s + 1] or (#words + 1)) - 1
+        local heard = said[s]
+        if #heard == last - first + 1 then
+            for i = first, last do
+                times[i] = heard[i - first + 1]
+            end
+        else
+            local from = heard[1] or times[first - 1] or 0
+            local to = said[s + 1] and said[s + 1][1] or duration
+            local total, sum = 0, 0
+            for i = first, last do
+                total = total + Weight(words[i])
+            end
+            for i = first, last do
+                times[i] = from + sum / total * math.max(0, to - from)
+                sum = sum + Weight(words[i])
+            end
+        end
+    end
+    return times
+end
+
+-- Word start times for a clip: measured ones when the pack has them (above), else the pack's sentence timings anchor the
+-- estimate when they fit this text and clip (and with either, `starts`, the first word of each sentence, comes back too);
+-- otherwise the plain estimate and no starts. Every place
 -- that follows the voice through the words uses this, so they all light the same sentence.
 function addon.SubtitleTiming(words, duration, soundFile)
     local times = addon.SubtitleWordTimes(words, duration)
     if duration and duration > 0 and addon.SentenceTimesFor and type(soundFile) == "string" then
-        local ok, marks = pcall(addon.SentenceTimesFor, soundFile:match("[^/\\]+$") or soundFile)
+        local ok, marks, _, code = pcall(addon.SentenceTimesFor, soundFile:match("[^/\\]+$") or soundFile)
         if ok and marks then
             local starts = addon.SubtitleSentences(words)
+            local heard = code and addon.SubtitleWordTimesHeard(words, starts, code, duration)
+            if heard then
+                return heard, #starts > 1 and starts or nil
+            end
             if addon.SubtitleMarksFit(marks, #starts, duration) then
                 return addon.SubtitleWordTimesAnchored(words, starts, marks, duration), starts
             end
@@ -356,11 +440,11 @@ function addon.HighlightCode(onLightBackground)
         end
     end
     for _, colour in ipairs(HIGHLIGHT_COLOURS) do
-        if colour.key == key and colour.code then
+        if colour.key == key and colour.code and colour.code ~= GOLD then
             return colour.code
         end
     end
-    return onLightBackground and "|cffb01e1e" or GOLD
+    return onLightBackground and DEEP_RED or GOLD
 end
 
 -- The colour the text not being read fades to (fadeOtherParagraphs), on a light or a dark background; nil
@@ -375,7 +459,7 @@ function addon.FadeCode(onLightBackground)
 end
 
 -- Format a word for display: narrated <stage directions> show wrapped in *...* rather than raw <...>.
-local function FormatStageWord(word, inDirection)
+function addon.SubtitleStageWord(word, inDirection)
     local isNarr = inDirection
     local out = word
     if out:sub(1, 1) == "<" then
@@ -409,7 +493,7 @@ function addon.SubtitleRender(words, index, typeOut, highlight, code, span, dimC
             break
         end
         local word, isNarr
-        word, isNarr, inDirection = FormatStageWord(words[k], inDirection)
+        word, isNarr, inDirection = addon.SubtitleStageWord(words[k], inDirection)
         if typeOut and share and k == index then
             word = addon.SubtitlePartialWord(word, share)
         end
@@ -446,17 +530,63 @@ local function FontSize()
     return math.max(12, math.min(40, tonumber(DB().subtitleFontSize) or DEFAULT_FONT_SIZE))
 end
 
+addon.SubtitleFontSize = FontSize
+
+-- The Space crawl (SubtitleCrawl.lua) instead of the bar.
+local function Crawling()
+    return (dock and dockStyle or DB().subtitleStyle) == "crawl"
+end
+
+-- Which the player picked, whatever the setup's picture shows.
+function addon.SubtitlesCrawl()
+    return DB().subtitleStyle == "crawl"
+end
+
+-- What the words are drawn in.
+local function WordsFrame()
+    return Crawling() and frame.crawl or frame.clip
+end
+
 -- The distance from one row to the next, measured from the font in use (a
 -- font with tall letters takes more than its size), once ApplyFont has run.
 local function LineHeight()
     return (frame and frame.linePitch) or (FontSize() + LINE_SPACING)
 end
 
+-- Each style keeps its own place: the bar low on the screen, the crawl up in the sky.
+local function PosKey()
+    return Crawling() and "subtitleCrawlPos" or "subtitlePos"
+end
+
+local function Position()
+    local pos = DB()[PosKey()]
+    if pos then return pos end
+    if Crawling() then return { 0, UIParent:GetHeight() - addon.CRAWL_HEIGHT * Scale() - 50 } end
+    return DEFAULT_POS
+end
+
+-- In the picture: in its middle with its sky, as big as it fits and never bigger than full size. Where the size is picked
+-- (trueSize) every size is drawn in proportion, with room left for the biggest of the setup's sizes.
+local function FitDock()
+    local sky = Crawling() and addon.CRAWL_SKY or { side = 0, top = 0, foot = 0 }
+    local fit = math.min((dock:GetWidth() - 8) / (frame:GetWidth() + 2 * sky.side),
+        (dock:GetHeight() - 8) / (frame:GetHeight() + sky.top + sky.foot))
+    local own = dock.trueSize and Scale() or 1
+    local most = dock.trueSize and math.max(1.5, own) or 1
+    frame:SetScale(math.max(0.1, own * math.min(Crawling() and 9 or 1, fit / most)))
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", dock, "CENTER", 0, (sky.foot - sky.top) / 2)
+end
+
 local function ApplyPosition()
     if not frame then
         return
     end
-    local pos = DB().subtitlePos or DEFAULT_POS
+    if dock then
+        FitDock()
+        return
+    end
+    local pos = Position()
     local scale = Scale()
     frame:SetScale(scale)
     frame:ClearAllPoints()
@@ -467,9 +597,15 @@ local function ApplyRows()
     if not frame then
         return
     end
+    if Crawling() then
+        frame:SetSize(addon.CrawlWidth(), addon.CRAWL_HEIGHT)
+        return
+    end
+    frame:SetWidth(WIDTH)
     local rows = Rows()
     frame.clip:SetHeight(LineHeight() * rows)
     frame:SetHeight(frame.headerHeight + LineHeight() * rows + 22)
+    if dock then ApplyPosition() end
 end
 
 local function ApplyLock()
@@ -478,8 +614,10 @@ local function ApplyLock()
     end
     -- Locked: the bar does not catch the mouse at all, so it never gets in the
     -- way of clicking the world under it.
-    frame:EnableMouse(not DB().subtitleLocked)
-    frame:EnableMouseWheel(not DB().subtitleLocked)
+    -- Nor does a sample of the crawl, which stands over the settings window.
+    local catches = not DB().subtitleLocked and not frame.sample and not dock
+    frame:EnableMouse(catches)
+    frame:EnableMouseWheel(catches)
 end
 
 -- Where the bar sits, in screen units from the middle (x) and the foot (y),
@@ -496,7 +634,7 @@ local function SavePosition()
     if y < SNAP_PIXELS then
         y = 0
     end
-    DB().subtitlePos = { x, y }
+    DB()[PosKey()] = { x, y }
     ApplyPosition()
 end
 
@@ -540,17 +678,24 @@ local function Build()
         if IsControlKeyDown and IsControlKeyDown() and not DB().subtitleLocked then
             local scale = math.max(MIN_SCALE, math.min(MAX_SCALE, Scale() + delta * 0.05))
             DB().subtitleScale = math.floor(scale * 100 + 0.5) / 100
-            local pos = DB().subtitlePos or DEFAULT_POS
-            DB().subtitlePos = { pos[1], pos[2] }
+            local pos = Position()
+            DB()[PosKey()] = { pos[1], pos[2] }
             ApplyPosition()
         end
     end)
     frame:Hide()
 
-    local back = frame:CreateTexture(nil, "BACKGROUND")
+    -- What the words are written on, in a frame of its own under them, so an effect can open it while they wait
+    -- (Effects.lua). Two levels under it are free, for the theme's paper.
+    if frame:GetFrameLevel() < 3 then frame:SetFrameLevel(3) end
+    local page = CreateFrame("Frame", nil, frame)
+    page:SetAllPoints()
+    page:SetFrameLevel(frame:GetFrameLevel() - 1)
+    frame.page, frame.ssPage = page, page
+    local back = page:CreateTexture(nil, "BACKGROUND")
     back:SetAllPoints()
     frame.back = back
-    local lineTop = frame:CreateTexture(nil, "BORDER")
+    local lineTop = page:CreateTexture(nil, "BORDER")
     lineTop:SetPoint("TOPLEFT")
     lineTop:SetPoint("TOPRIGHT")
     lineTop:SetHeight(1)
@@ -613,10 +758,36 @@ local function Build()
     frame.track = frame.progress:CreateTexture(nil, "BACKGROUND")
     frame.track:SetAllPoints()
 
+    frame.crawl = addon.CrawlBuild(frame)
+
     addon.SubtitleApplyFont()
     ApplyPosition()
     ApplyLock()
     addon.SubtitlePaint()
+end
+
+-- The bar's own parts, or the crawl's. Runs at the end of SubtitlePaint, which has just shown the bar's background.
+local function ApplyStyle()
+    local crawling = Crawling()
+    for _, part in ipairs({ frame.lineTop, frame.name, frame.title, frame.clip, frame.progress }) do
+        part:SetShown(not crawling)
+    end
+    frame.crawl:SetShown(crawling)
+    frame.status:ClearAllPoints()
+    if crawling then
+        frame.back:Hide()
+        if frame.page.ssSlice then frame.page.ssSlice:Hide() end
+        frame.status:SetPoint("TOP", frame, "TOP", 0, -9)
+        frame.status:SetTextColor(0.3, 0.84, 0.93)
+        frame.status:SetShadowColor(0, 0, 0, 1)
+        frame.close.label:SetTextColor(1, 0.91, 0.12)
+        -- Only the near half catches the mouse: the box is tall, and mostly sky.
+        frame:SetHitRectInsets(60, 60, addon.CRAWL_HEIGHT * 0.5, 0)
+        addon.CrawlRestyle()
+    else
+        frame.status:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30, -9)
+        frame:SetHitRectInsets(0, 0, 0, 0)
+    end
 end
 
 -- The reading font and size (Fonts.lua): set on the bar's font object, then the
@@ -638,6 +809,7 @@ function addon.SubtitleApplyFont()
     local two = frame.measure:GetStringHeight() or 0
     frame.linePitch = (two - one > 4) and (two - one) or (size + spacing)
     ApplyRows()
+    if Crawling() then addon.CrawlRestyle() end
     if current then
         current.signature = nil
     end
@@ -652,11 +824,11 @@ function addon.SubtitlePaint()
     local colours = addon.SubtitleColours()
     if colours.back then
         -- The player's own background colour: flat, over any theme art.
-        if frame.ssSlice then frame.ssSlice:Hide() end
+        if frame.page.ssSlice then frame.page.ssSlice:Hide() end
         frame.back:Show()
         frame.back:SetColorTexture(colours.back[1], colours.back[2], colours.back[3], 0.94)
     else
-        local art = addon.ThemeSlice(frame, "bar")
+        local art = addon.ThemeSlice(frame.page, "bar")
         frame.back:SetShown(not art)
         addon.ThemeBackground(frame.back, false)
     end
@@ -676,6 +848,7 @@ function addon.SubtitlePaint()
     end
     frame.progress:SetStatusBarColor(colours.accent[1], colours.accent[2], colours.accent[3], 0.9)
     frame.track:SetColorTexture(colours.accent[1], colours.accent[2], colours.accent[3], 0.2)
+    ApplyStyle()
     if current then
         current.signature = nil
     end
@@ -685,12 +858,11 @@ if addon.ThemeRegister then
 end
 
 -- --------------------------------------------------------------------------
--- The box fading in and out, as the speech bar does (SpeechFrame.lua; same timings, the same speechAnimate /
--- speechAnimSpeed setting): fades and glides up a few pixels as it comes, fades as it goes, and a new line's words
--- fade in on a box already showing.
+-- The box coming and going as the speech bar does (SpeechFrame.lua; the same effects, speechAnimate and
+-- speechAnimSpeed), and a new line's words fading in on a box already showing.
 -- --------------------------------------------------------------------------
-local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
-local anim = { level = 1, want = 1 }
+local LINE_IN = 0.28
+local anim = { level = 1, want = 1, time = 0.2 }
 local animator
 
 local function Animated()
@@ -708,13 +880,13 @@ end
 local function AnimStep(_, elapsed)
     local busy = false
     if anim.level ~= anim.want then
-        local step = elapsed * AnimSpeed() / (anim.want > anim.level and ANIM_IN or ANIM_OUT)
+        local step = elapsed / anim.time
         if anim.want > anim.level then
             anim.level = math.min(anim.want, anim.level + step)
         else
             anim.level = math.max(anim.want, anim.level - step)
         end
-        frame:SetAlpha(Smooth(anim.level))
+        addon.EffectStep(frame, anim.fx, anim.level)
         if anim.level == 0 and anim.want == 0 then
             frame:Hide()
         end
@@ -722,8 +894,8 @@ local function AnimStep(_, elapsed)
     end
     if anim.lineT then
         anim.lineT = anim.lineT + elapsed
-        local t = math.min(1, anim.lineT * AnimSpeed() / LINE_IN)
-        if frame.clip then frame.clip:SetAlpha(Smooth(t)) end
+        local t = math.max(0, math.min(1, anim.lineT * AnimSpeed() / LINE_IN))
+        WordsFrame():SetAlpha(Smooth(t))
         if t >= 1 then anim.lineT = nil else busy = true end
     end
     if not busy then
@@ -739,29 +911,21 @@ local function Animate()
     animator:Show()
 end
 
-local function Glide()
-    if not frame.glide then
-        local group = frame:CreateAnimationGroup()
-        local down = group:CreateAnimation("Translation")
-        down:SetOffset(0, -GLIDE)
-        down:SetDuration(0.001)
-        down:SetOrder(1)
-        local up = group:CreateAnimation("Translation")
-        up:SetOffset(0, GLIDE)
-        up:SetOrder(2)
-        if up.SetSmoothing then up:SetSmoothing("OUT") end
-        frame.glide, frame.glideUp = group, up
-    end
-    frame.glideUp:SetDuration((ANIM_IN + 0.06) / AnimSpeed())
-    frame.glide:Stop()
-    frame.glide:Play()
+local function PlayWay(way)
+    local key = addon.BarEffect(way, nil)
+    -- There is no window for subtitles to fly from; what suits the crawl is to fade in and out of the sky, which has no
+    -- page to open.
+    if key == "fly" then key = Crawling() and "fade" or "glide" end
+    if Crawling() and addon.Effects[key].sizes then key = "fade" end
+    local ok, time, fx = pcall(addon.PlayEffect, frame, key, way, AnimSpeed())
+    anim.time, anim.fx = ok and time or 0.2, ok and fx or nil
 end
 
 local function ShowBox()
     if not Animated() then
         anim.level, anim.want, anim.lineT = 1, 1, nil
-        frame:SetAlpha(1)
-        if frame.clip then frame.clip:SetAlpha(1) end
+        addon.EffectStep(frame, nil, 1)
+        WordsFrame():SetAlpha(1)
         frame:Show()
         return
     end
@@ -769,7 +933,10 @@ local function ShowBox()
         anim.level = 0
         frame:SetAlpha(0)
         frame:Show()
-        pcall(Glide)
+        PlayWay("open")
+    elseif anim.want == 0 and not (anim.fx and anim.fx.sizes) then
+        addon.StopEffect(frame)     -- wanted again on its way out: back in its place
+        anim.fx = nil
     end
     if anim.want ~= 1 or anim.level ~= 1 then
         anim.want = 1
@@ -788,15 +955,25 @@ local function HideBox()
     end
     if anim.want ~= 0 then
         anim.want = 0
+        PlayWay("close")
         Animate()
     end
 end
 
+-- There, or gone, with nothing to see on the way.
+local function AtOnce(level)
+    addon.StopEffect(frame)
+    anim.level, anim.want, anim.fx, anim.lineT = level, level, nil, nil
+    addon.EffectStep(frame, nil, 1)
+    WordsFrame():SetAlpha(1)
+    frame:SetShown(level == 1)
+end
+
 -- A new line in a box already showing: its words fade in.
 local function FadeLineIn()
-    if frame and frame:IsShown() and anim.want == 1 and Animated() and frame.clip then
+    if frame and frame:IsShown() and anim.want == 1 and Animated() then
         anim.lineT = 0
-        frame.clip:SetAlpha(0)
+        WordsFrame():SetAlpha(0)
         Animate()
     end
 end
@@ -855,7 +1032,7 @@ local function Refresh()
         if elapsed >= duration then
             index = #words
         else
-            share = addon.SubtitleLetterShare(current.times, index, elapsed + LEAD, duration)
+            share = addon.SubtitleLetterShare(current.times, index, elapsed + LEAD, duration, current.words[index])
         end
     else
         -- No length recorded: the words show whole, nothing to follow.
@@ -867,6 +1044,7 @@ local function Refresh()
         current.lastStatus = statusText
         frame.status:SetText(statusText)
     end
+    if Crawling() then return end       -- it moves by itself
     local db = DB()
     local typeOut = db.subtitleTypeOut ~= false
     local highlight = db.subtitleHighlight ~= false
@@ -907,7 +1085,7 @@ local function Tick()
     end
     -- A preview plays its sample a few times and then goes away.
     local sd = current.sd
-    if sd.previewLoops and sd.startedAt and GetTime() - sd.startedAt > sd.duration + 1.2 then
+    if sd.previewLoops and sd.startedAt and GetTime() - sd.startedAt > sd.duration + (Crawling() and CRAWL_LINGER or 1.2) then
         if sd.previewLoops <= 1 then
             Clear()
             return
@@ -941,6 +1119,10 @@ local function Show(sd, words)
     local name, title = HeaderText(sd)
     frame.name:SetText(name)
     frame.title:SetText(title or "")
+    if Crawling() then addon.CrawlLine(current, name, title) end
+    frame.sample = Crawling() and sd.previewLoops ~= nil
+    if not dock then frame:SetFrameStrata(sd.previewLoops and "FULLSCREEN_DIALOG" or "HIGH") end      -- over the settings
+    ApplyLock()
     if not driver then
         driver = CreateFrame("Frame")
         local acc = 0
@@ -993,34 +1175,47 @@ function OpenMenu(owner)
                 addon.ReplaySound(current.sd)
             end
         end)
-        local rows = root:CreateButton("Rows at once")
-        for n = 1, 4 do
-            rows:CreateRadio(tostring(n), function() return Rows() == n end,
-                function() db.subtitleRows = n; ApplyRows(); if current then current.signature = nil end end)
+        local style = root:CreateButton("Style")
+        for _, choice in ipairs(addon.SubtitleStyles) do
+            style:CreateRadio(choice.label, function() return (db.subtitleStyle or "bar") == choice.key end, function()
+                db.subtitleStyle = choice.key
+                addon.SubtitleSettingChanged("subtitleStyle")
+                if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+            end)
         end
-        root:CreateCheckbox("Type the words out",
-            function() return db.subtitleTypeOut ~= false end,
-            function() db.subtitleTypeOut = db.subtitleTypeOut == false; if current then current.signature = nil end end)
-        root:CreateCheckbox("Letter by letter",
-            function() return db.typeOutLetters ~= false end,
-            function() db.typeOutLetters = db.typeOutLetters == false; if current then current.signature = nil end end)
+        if Crawling() then
+            root:CreateCheckbox("Starry sky behind the words",
+                function() return db.subtitleCrawlStars ~= false end,
+                function()
+                    db.subtitleCrawlStars = db.subtitleCrawlStars == false
+                    addon.CrawlRestyle()
+                    if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+                end)
+        else
+            local rows = root:CreateButton("Lines at a time")
+            for n = 1, 4 do
+                rows:CreateRadio(tostring(n), function() return Rows() == n end,
+                    function() db.subtitleRows = n; ApplyRows(); if current then current.signature = nil end end)
+            end
+            root:CreateCheckbox("Type the words out",
+                function() return db.subtitleTypeOut ~= false end,
+                function() db.subtitleTypeOut = db.subtitleTypeOut == false; if current then current.signature = nil end end)
+            root:CreateCheckbox("Letter by letter",
+                function() return db.typeOutLetters ~= false end,
+                function() db.typeOutLetters = db.typeOutLetters == false; if current then current.signature = nil end end)
+        end
         root:CreateCheckbox("Highlight the word being read",
             function() return db.subtitleHighlight ~= false end,
             function() db.subtitleHighlight = db.subtitleHighlight == false; if current then current.signature = nil end end)
-        local themes = root:CreateButton("Theme")
-        for _, key in ipairs(addon.ThemeOrder) do
-            themes:CreateRadio(addon.Themes[key].label, function() return addon.Theme().key == key end,
-                function() addon.SetTheme(key) end)
-        end
+        if not Crawling() then addon.ThemeRadios(root:CreateButton("Colours")) end
         root:CreateCheckbox("Lock position",
             function() return db.subtitleLocked end,
             function() db.subtitleLocked = not db.subtitleLocked; ApplyLock() end)
         root:CreateButton("Reset position and size", function()
-            db.subtitlePos, db.subtitleScale = nil, nil
-            ApplyPosition()
+            addon.SubtitleResetPosition()
         end)
-        root:CreateButton("SpeakStone settings...", function()
-            if addon.ShowSettings then addon:ShowSettings() end
+        root:CreateButton("All subtitle settings...", function()
+            if addon.OpenSettingsPage then addon:OpenSettingsPage("screen") end
         end)
     end)
 end
@@ -1029,8 +1224,69 @@ end
 -- Notices
 -- --------------------------------------------------------------------------
 
+addon.SubtitleRows = Rows
+
+addon.SubtitleStyles = {
+    { key = "bar", label = "Bar", tip = "The words in a small bar, with the speaker's name." },
+    { key = "crawl", label = "Space crawl", tip = "Big yellow words that drift up and away into the stars, like the start of a space film." },
+}
+
+function addon.SubtitleResetPosition()
+    DB()[PosKey()], DB().subtitleScale = nil, nil
+    if frame then ApplyPosition() end
+end
+
 function addon.SubtitlesEnabled()
     return DB().showSubtitles == true
+end
+
+function addon.SubtitleSetScale(scale)
+    DB().subtitleScale = scale
+    ApplyPosition()
+end
+addon.SubtitleScale = Scale
+
+-- In a picture on the setup's pages (UIK.BarStage), where the speech bar stands for the other looks: `style` reading a
+-- sample (SpeechCards.lua) over and over. A line, or a preview, out in the world comes first.
+function addon.SubtitleDock(host, style, sample)
+    if dock ~= host and current then return end
+    if dock == host and dockStyle == style and current and current.sd.sample == sample then return end
+    Build()
+    local moved = dock ~= host or dockStyle ~= style
+    if moved then
+        AtOnce(0)
+        dock, dockStyle = host, style
+        frame.homeLevel = frame.homeLevel or frame:GetFrameLevel()
+        frame:SetParent(host)
+        frame:SetFrameStrata(host:GetFrameStrata())
+        frame:SetFrameLevel(host:GetFrameLevel() + 5)
+        addon.SubtitlePaint()
+        ApplyRows()
+        ApplyPosition()
+    end
+    local sd = addon.SpeechSampleLine(sample)
+    sd.previewLoops = math.huge
+    Show(sd, addon.SubtitleWords(sd.text))
+    if moved then AtOnce(1) end
+end
+
+-- Back to its own place, if it is in that picture (any, without one).
+function addon.SubtitleUndock(host)
+    if not dock or host and dock ~= host then return end
+    Clear()
+    AtOnce(0)
+    dock, dockStyle = nil, nil
+    frame:SetParent(UIParent)
+    frame:SetFrameStrata("HIGH")
+    frame:SetFrameLevel(frame.homeLevel)
+    addon.SubtitlePaint()
+    ApplyRows()
+    ApplyPosition()
+end
+
+-- Away from the picture, to be put back by it: so its closing and opening are seen.
+function addon.SubtitleHidePreview()
+    if dock or current and current.sd.previewLoops then Clear() end
 end
 
 function addon.SubtitleSettingChanged(key)
@@ -1039,6 +1295,15 @@ function addon.SubtitleSettingChanged(key)
     end
     if key == "subtitleLocked" then
         ApplyLock()
+    elseif key == "subtitleStyle" then
+        if current and Crawling() then addon.CrawlLine(current, HeaderText(current.sd)) end
+        frame.clip:SetAlpha(1)
+        frame.crawl:SetAlpha(1)
+        addon.SubtitlePaint()
+        ApplyRows()
+        ApplyPosition()
+    elseif key == "subtitleCrawlStars" then
+        addon.CrawlRestyle()
     elseif key == "subtitleRows" or key == "subtitleTypeOut" or key == "subtitleHighlight" or key == "typeOutLetters" then
         ApplyRows()
         if current then
@@ -1052,13 +1317,14 @@ function addon.SubtitleSettingChanged(key)
         if current then
             current.signature = nil
         end
-    elseif key == "showSubtitles" and not addon.SubtitlesEnabled() and not (current and current.sd.previewLoops) then
+    elseif key == "showSubtitles" and not addon.SubtitlesEnabled() then
         Clear()
     end
 end
 
 function addon.SubtitleNotify(event, sd)
     if event == "start" or event == "wait" then
+        addon.SubtitleUndock()
         Clear()
         if not addon.SubtitlesEnabled() or not sd or sd.preview then
             return
@@ -1070,7 +1336,7 @@ function addon.SubtitleNotify(event, sd)
         Show(sd, words)
     elseif current and current.sd == sd then
         if event == "finish" then
-            lingerUntil = GetTime() + LINGER_SECONDS
+            lingerUntil = GetTime() + (Crawling() and CRAWL_LINGER or LINGER_SECONDS)
         elseif event == "pause" then
             -- Stays up, frozen at the place, so a click can resume it.
             current.pausedAt = sd.pausedAt or 0
@@ -1096,9 +1362,10 @@ function addon.PreviewSubtitles()
         print("|cff33ff99SpeakStone:|r narration is playing; try again once it has finished.")
         return
     end
+    addon.SubtitleUndock()
     Clear()
     local sd = { text = SAMPLE_TEXT, duration = SAMPLE_SECONDS, startedAt = GetTime(), npcName = "Kinduru",
-        title = "Preview", previewLoops = 3, textType = "description" }
+        title = "Preview", previewLoops = Crawling() and 1 or 3, textType = "description" }
     Show(sd, addon.SubtitleWords(sd.text))
 end
 
@@ -1304,7 +1571,7 @@ function DrawPreview(kind)
         demo.note:SetTextColor(unpack(theme.sub))
         demo.text:SetTextColor(unpack(theme.text))
         for _, fs in ipairs({ demo.title, demo.note, demo.text }) do
-            addon.ThemeShadow(fs)
+            addon.ThemeShadow(fs, addon.Theme())
         end
     end
     local started, loops = GetTime(), 3

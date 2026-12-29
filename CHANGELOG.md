@@ -1,5 +1,48 @@
 # Changelog
 
+## 7.0.0 (2026-12-29)
+
+**Interface Leveling Up Patch**
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+The first time you log in, SpeakStone shows what is new and takes you through setting it up. `/ss welcome` brings the setup back at any time.
+
+### Speech bar
+
+- Fifteen new looks: a parchment scroll, a storybook, the game's own wood, metal and stone, and more. New players start on Keystone. Your own bar stays until you pick another.
+- Zone stories, dungeon bosses and delves come on the look you picked, at your own size and lines. They open with a painting of the place, then shrink to the bar. Keep the painting, or see the whole story at once: Settings > Zone lore > Story card.
+- Any size from tiny to huge, and one to six lines at a time, on every look.
+- It can unroll, unfold, drop in, pop up and more, and close the same way.
+- Pause, Replay, Stop and Report stay out of sight until you point at the bar or click it.
+- Right-click the bar for its look, size and place.
+- Subtitles can drift away into the stars, like the start of a space film.
+- The lit words keep time with the voice, stage directions and zone stories included. This needs the voice packs of the same version or newer.
+
+### Sound
+
+- Choose which of the game's volume sliders the voices follow: Master, Effects, Music, Ambience or Dialog.
+- An NPC's chat replies can wait their turn instead of cutting each other off (Settings > Reading).
+
+### Menus
+
+- Fifteen themes for SpeakStone's own windows, with Parchment to start with.
+- Settings are grouped by what you hear and what you see.
+- The Journal's Packs page shows when each voice pack last played. A pack that has played nothing for 30 minutes turns red, with a tip on switching it off. A pack you switch off is no longer called missing.
+
+### Controller
+
+- PlayStation: the light bar follows the voice, and the PlayStation 5 triggers tick as lines start and stop.
+
+### Also in this version
+
+- 287 more voiced books show their words in the Journal.
+- About 300 more NPC greetings that have a voice are recognised on screen.
+- Retail: the Lorewalking story "Mysteries of the Earthen" is read aloud.
+- Retail, for players who also use Spoken: a line is read once, not by both add-ons, and skipping a story keeps the quest waiting behind it.
+
+Update the base add-on together with your voice packs.
+
 ## 6.5.3 (2026-12-24)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

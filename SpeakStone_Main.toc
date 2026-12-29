@@ -6,7 +6,7 @@
 ## Author: Nerf, SpeakStone@beanw.co.uk
 ## X-Wago-ID: 4N2kQZ6L
 ## X-Curse-Project-ID: 1708764
-## Version: 6.5.3
+## Version: 7.0.0
 ## SavedVariables: SpeakStone_MainDB
 
 ## OptionalDeps: !KalielsTracker, Spoken
@@ -45,13 +45,21 @@ ServiceGossip.lua
 CaptureExport.lua
 SpokenBridge.lua
 Theme.lua
+MenuThemes.lua
+Effects.lua
 Fonts.lua
 Inflate.lua
 UIKit.lua
 QuickSettings.lua
+SpeechLooks.lua
+SpeechGameArt.lua
 SpeechFrame.lua
+SpeechCards.lua
+SpeechPicker.lua
 Gamepad.lua
+GamepadLight.lua
 Subtitles.lua
+SubtitleCrawl.lua
 DialogueSync.lua
 DialogueUIVoice.lua
 KalielsTracker.lua
@@ -69,3 +77,4 @@ BookTexts.lua
 QuestAudioLibraryUI.lua
 Journal.lua
 Tutorial.lua
+PerfLog.lua

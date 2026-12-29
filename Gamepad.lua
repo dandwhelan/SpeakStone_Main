@@ -221,6 +221,7 @@ local BADGE_SIZE = 13
 local function Badges(frame, on)
     local controls = frame.controls
     if not controls then return end
+    frame.padHeld = on       -- the buttons are out of sight otherwise (SpeechFrame.lua FloatChrome)
     local layout = Layout()
     for button, action in pairs(ACTIONS) do
         local target = controls[action]
@@ -428,14 +429,29 @@ events:SetScript("OnEvent", function(_, event, arg)
     end
 end)
 
--- A short buzz: "queue" when a quest joins the queue, "next" when a queued quest starts.
-function addon.Rumble(kind)
-    if not (Layout() and addon.padActive and DB().controllerRumble ~= false) then return end
+-- A short buzz when the queue moves or the voice is stopped. rumble: the pad's motor (controllerRumble). triggers: a
+-- tick in the triggers themselves, PlayStation only (controllerTriggers); right = forward, left = back.
+local BUZZES = {
+    queue    = { pulses = 1, rumble = true, triggers = { "RTrigger" } },
+    next     = { pulses = 2, rumble = true, triggers = { "RTrigger" } },
+    previous = { pulses = 2, rumble = true, triggers = { "LTrigger" } },
+    stop     = { pulses = 1, triggers = { "LTrigger", "RTrigger" } },
+}
+
+-- anyDevice: also while the mouse is in use (trying the setting out).
+function addon.Rumble(kind, anyDevice)
+    local buzz = BUZZES[kind]
+    if not (buzz and Layout() and (addon.padActive or anyDevice)) then return end
     if not (C_GamePad and C_GamePad.SetVibration) then return end
-    local pulses = kind == "next" and 2 or 1
-    for i = 1, pulses do
+    local motors = {}
+    if buzz.rumble and DB().controllerRumble ~= false then motors[1] = "Low" end
+    if Layout() == "PS" and DB().controllerTriggers ~= false then
+        for _, trigger in ipairs(buzz.triggers) do motors[#motors + 1] = trigger end
+    end
+    if #motors == 0 then return end
+    for i = 1, buzz.pulses do
         C_Timer.After((i - 1) * 0.25, function()
-            pcall(C_GamePad.SetVibration, "Low", 0.6)
+            for _, motor in ipairs(motors) do pcall(C_GamePad.SetVibration, motor, 0.6) end
             C_Timer.After(0.12, function() pcall(C_GamePad.StopVibration) end)
         end)
     end
@@ -554,7 +570,7 @@ local function Enter(w)
 end
 
 -- opts: items() -> list (default: every button in the window), start() -> the item to begin on,
--- back(), prev(), next(), close().
+-- back(), prev(), next(), close(), placeLegend(fs): where the names of the buttons stand (else at the bottom).
 function addon.GamepadNav(window, opts)
     if not window.EnableGamePadButton then return end
     opts = opts or {}
@@ -571,7 +587,13 @@ function addon.GamepadNav(window, opts)
     ring:Hide()
 
     local legend = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    legend:SetPoint("BOTTOM", window, "BOTTOM", 0, 4)
+    -- In the middle of the strip under the window's content, clear of its frame (owner, 2026-12-29: "controller keys need
+    -- moving up a little").
+    if opts.placeLegend then
+        opts.placeLegend(legend)
+    else
+        legend:SetPoint("BOTTOM", window, "BOTTOM", 0, 10)
+    end
     legend:Hide()
 
     -- A dropdown's list hangs off UIParent, not the window: while one is open, it is all there is.

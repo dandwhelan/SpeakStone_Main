@@ -156,6 +156,8 @@ end
 -- return: true when the clip's stage directions are read aloud by the narrator (value starts "n", e.g. "n31,65" or a
 -- bare "n"; tools/build_sentence_timings.py). Those words then take time like any other; an addon older than this
 -- reads the marks only and, its sentence count not matching, keeps its estimate.
+-- Third return: when every word starts, as measured from the recording, still packed ("31,65 #%&,$!*": the part after
+-- the space; Subtitles.lua unpacks it). It holds no digits, so an older addon reads the same entry as before.
 function addon.SentenceTimesFor(soundFile)
     if type(soundFile) ~= "string" then
         return nil
@@ -168,7 +170,7 @@ function addon.SentenceTimesFor(soundFile)
             for number in raw:gmatch("%d+") do
                 marks[#marks + 1] = tonumber(number) / source.unit
             end
-            return marks, raw:sub(1, 1) == "n"
+            return marks, raw:sub(1, 1) == "n", raw:match(" (.+)$")
         end
     end
     return nil
@@ -178,16 +180,18 @@ end
 -- PlaySoundFile cannot start part-way into a file, so this is what lets Resume pick up near where it stopped: it
 -- starts the chunk the player paused in. A chunked clip keeps its SoundLengths entry (total length) but its files are
 -- <clip>_c1.ogg .. _cN.ogg. Registered like the sentence timings: directly, or through a pending global.
+-- folders: the pack keeps them as <clip>\01.ogg .. NN.ogg instead, the form Spoken plays, so one pack serves both
+-- add-ons (tools/dual_pack.py, 2026-12-28).
 addon.chunkSources = {}
-function SpeakStone_RegisterClipChunks(packName, chunks, unit)
+function SpeakStone_RegisterClipChunks(packName, chunks, unit, folders)
     if type(packName) ~= "string" or type(chunks) ~= "table" then
         return
     end
-    addon.chunkSources[packName] = { t = chunks, unit = tonumber(unit) or 100 }
+    addon.chunkSources[packName] = { t = chunks, unit = tonumber(unit) or 100, folders = folders == true }
 end
 if type(_G.SpeakStonePendingClipChunks) == "table" then
     for _, entry in ipairs(_G.SpeakStonePendingClipChunks) do
-        SpeakStone_RegisterClipChunks(entry.name, entry.chunks, entry.unit)
+        SpeakStone_RegisterClipChunks(entry.name, entry.chunks, entry.unit, entry.folders)
     end
     _G.SpeakStonePendingClipChunks = nil
 end
@@ -215,6 +219,17 @@ function addon.ClipChunkStarts(soundPath)
     return #starts > 1 and starts or nil
 end
 
+-- The file of chunk i of the clip at soundPath.
+function addon.ClipChunkPath(soundPath, i)
+    local pack = soundPath:match("[Aa]dd[Oo]ns[/\\]([^/\\]+)[/\\]")
+    local source = pack and addon.chunkSources[pack]
+    local base, extension = soundPath:match("^(.*)%.(%w+)$")
+    if source and source.folders then
+        return ("%s\\%02d.%s"):format(base, i, extension)
+    end
+    return ("%s_c%d.%s"):format(base, i, extension)
+end
+
 local function StopClipPlayer(player)
     player.stopped = true
     if player.timer then
@@ -226,11 +241,27 @@ local function StopClipPlayer(player)
     end
 end
 
+-- The sound channel the voices play on, so the game's volume slider they follow (Settings > Sound).
+-- Dialog only works while SpeakStone is not muting that channel, and while reading stops with the window: the game cuts
+-- everything on Dialog when a quest or gossip window closes (player report, 2026-10-20). Otherwise it is Master.
+function addon.VoiceChannel()
+    local db = SpeakStone_MainDB
+    local channel = db and db.voiceChannel
+    if channel == "SFX" or channel == "Music" or channel == "Ambience" then
+        return channel
+    end
+    if channel == "Dialog" and not db.muteGossip and db.stopDialogueOnClose then
+        return "Dialog"
+    end
+    return "Master"
+end
+
 -- Play a clip, starting at the chunk that holds `fromSeconds` (0 or nil: the top). Returns a player, or nil when
 -- nothing could start: player.handle is the sound playing now, player.offset the clip time it started at, and
 -- player:Stop() stops it and every chunk still to come. A clip with no chunks is one PlaySoundFile, as before.
 -- Chunks follow each other on a timer; the join sits in the middle of a sentence pause, so a frame of timer jitter
--- only nudges that pause.
+-- only nudges that pause. Each timer counts from the clip's own start, not from the chunk before it: a timer fires up to
+-- a frame late, and added up over a long clip that left the voice behind the lit words.
 function addon.PlayClip(soundPath, channel, fromSeconds)
     local starts = addon.ClipChunkStarts(soundPath)
     if not starts then
@@ -238,6 +269,7 @@ function addon.PlayClip(soundPath, channel, fromSeconds)
         if not (willPlay and handle) then
             return nil
         end
+        if addon.NotePackPlayed then addon.NotePackPlayed(soundPath) end
         return { handle = handle, offset = 0, Stop = StopClipPlayer }
     end
     local first = 1
@@ -249,19 +281,19 @@ function addon.PlayClip(soundPath, channel, fromSeconds)
         end
     end
     local player = { offset = starts[first], chunks = #starts, Stop = StopClipPlayer }
+    local began = GetTime()
     local function PlayChunk(i)
         player.timer = nil
         if player.stopped then
             return false
         end
-        local path = soundPath:gsub("%.(%w+)$", "_c" .. i .. ".%1")
-        local willPlay, handle = PlaySoundFile(path, channel)
+        local willPlay, handle = PlaySoundFile(addon.ClipChunkPath(soundPath, i), channel)
         if not (willPlay and handle) then
             return false
         end
         player.handle, player.chunk = handle, i
         if starts[i + 1] then
-            player.timer = C_Timer.NewTimer(starts[i + 1] - starts[i], function()
+            player.timer = C_Timer.NewTimer(math.max(0, starts[i + 1] - starts[first] - (GetTime() - began)), function()
                 PlayChunk(i + 1)
             end)
         end
@@ -270,6 +302,7 @@ function addon.PlayClip(soundPath, channel, fromSeconds)
     if not PlayChunk(first) then
         return nil
     end
+    if addon.NotePackPlayed then addon.NotePackPlayed(soundPath) end
     return player
 end
 
@@ -340,6 +373,9 @@ local defaultSettings = {
     -- cutting a sentence off, matching how Blizzard's own voiced dialogue
     -- behaves (it doesn't stop just because you closed the quest frame).
     stopDialogueOnClose = false,
+    -- Which of the game's volume sliders the voices follow: "Master", "SFX", "Music", "Ambience" or "Dialog"
+    -- (addon.VoiceChannel).
+    voiceChannel = "Master",
     -- Off by default again, owner's call: new players get a quiet chat. The
     -- Helper / Tester profile and /ssdebug turn it on for bug reports.
     showDebugMessages = false,
@@ -366,6 +402,9 @@ local defaultSettings = {
     -- top of the game's own UI scale. While TV size is in force the bar reads
     -- speechTVSize / speechTVTextSize instead (unset = the TV defaults).
     speechSize = "medium",
+    -- speechScale / speechTVScale: the size slider's own scale, 0.4 to 2. Unset until used; wins over speechSize.
+    -- The bar over the open quest window too (off: it waits until you walk away, as that window shows the words).
+    speechWhileOpen = false,
     speechFrameLocked = false,
     -- Scroll the text along with the voice. Off = the text stays put and the
     -- mouse wheel scrolls it.
@@ -376,8 +415,11 @@ local defaultSettings = {
     -- Subtitles: the line in a small bar over the world, words typed out as the
     -- voice reaches them, the word being read in gold (Subtitles.lua). Off by
     -- default; when on, the speech frame stays away.
-    -- The look of SpeakStone's own windows: "parchment", "stone" or "midnight" (Theme.lua).
+    -- The look of the speech bar's plain looks and the subtitles: "stone", "parchment", ... (Theme.lua).
     uiTheme = "stone",
+    -- The look of the windows: the settings, the Journal, the setup (MenuThemes.lua; owner, 2026-12-29: "make the
+    -- parchment the default"). uiTheme above is the speech bar's and the subtitles'; "menu" there follows this one.
+    menuTheme = "parchment",
     showSubtitles = false,
     -- Zone lore: a banner once per zone on entering it (ZoneLore.lua). Off by default; the Lore tab works either way.
     zoneLoreBanner = false,
@@ -394,6 +436,9 @@ local defaultSettings = {
     loreAreaGap = 3,
     -- Living painting (owner 2026-12-08): a story's big picture drifts slowly while it plays (SpeechFrame.lua).
     loreMotion = true,
+    -- A story's card: "open", its painting and then the bar every line has; "small", that bar from the start; "picture",
+    -- the painting all along; "full", the whole story too (addon.LoreCardSize; owner, 2026-12-29: "Picture, then small").
+    storyCard = "open",
     -- Storybook plate for zones (owner 2026-12-08, a trial: "test it out for main areas like Durotar and Voidstorm"):
     -- a zone's story shows its loading screen or world map as a framed plate beside the text. Off by default. Boss
     -- and dungeon plates need no switch.
@@ -403,7 +448,14 @@ local defaultSettings = {
     -- should be the new default, give users on next login or on the tutorial, the option to pick"); it was the
     -- trial switch speechSmallerTrial from 2026-12-05. A player from before keeps the bar they had (see
     -- InitializeAddonDB) and picks on the setup's "Speech bar" page. Switches live.
-    speechBar = "small",
+    -- "float" is Floating (below); "scroll", "keystone" and the other
+    -- drawn looks are in SpeechLooks.lua (2026-12-29). Keystone is the default since 2026-12-29 (owner: "this is my fav
+    -- view. it should be the default from now on until pick there own style"); a bar already saved is kept.
+    speechBar = "keystone",
+    -- The bar's buttons and time: "hover" (hidden until you point at the bar or click it) or "always".
+    speechButtons = "hover",
+    speechButtonAlpha = 0.25,   -- how solid those buttons are, 0.1 to 1; the one under the mouse is always solid
+    -- speechLines: how many lines show at a time, 1 to 6. Unset until picked: 4 on the large bar, 3 on the others.
     speechFloatShade = 0.4,   -- Floating (speechBar = "float"): the shade behind the words, 0 clear to 1 dark
     -- Subtitles also over the open quest window (off: they wait until you walk away).
     subtitlesWhileOpen = false,
@@ -438,6 +490,9 @@ local defaultSettings = {
     muteGreetingOnClick = true,
     subtitleHighlight = true,
     subtitleRows = 2,
+    -- "bar", or "crawl": the Space crawl (SubtitleCrawl.lua), over a starry sky or straight over the world.
+    subtitleStyle = "bar",
+    subtitleCrawlStars = true,
     subtitleLocked = false,
     -- Compact four scrolling lines is the default (owner, 2026-11-22): stays
     -- compact and glides smoothly with the voice instead of growing a giant box.
@@ -450,12 +505,22 @@ local defaultSettings = {
     speechAnimate = true,
     -- 1 = Normal; settings offer Max 3, Fast 1.6, Slow 0.6.
     speechAnimSpeed = 1,
+    -- How the speech bar and the subtitles come and go (Effects.lua): "look" (what suits the look), an effect's key,
+    -- "fly" (opening only) or "random".
+    speechOpenFx = "look",
+    speechCloseFx = "look",
+    -- SpeakStone's own windows: the effect they open with, and small movements in them (Effects.lua).
+    menuOpenFx = "glide",
+    menuMotion = true,
     speechFitText = false,
     speechTVAlways = false,
     speechTVOnPad = true,
     speechCombat = "show",
     speechHideOnTaxi = false,
     controllerRumble = true,
+    -- PlayStation controllers only: ticks in the triggers, and the light bar following the voice.
+    controllerTriggers = true,
+    controllerLight = true,
     controllerShowLegend = true,
     -- The "Control the speech bar" reminder before the bar is held: off unless asked for (owner, 2026-12-23).
     controllerShowPrompt = false,
@@ -463,6 +528,9 @@ local defaultSettings = {
     -- the one being read instead of cutting it off. The speech frame shows "1/2"
     -- and a Next button.
     queueQuestSpeech = true,
+    -- Picking an option in a chat: the NPC's reply waits for the line being read instead of cutting it off. Only
+    -- replies in the same open chat window; another NPC still cuts in. Off by default (owner, 2026-12-25).
+    queueGossipReplies = false,
     -- With Spoken installed (retail), lines play through Spoken's player and narrator (SpokenBridge.lua).
     playThroughSpoken = true,
     -- Off by default: accepting a quest is the player's decision. Shift held
@@ -511,6 +579,19 @@ local defaultSettings = {
     -- default (owner, 2026-11-07); the tutorial's look page offers both.
     speechPortrait3D = false,
 }
+
+-- Saved only once the player picks something else, so putting everything back is taking them away.
+local UNSET_SETTINGS = { "speechScale", "speechTVScale", "speechTVSize", "speechTextSize", "speechTVTextSize", "speechLines",
+    "speechFramePos", "subtitlePos", "subtitleCrawlPos", "subtitleScale", "zoneLoreBannerPos", "speechBarBeforeFloat", "speechBarBeforeTV",
+    "speechHeadZoom", "controllerLayout", "controllerFocusButton", "settingsPage" }
+
+-- Every setting as on a new install. What the player has gathered (favourites, heard quests, found places, captures) stays.
+function addon.ResetSettings()
+    local db = SpeakStone_MainDB
+    for option, default in pairs(defaultSettings) do db[option] = default end
+    for _, option in ipairs(UNSET_SETTINGS) do db[option] = nil end
+    addon.ApplyTutorialDefaults()       -- what the setup starts a new player on
+end
 
 -- Autoplay for one kind of text. The master switch gates all three, so
 -- turning autoplay off still means off; each kind then has its own say.
@@ -585,6 +666,13 @@ local function InitializeAddonDB()
         SpeakStone_MainDB.speechBar = SpeakStone_MainDB.speechSmallerTrial == true and "small" or "large"
     end
     SpeakStone_MainDB.speechSmallerTrial = nil
+
+    -- voiceChannel became a setting: a player whose lines already played on Dialog (Blizzard's voices not muted, reading
+    -- stops with the window) keeps that. Before the defaults, for the same reason as above.
+    if SpeakStone_MainDB.voiceChannel == nil and SpeakStone_MainDB.muteGossip == false
+        and SpeakStone_MainDB.stopDialogueOnClose then
+        SpeakStone_MainDB.voiceChannel = "Dialog"
+    end
 
     for option, default in pairs(defaultSettings) do
         if SpeakStone_MainDB[option] == nil then
@@ -1241,6 +1329,7 @@ local lastTextType = ""
 -- are lowered, so a crash mid-line doesn't leave the player's music quiet.
 -- --------------------------------------------------------------------------
 local DUCK_CVARS = { "Sound_MusicVolume", "Sound_AmbienceVolume" }
+local DUCK_CHANNEL = { Sound_MusicVolume = "Music", Sound_AmbienceVolume = "Ambience" }
 local duckedVolumes -- cvar -> { original = n, lowered = n }
 
 local function DuckOtherSounds()
@@ -1251,9 +1340,11 @@ local function DuckOtherSounds()
     amount = math.max(0, math.min(1, amount))
     duckedVolumes = {}
     local saved = {}
+    local voice = addon.VoiceChannel()
     for _, cvar in ipairs(DUCK_CVARS) do
         local original = tonumber(GetCVar(cvar))
-        if original and original > 0 then
+        -- Never the slider the voices follow: that would turn the voice down with it.
+        if original and original > 0 and DUCK_CHANNEL[cvar] ~= voice then
             local lowered = original * (1 - amount)
             duckedVolumes[cvar] = { original = original, lowered = lowered }
             saved[cvar] = original
@@ -1380,6 +1471,10 @@ local function NotifySpeechFrame(event, soundData)
             geterrorhandler()(err)
         end
     end
+    -- Before the Spoken check below: the light bar follows a line whoever plays it.
+    if (event == "start" or event == "pause") and addon.ControllerLightWake then
+        addon.ControllerLightWake()
+    end
     if not addon.SpeechFrameNotify then
         return
     end
@@ -1465,8 +1560,11 @@ end
 -- different words per faction (site "Faction text", 2026-12-17); the plain clip is Thrall's, Jaina's is the take.
 -- Only takes that exist are played, so listing an NPC here costs a quest with no take one table miss.
 local FACTION_TAKE_NPCS = {
-    Horde = { 256386, 78487 },             -- Dokimi (Forever), Rokhan (retail)
-    Alliance = { 256390, 81492, 244643 },  -- Marcy Baker (Forever), Bodrick Grey (retail), Jaina (retail 90883)
+    -- Dokimi (Forever), Rokhan (retail), the Forever mage librarians Owen Thadd and Oran Snakewrithe
+    Horde = { 256386, 78487, 211022, 7825 },
+    -- Marcy Baker (Forever), Bodrick Grey (retail), Jaina (retail 90882 and 90883; 244714 = the Jaina of 90911), the
+    -- Forever mage librarians Garion Wendell and Jennea Cannon
+    Alliance = { 256390, 81492, 244643, 244714, 211033, 5497 },
 }
 
 local function AppendQuestTakes(list, baseName)
@@ -1559,37 +1657,61 @@ local function DoPlaySound(soundData)
     -- A clip starting (this one resumed, or another line) leaves nothing paused.
     addon.pausedSound = nil
 
-    -- The game stops anything playing on the Dialog channel when the quest or
-    -- gossip window closes, whatever this addon does. With "stop narration when
-    -- the window closes" off (the default) that cut every clip short, so the
-    -- setting looked broken (player report, 2026-10-20). Narration that should
-    -- outlive the window plays on Master instead.
-    local audioChannel = "Dialog"
+    -- Spoken is reading this very line from one of our own packs for it: once is enough (SpokenBridge.lua).
+    if addon.SpokenBridge and addon.SpokenBridge.Covers then
+        local ok, covered = pcall(addon.SpokenBridge.Covers, soundData)
+        if ok and covered then
+            DebugPrint("not played " .. tostring(soundData.soundFile) .. ": Spoken has this line from a SpeakStone pack")
+            NoteHeard(soundData)
+            soundData.resumeFrom = nil
+            soundData.soundHandle = nil
+            FinishPlayback(soundData)
+            return
+        elseif not ok then
+            DebugPrint("Spoken bridge error: " .. tostring(covered))
+        end
+    end
+
+    local audioChannel = addon.VoiceChannel()
     if SpeakStone_MainDB.muteGossip then
         MuteDialogChannel()
-        audioChannel = "Master"
-    elseif not SpeakStone_MainDB.stopDialogueOnClose then
-        audioChannel = "Master"
     end
 
     -- resumeFrom: set by ReplaySound for a Resume; a chunked clip starts at the chunk holding that time.
     -- With Spoken installed (retail), its player plays the line and says when it is over (SpokenBridge.lua); if it
     -- will not take the line, it plays here as always.
+    -- The read-along in Dialogue UI (DialogueSync.lua) hears of the start from Spoken: it was never told, so the words
+    -- stayed blank until it gave up, after a short greeting was over (owner, 2026-12-28).
+    local function TellReadAlong(event)
+        if addon.QuestTextSyncNotify then
+            local ok, err = pcall(addon.QuestTextSyncNotify, event, soundData)
+            if not ok then
+                geterrorhandler()(err)
+            end
+        end
+    end
     local player
     soundData.viaSpoken = nil
     if addon.SpokenBridge then
         local ok, bridged = pcall(addon.SpokenBridge.Play, soundData, soundData.resumeFrom, function(finished)
             if finished == false then
                 if addon.activeSound == soundData then
-                    addon.StopCurrentSound()
+                    addon.StopCurrentSound(true)
+                    addon.SpokenBridge.AfterSkip()
                 end
             else
                 FinishPlayback(soundData)
             end
+        end, function(at)
+            soundData.startedAt = GetTime() - at
+            TellReadAlong("start")
         end)
         if ok and bridged then
             player = bridged
             soundData.viaSpoken = true
+            if not player.speaking then
+                TellReadAlong("wait")   -- Spoken holds it (combat, another line): the words show meanwhile
+            end
         elseif not ok then
             DebugPrint("Spoken bridge error: " .. tostring(bridged))
         end
@@ -1639,6 +1761,7 @@ local function DoPlaySound(soundData)
     end
 
     DuckOtherSounds()
+    if soundData.viaSpoken then addon.NotePackPlayed(soundData.soundPath) end   -- ours, played by Spoken
     NoteHeard(soundData)
     addon.NoteRecent(addon.ClipItemKey(soundData.soundFile))
 
@@ -1677,8 +1800,10 @@ local function StopCurrentSound(keepQueue)
         currentSound.waitingReason = nil
     end
     if SpeakStone_MainDB and SpeakStone_MainDB.showDebugMessages and debugstack then
-        local where = (debugstack(2, 2, 0) or ""):gsub("Interface[/\\]AddOns[/\\]", ""):gsub("\n", " < ")
-        DebugPrint("stop " .. tostring(currentSound.soundFile) .. " from " .. where:sub(1, 200))
+        -- A pause arrives through PauseSound's pcall: skip those two levels, so the line names who paused it.
+        local pausing = addon.pausingSound
+        local where = (debugstack(pausing and 4 or 2, 2, 0) or ""):gsub("Interface[/\\]AddOns[/\\]", ""):gsub("\n", " < ")
+        DebugPrint((pausing and "pause " or "stop ") .. tostring(currentSound.soundFile) .. " from " .. where:sub(1, 200))
     end
     if currentSound.nextSoundTimer then
         currentSound.nextSoundTimer:Cancel()
@@ -1765,6 +1890,7 @@ local function YieldToSilentWindow(keepQueue)
     if cur and (not cur.isPlaying or cur.textType == "gossip") then
         StopCurrentSound(keepQueue)
     end
+    addon.DropQueuedReplies()
 end
 
 -- Play a clip again: the speech frame's Resume (fromSeconds = where it was paused) and Replay (nil: the top).
@@ -1781,6 +1907,7 @@ function addon.ReplaySound(soundData, fromSeconds)
     soundData.endTimer = nil
     soundData.nextSoundTimer = nil
     soundData.resumeFrom = fromSeconds
+    soundData.asked = true
     addon.activeSound = soundData
     DoPlaySound(soundData)
 end
@@ -1800,6 +1927,38 @@ function addon.ClearSpeechQueue()
     addon.queuePos, addon.queueTotal = 0, 0
 end
 
+-- Chat replies waiting their turn (queueGossipReplies), or already heard: gone once something else takes over from
+-- the chat. They are never mixed with quest lines: a quest line cuts a chat off, and a chat starting clears the queue.
+function addon.DropQueuedReplies()
+    local held = addon.speechQueue[1] or addon.speechHistory[#addon.speechHistory]
+    if held and held.textType == "gossip" then
+        addon.ClearSpeechQueue()
+    end
+end
+
+-- Whether this kind of line waits its turn: chat replies have a setting of their own.
+function addon.QueueAllows(soundData)
+    if soundData.textType == "gossip" then
+        return SpeakStone_MainDB.queueGossipReplies == true
+    end
+    return SpeakStone_MainDB.queueQuestSpeech and true or false
+end
+
+-- Whether `sd` is being read, or about to be, so a new line waits behind it. Not one stopped in Spoken's player: it sits
+-- there for as long as the player likes, and a line behind it was never heard. SpeakStone's own Pause lets go the same way.
+function addon.BeingRead(sd)
+    if not (sd and (sd.isPlaying or sd.nextSoundTimer)) then
+        return false
+    end
+    return not (sd.viaSpoken and addon.SpokenBridge and addon.SpokenBridge.Halted(sd))
+end
+
+-- An NPC's gossip lines all carry the same key (addon.GossipLineKey), so they are told apart by their clip.
+function addon.SameSpeech(a, b)
+    return a.questID == b.questID and a.textType == b.textType
+        and (a.textType ~= "gossip" or a.soundFile == b.soundFile)
+end
+
 local function RememberHeard(soundData)
     if not soundData or not soundData.questID or soundData.preview then
         return
@@ -1816,12 +1975,20 @@ end
 
 local function EnqueueSpeech(soundData)
     local cur = addon.activeSound
-    if cur and cur.questID == soundData.questID and cur.textType == soundData.textType then
+    if cur and addon.SameSpeech(cur, soundData) then
         return
     end
     for _, queued in ipairs(addon.speechQueue) do
-        if queued.questID == soundData.questID and queued.textType == soundData.textType then
+        if addon.SameSpeech(queued, soundData) then
             return
+        end
+    end
+    -- "Back" shows the greeting again between every two replies: heard once in this run is enough.
+    if soundData.textType == "gossip" then
+        for _, heard in ipairs(addon.speechHistory) do
+            if addon.SameSpeech(heard, soundData) then
+                return
+            end
         end
     end
     if addon.queueTotal == 0 then
@@ -1833,6 +2000,7 @@ local function EnqueueSpeech(soundData)
         addon.SpeechFrameCapturePortrait(soundData)
     end
     NotifySpeechFrame("queue", addon.activeSound)
+    if addon.SpokenBridge then pcall(addon.SpokenBridge.ShowWaiting) end
     if addon.Rumble then addon.Rumble("queue") end
 end
 
@@ -1840,7 +2008,9 @@ end
 -- the current one). Returns false when nothing is waiting.
 function addon.PlayNextQueued()
     -- Turned off with lines still waiting: drop them.
-    if not SpeakStone_MainDB.queueQuestSpeech then
+    local waiting = addon.speechQueue[1]
+    if waiting and not addon.QueueAllows(waiting)
+        or not (SpeakStone_MainDB.queueQuestSpeech or SpeakStone_MainDB.queueGossipReplies) then
         addon.ClearSpeechQueue()
         return false
     end
@@ -1883,7 +2053,7 @@ function addon.PlayPreviousQueued()
     end
     addon.queuePos = #addon.speechHistory + 1
     addon.queueTotal = addon.queuePos + #addon.speechQueue
-    if addon.Rumble then addon.Rumble("next") end
+    if addon.Rumble then addon.Rumble("previous") end
     previous.isPlaying = false
     previous.soundHandle = nil
     previous.player = nil
@@ -2080,7 +2250,7 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
         local cur = GetCurrentSound()
         if not skipDelay and SpeakStone_MainDB.keepReadingQuests ~= false and cur
             and cur.questID == questID and cur.textType == textType
-            and (cur.isPlaying or cur.nextSoundTimer) then
+            and addon.BeingRead(cur) then
             return
         end
         -- Heard this passage before (skipHeardQuests): autoplay leaves it
@@ -2094,7 +2264,7 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
         -- Queue mode: a quest line already being read keeps going and this
         -- one waits behind it. Manual plays (skipDelay) still mean "now".
         local queueing = (queueIt or (SpeakStone_MainDB.queueQuestSpeech and not skipDelay)) and cur
-            and cur.questID and cur.textType ~= "gossip" and (cur.isPlaying or cur.nextSoundTimer)
+            and cur.questID and cur.textType ~= "gossip" and addon.BeingRead(cur)
 
         -- Newer audio ships as Ogg Vorbis, which is a fraction of the
         -- size of the original PCM library and is what the game itself uses.
@@ -2125,6 +2295,7 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
         -- left its timer running to fire over whatever came next.
         if not queueing then
             StopCurrentSound(true)
+            addon.DropQueuedReplies()
             if #addon.speechQueue == 0 then
                 addon.queuePos, addon.queueTotal = 0, 0
             end
@@ -2136,6 +2307,7 @@ function PlayQuestAudio(textType, skipDelay, forQuestID, queueIt)
             soundFile = soundFile,
             soundPath = soundPath,
             duration = duration,
+            asked = skipDelay and true or nil,
         }
         -- Who is speaking, so their own voiced lines can be waited for (never the player: addon.QuestSpeaker).
         soundData.npcGUID, soundData.npcName, soundData.npcID = addon.QuestSpeaker(questID, textType)
@@ -2304,11 +2476,26 @@ local function ReplaceWholeWord(text, word, replacement, isLetterAt)
 end
 addon.ReplaceWholeWord = ReplaceWholeWord
 
+-- A name in capitals, the way the server writes $N: Foreman Oslow says "no time for idle talk, PARDU", and the capture
+-- went out with the player's name in it (2026-12-28). upper() knows ASCII only, so the accented Latin letters a
+-- character name can have (two bytes, 195 then 160-190; capitals are 32 lower) are done by hand.
+function addon.NameInCapitals(name)
+    return (name:upper():gsub("\195([\160-\182\184-\190])", function(c) return "\195" .. string.char(c:byte() - 32) end))
+end
+
+-- `name`, as written and in capitals, swapped for `replacement`. A two-letter name in capitals is too often a word.
+function addon.ReplaceName(text, name, replacement)
+    text = ReplaceWholeWord(text, name, replacement)
+    local capitals = addon.NameInCapitals(name)
+    if capitals ~= name and #name >= 3 then text = ReplaceWholeWord(text, capitals, replacement) end
+    return text
+end
+
 local function DetokenizePlayerName(text)
     if not text or text == "" then return text end
     local name = UnitName("player")
     if type(name) ~= "string" or name == "" or IsSecret(name) then return text end
-    local ok, res = pcall(ReplaceWholeWord, text, name, PLAYER_NAME_SPOKEN)
+    local ok, res = pcall(addon.ReplaceName, text, name, PLAYER_NAME_SPOKEN)
     return (ok and res) or text
 end
 
@@ -2479,8 +2666,11 @@ end
 --   SpeakStone_QuestTextTakes[questID][passage] = { [""] = "<plain clip's words>", ["_t2"] = "<second text's words>" }
 -- The words on screen pick the take by word overlap. The takes are different lines, not rewordings (the owner keeps
 -- one only for a capture the site held as a different text), so a clear winner is required, and anything unsure plays
--- the plain clip, as every add-on before this one did.
+-- the plain clip, as every add-on before this one did. Two texts can be nearly alike (Forever 98299: "infect forsaken"
+-- / "infect forsaken such as ourselves", 89% the same words), so a take whose words are the ones on screen, all but
+-- word for word, needs only a small lead.
 local QUEST_TAKE_MIN_SCORE, QUEST_TAKE_MARGIN = 0.5, 0.15
+local QUEST_TAKE_SAME_SCORE, QUEST_TAKE_SAME_MARGIN = 0.97, 0.03
 
 function addon.QuestTextTakeSuffix(questID, textType)
     local byQuest = SpeakStone_QuestTextTakes and SpeakStone_QuestTextTakes[tonumber(questID)]
@@ -2503,7 +2693,9 @@ function addon.QuestTextTakeSuffix(questID, textType)
             end
         end
     end
-    if bestScore >= QUEST_TAKE_MIN_SCORE and bestScore - secondScore >= QUEST_TAKE_MARGIN then
+    local lead = bestScore - secondScore
+    if (bestScore >= QUEST_TAKE_MIN_SCORE and lead >= QUEST_TAKE_MARGIN)
+        or (bestScore >= QUEST_TAKE_SAME_SCORE and lead >= QUEST_TAKE_SAME_MARGIN) then
         return best
     end
     return ""
@@ -2627,8 +2819,9 @@ local function QuestQueueHolds()
         return false
     end
     local cur = GetCurrentSound()
-    return (cur and cur.questID and cur.textType ~= "gossip" and (cur.isPlaying or cur.nextSoundTimer))
-        or #addon.speechQueue > 0
+    local waiting = addon.speechQueue[1]
+    return (cur and cur.questID and cur.textType ~= "gossip" and addon.BeingRead(cur))
+        or (waiting ~= nil and waiting.textType ~= "gossip")
 end
 
 -- Gossip clips keyed by their text alone (GossipTextClips.lua, tools/build_gossip_text_clips.py). Some lines are known
@@ -2679,6 +2872,16 @@ local function GossipTextClipSound(liveText)
     end
     if type(clip) ~= "string" or clip == "" then
         return nil
+    end
+    -- A line two speakers say word for word ("Did you have a question?": Li Li in one Lorewalking story, Lorewalker Cho
+    -- in others) names the instances its clip belongs to; anywhere else the words do not say who is speaking.
+    local places = SpeakStone_GossipTextClipPlaces
+    local only = type(places) == "table" and places[clip]
+    if type(only) == "table" then
+        local okI, _, _, _, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+        if not okI or IsSecret(instanceID) or type(instanceID) ~= "number" or not only[instanceID] then
+            return nil
+        end
     end
     return FindSound({ clip })
 end
@@ -2975,6 +3178,29 @@ function addon.GossipClipFor(npcID, liveText)
     return nil
 end
 
+-- The chat window that is open (cleared on GOSSIP_CLOSED). Picking an option re-fires GOSSIP_SHOW without a
+-- GOSSIP_CLOSED between, so the pages of one chat share it. `guid` is nil for a window with no NPC behind it.
+local function OpenChat(guid)
+    local chat = addon.gossipChat
+    if not chat or chat.guid ~= guid then
+        chat = { guid = guid }
+        addon.gossipChat = chat
+    end
+    return chat
+end
+
+-- Whether a page of `chat` waits (queueGossipReplies): a line of the same chat is being read, about to be, or held
+-- while Blizzard's own NPC voice speaks. A line the player paused does not hold it up, as with quests.
+local function ReplyWaits(chat)
+    if not SpeakStone_MainDB.queueGossipReplies then
+        return false
+    end
+    local cur = GetCurrentSound()
+    local ahead = cur or (not addon.pausedSound and addon.speechQueue[1]) or nil
+    return ahead and ahead.textType == "gossip" and ahead.gossipChat == chat
+        and (not cur or addon.BeingRead(cur)) and true or false
+end
+
 -- skipDelay: a play button, not the window opening. Plays now, and plays a
 -- blind-tier greeting again even if this window already heard it.
 -- `greeting` (optional): the text of a quest-giver's greeting window (QUEST_GREETING, GetGreetingText), which the
@@ -2992,6 +3218,9 @@ local function PlayGossipAudio(skipDelay, greeting)
     if IsSecret(npcID) then
         npcID = nil
     end
+    local chat = not greeting and OpenChat(guid) or nil
+    -- A page of the chat being read, with "Queue chat replies" on: it waits, and one with no voice cuts nothing off.
+    local waits = chat and not skipDelay and ReplyWaits(chat)
 
     -- Which variant? Three tiers, strongest evidence first.
     --
@@ -3048,7 +3277,7 @@ local function PlayGossipAudio(skipDelay, greeting)
             addon.reportedMissing[key] = true
             DebugPrint("SpeakStone: NPC " .. npcID .. " is showing gossip text that was never captured -- not autoplaying")
         end
-        YieldToSilentWindow()
+        if not waits then YieldToSilentWindow() end
         return
     elseif tier == "suppressed" then
         if not addon.reportedMissing["gossip-suppressed-" .. npcID] then
@@ -3056,7 +3285,7 @@ local function PlayGossipAudio(skipDelay, greeting)
             DebugPrint("SpeakStone: gossip autoplay suppressed for NPC " .. npcID
                 .. " (" .. SpeakStone_DynamicGossipNPCs[npcID] .. ") -- no captured text to match against")
         end
-        YieldToSilentWindow()
+        if not waits then YieldToSilentWindow() end
         return
     elseif tier == "blind" or tier == "localized" then
         -- Blind tier (and the localized one, ResolveGossipVariant): nothing proves the clip matches what is on screen. Picking
@@ -3065,7 +3294,7 @@ local function PlayGossipAudio(skipDelay, greeting)
         -- latch is cleared on GOSSIP_CLOSED. A play button is asked for, so it
         -- is not latched out.
         if addon.blindGossipPlayedGUID == guid and not skipDelay then
-            YieldToSilentWindow()
+            if not waits then YieldToSilentWindow() end
             return
         end
         addon.blindGossipPlayedGUID = guid
@@ -3083,13 +3312,15 @@ local function PlayGossipAudio(skipDelay, greeting)
             addon.reportedMissing[baseName] = true
             DebugPrint("SpeakStone: no gossip audio for NPC " .. npcID)
         end
-        YieldToSilentWindow()
+        if not waits then YieldToSilentWindow() end
         return
     end
 
     -- Also clears a clip still waiting out the autoplay delay; see the quest
     -- path above.
-    StopCurrentSound()
+    if not waits then
+        StopCurrentSound()
+    end
 
     local npcName = UnitName("npc")
     if IsSecret(npcName) then npcName = nil end
@@ -3115,6 +3346,10 @@ local function PlayGossipAudio(skipDelay, greeting)
         npcGUID = guid,
         npcName = npcName,
         npcID = clipNPC,
+        madeAt = GetTime(),       -- matched with the mark a guard's directions put on the map (SpeechCards.lua)
+        gossipChat = chat,
+        questGreeting = greeting and true or nil,
+        asked = skipDelay and true or nil,
     }
     if greeting then
         soundData.text = greeting
@@ -3123,6 +3358,11 @@ local function PlayGossipAudio(skipDelay, greeting)
         if ok and type(text) == "string" and not IsSecret(text) and text ~= "" then
             soundData.text = text
         end
+    end
+    if waits then
+        soundData.waitedTurn = true   -- its words are on screen meanwhile (DialogueSync.lua)
+        EnqueueSpeech(soundData)
+        return
     end
     addon.activeSound = soundData
     -- Dialogue UI's greeting text: blank it until the voice reaches it (DialogueSync.lua; opt-in).
@@ -3334,7 +3574,7 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
     -- Turning a page of the book being read moves the reading there; it never queues behind its own book.
     local sameBook = cur and cur.textType == "item" and bookReading and bookReading.link == itemLink
     local queueing = SpeakStone_MainDB.queueQuestSpeech and not immediate and not sameBook and cur
-        and cur.questID and cur.textType ~= "gossip" and (cur.isPlaying or cur.nextSoundTimer)
+        and cur.questID and cur.textType ~= "gossip" and addon.BeingRead(cur)
 
     local soundData = {
         questID = baseNames[1],
@@ -3343,6 +3583,7 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
         soundPath = soundPath,
         duration = duration,
         page = page,
+        asked = immediate and true or nil,
     }
     -- The page's text, for the speech frame. Only the page on screen can be
     -- read, so later pages reached with the book closed carry none.
@@ -3401,6 +3642,7 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
 
     -- Clear current sound but preserve the quest queue
     StopCurrentSound(true)
+    addon.DropQueuedReplies()
     addon.activeSound = soundData
     DebugPrint("SpeakStone: playing " .. (itemID and ("item " .. itemID) or ("'" .. itemLink .. "'")) .. " (page " .. page .. ")")
 
@@ -3765,6 +4007,7 @@ local function OnQuestEvent(self, event, ...)
         return
     elseif event == "GOSSIP_CLOSED" then
         addon.blindGossipPlayedGUID = nil
+        addon.gossipChat = nil
         if addon.ShowGossipWindowsAfterClose then addon.ShowGossipWindowsAfterClose() end
         -- Closing the gossip window ends the gossip, not a book or quest line
         -- still being read from a window closed earlier (keepReading*).
@@ -3773,6 +4016,8 @@ local function OnQuestEvent(self, event, ...)
             tostring(SpeakStone_MainDB.stopDialogueOnClose), tostring(cur and cur.soundFile), tostring(cur and cur.textType)))
         if SpeakStone_MainDB.stopDialogueOnClose and cur and cur.textType == "gossip" and not cur.serviceOpened then
             StopCurrentSound()
+        elseif SpeakStone_MainDB.stopDialogueOnClose and not cur then
+            addon.DropQueuedReplies()   -- replies held back while an NPC speaks
         end
         return
     elseif SERVICE_CLOSE_EVENTS[event] then
@@ -4018,9 +4263,9 @@ local function NoteNPCVoice(seconds, interruptPlaying)
                 ResumeQueueAfterNPCVoice()
             else
                 DebugPrint("SpeakStone: an NPC started speaking -- stopping narration")
-                -- Queued quests are paused, not dropped, by a voiced NPC line.
-                local holdQueue = current.questID and current.textType ~= "gossip" and #addon.speechQueue > 0
-                    and SpeakStone_MainDB.queueQuestSpeech
+                -- Queued quests and chat replies are paused, not dropped, by a voiced NPC line.
+                local holdQueue = current.questID and #addon.speechQueue > 0
+                    and addon.QueueAllows(addon.speechQueue[1])
                 StopCurrentSound(holdQueue)
                 if holdQueue then
                     ResumeQueueAfterNPCVoice()

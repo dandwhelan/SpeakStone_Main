@@ -1,8 +1,10 @@
 local addonName, addon = ...
 
--- The look of SpeakStone's own windows (the subtitle bar, the speech frame):
--- three themes the player chooses between (uiTheme), drawn from the designs in
--- docs/ui_theme_designs_20261019.html.
+-- The look of the subtitle bar and the speech frame: a theme the player
+-- chooses (uiTheme), the first three drawn from the designs in
+-- docs/ui_theme_designs_20261019.html. The windows (settings, Journal, setup)
+-- have a theme of their own (menuTheme) and more to choose from, all in
+-- MenuThemes.lua, which adds its themes to the table here.
 --
 --   parchment  tan paper and brown ink, like Dialogue UI's Brown theme
 --   stone      dark charcoal and gold, like the Compendium window (the default)
@@ -116,6 +118,9 @@ function addon.ThemeFollowsDialogueUI()
 end
 
 function addon.Theme()
+    if SpeakStone_MainDB and SpeakStone_MainDB.uiTheme == "menu" and not addon.ThemeFollowsDialogueUI() then
+        return addon.Themes[addon.MenuTheme().key]
+    end
     if addon.ThemeFollowsDialogueUI() then
         return DialogueUITheme() == 2 and followDark or addon.Themes.parchment
     end
@@ -214,7 +219,7 @@ local function Repaint()
 end
 
 function addon.SetTheme(key)
-    if addon.Themes[key] then
+    if addon.Themes[key] or key == "menu" then
         SpeakStone_MainDB.uiTheme = key
         -- A theme picked by hand is the player's choice: stop following
         -- Dialogue UI's, or the pick would not show.
@@ -229,6 +234,21 @@ function addon.SetTheme(key)
 end
 
 -- The "follow Dialogue UI" tickbox changed.
+function addon.DialogueUIThere()
+    return (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("DialogueUI") or _G.DUIQuestFrame) and true or false
+end
+
+-- The themes as choices in a right-click menu (the speech bar's and the subtitles').
+function addon.ThemeRadios(menu)
+    local function Own() return addon.ThemeFollowsDialogueUI() or SpeakStone_MainDB.uiTheme ~= "menu" end
+    menu:CreateRadio("Same as the settings window", function() return not Own() end,
+        function() addon.SetTheme("menu") end)
+    for _, key in ipairs(addon.ThemeOrder) do
+        menu:CreateRadio(addon.Themes[key].label, function() return Own() and addon.Theme().key == key end,
+            function() addon.SetTheme(key) end)
+    end
+end
+
 function addon.ThemeFollowChanged()
     Repaint()
 end
@@ -298,16 +318,18 @@ end
 
 -- Dark ink on paper reads badly with the game's drop shadow behind it: off on
 -- the light theme, back to the game's own on the dark ones.
-function addon.ThemeShadow(fontString)
+-- `theme`: the speech bar's (addon.Theme()) where it is not a window's text.
+function addon.ThemeShadow(fontString, theme)
     if fontString.SetShadowColor then
-        local light = addon.Theme().light
+        local light = (theme or addon.MenuTheme()).light
+        if not theme and fontString.ssBar and addon.MenuTheme().ui.bar then light = false end
         fontString:SetShadowColor(0, 0, 0, light and 0 or 1)
         fontString:SetShadowOffset(light and 0 or 1, light and 0 or -1)
     end
 end
 
 local function Recolour(frame, theme, depth)
-    if depth > 8 then
+    if depth > 8 or frame.ssNoTheme then
         return
     end
     if frame.ssCardBg then
@@ -316,8 +338,12 @@ local function Recolour(frame, theme, depth)
     for _, region in ipairs({ frame:GetRegions() }) do
         if region.GetObjectType and region:GetObjectType() == "FontString" then
             addon.ThemeShadow(region)
+            addon.MenuType(region)
             local role = Role(region)
-            if role then
+            if region.ssBar and theme.ui.bar then
+                -- On the title bar: ssBar = "title" or "sub".
+                region:SetTextColor(unpack(region.ssBar == "title" and theme.ui.bar or theme.ui.barDim))
+            elseif role then
                 region:SetTextColor(unpack(theme[role]))
             end
         end
@@ -331,52 +357,5 @@ end
 
 -- For windows drawn by UIKit.lua: recolour the text it did not paint itself.
 function addon.ThemeRecolour(window)
-    Recolour(window, addon.Theme(), 0)
-end
-
-local CHROME = { "NineSlice", "Bg", "TitleBg", "TopTileStreaks", "Inset" }
-
-local function SetChrome(window, shown)
-    for _, key in ipairs(CHROME) do
-        local part = window[key]
-        if part and part.SetShown then
-            part:SetShown(shown)
-        end
-    end
-end
-
-function addon.ThemeWindow(window)
-    if not window then
-        return
-    end
-    local theme = addon.Theme()
-    local plain = theme.key == "stone"
-    local art = addon.ThemeSlice(window, "window")
-    -- Blizzard's own frame art steps aside for Dialogue UI's.
-    SetChrome(window, not art)
-    if not window.ssBack then
-        window.ssBack = window:CreateTexture(nil, "BACKGROUND", nil, 3)
-        window.ssBack:SetAllPoints(window.Inset or window)
-    end
-    if plain or art then
-        window.ssBack:Hide()
-    else
-        addon.ThemeBackground(window.ssBack, false)
-        window.ssBack:Show()
-    end
-    local tint = (plain or art) and { 1, 1, 1 } or theme.border
-    if window.NineSlice and not art then
-        for _, region in ipairs({ window.NineSlice:GetRegions() }) do
-            if region.SetVertexColor then
-                region:SetVertexColor(tint[1], tint[2], tint[3])
-            end
-        end
-    end
-    if window.TitleBg and window.TitleBg.SetVertexColor then
-        window.TitleBg:SetVertexColor(tint[1], tint[2], tint[3])
-    end
-    if window.TitleText then
-        window.TitleText:SetTextColor(unpack(plain and { 1, 0.82, 0 } or theme.title))
-    end
-    Recolour(window, theme, 0)
+    Recolour(window, addon.MenuTheme(), 0)
 end

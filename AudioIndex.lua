@@ -247,3 +247,54 @@ function addon.GetInstalledAudioSummary()
     local packs, clips, questCount = CountAudio()
     return packs, clips, questCount
 end
+
+-- --------------------------------------------------------------------------
+-- When each voice pack last played something (the Journal's Packs page)
+-- --------------------------------------------------------------------------
+-- Owner, 2026-12-29: "show the last time a file from one of the packs played, and if it's not played for over 30 mins go
+-- red and suggest disabling". Saved as packPlayed (pack folder -> time) and packSession (when this login began: a pack
+-- that last played yesterday is not red the moment you log in, only after 30 minutes without it).
+local PACK_IDLE = 30 * 60
+
+function addon.NotePackPlayed(soundPath)
+    local pack = type(soundPath) == "string" and soundPath:match("AddOns[\\/]+([^\\/]+)[\\/]")
+    local db = SpeakStone_MainDB
+    if not (pack and db) or not (addon.soundSources and addon.soundSources[pack]) then return end
+    if type(db.packPlayed) ~= "table" then db.packPlayed = {} end
+    db.packPlayed[pack] = time()
+end
+
+-- Seconds since the pack played (nil: never), and whether that is long enough to say so.
+function addon.PackIdle(pack)
+    local db, now = SpeakStone_MainDB or {}, time()
+    local last = type(db.packPlayed) == "table" and tonumber(db.packPlayed[pack]) or nil
+    local since = math.max(last or 0, tonumber(db.packSession) or now)
+    return last and math.max(0, now - last) or nil, now - since >= PACK_IDLE
+end
+
+-- Installed, but switched off in the game's AddOns list: not missing, so nothing asks the player to go and get it.
+function addon.PackOff(pack)
+    if addon.soundSources and addon.soundSources[pack] then return false end
+    local info = C_AddOns and C_AddOns.GetAddOnInfo
+    if not info then return false end
+    local ok, _, _, _, _, reason = pcall(info, pack)
+    return ok and reason == "DISABLED"
+end
+
+function addon.AgoText(seconds)
+    local minutes = math.floor((seconds or 0) / 60)
+    if minutes < 1 then return "just now" end
+    if minutes < 60 then return minutes .. " min ago" end
+    local hours = math.floor(minutes / 60)
+    if hours < 24 then return hours .. (hours == 1 and " hour ago" or " hours ago") end
+    local days = math.floor(hours / 24)
+    return days .. (days == 1 and " day ago" or " days ago")
+end
+
+local session = CreateFrame("Frame")
+session:RegisterEvent("PLAYER_ENTERING_WORLD")
+session:SetScript("OnEvent", function(self, event, isInitialLogin)
+    self:UnregisterEvent(event)
+    local db = SpeakStone_MainDB
+    if db and (isInitialLogin or not tonumber(db.packSession)) then db.packSession = time() end
+end)

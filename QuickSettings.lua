@@ -57,7 +57,7 @@ function Modes.SetWalkAway(mode)
             Notify("speechBar")
         elseif mode == "bar" and was == "float" then
             local before = db.speechBarBeforeFloat
-            db.speechBar = (before == "large") and "large" or "small"
+            db.speechBar = (before == "small" or before == "large" or addon.SpeechLooks[before]) and before or "keystone"
             Notify("speechBar")
         end
     elseif mode == "subtitles" then
@@ -199,24 +199,59 @@ addon.QUICK_PRESETS = {
     { key = "tv", label = "TV / Sofa", tip = "Big gliding text, quests accepted and queued for you, the bar out of the way in fights." },
 }
 
+-- Playing from the sofa, for the preset, the Controller & TV page and the setup alike: the TV size with its own text,
+-- quests taken and queued, the bar out of the way in fights. pad: a controller is in hand, so its prompts too.
+function addon.ApplySofa(pad)
+    local db = DB()
+    if pad and addon.SetControllerLayout and not (db.controllerLayout == "XBOX" or db.controllerLayout == "PS") then
+        addon.SetControllerLayout((addon.ControllerDetect and addon.ControllerDetect()) or "XBOX")
+    end
+    addon.UseTVSize(true)
+    db.speechTVSize, db.speechTVScale, db.speechTVTextSize = nil, nil, nil
+    db.speechCompact = true
+    db.speechFitText = false
+    db.speechCombat = "hide"
+    db.speechHideOnTaxi = false
+    db.controllerRumble = true
+    db.controllerShowLegend = true
+    db.autoAcceptQuests = true
+    db.queueQuestSpeech = true
+    db.showSpeechFrame = true
+    db.showSubtitles = false
+    Notify("showSubtitles")
+    Notify("speechCompact")
+    Notify("queueQuestSpeech")
+end
+
+-- The TV size while a controller is in use. The small bar and Floating have none (owner 2026-12-05), so they make way
+-- for the large bar, and come back with the next preset that is not the sofa's.
+function addon.UseTVSize(on)
+    local db = DB()
+    if on and not addon.SpeechLooks[db.speechBar] and db.speechBar ~= "large" then
+        db.speechBarBeforeTV = db.speechBar
+        db.speechBar = "large"
+        Notify("speechBar")
+    end
+    db.speechTVOnPad = on and true or false
+    db.speechAutoScroll = true
+    if on and addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
+    Notify("speechTVOnPad")
+end
+
 function addon.ApplyQuickPreset(key)
+    local db = DB()
+    if addon.ApplyProfile then addon.ApplyProfile(key == "tv" and "full" or key) end
     if key == "tv" then
-        if addon.ApplyProfile then addon.ApplyProfile("full") end
-        local db = DB()
-        db.speechTVOnPad = true
+        addon.ApplySofa()
         db.speechTVAlways = true
-        db.speechCompact = true
-        db.speechFitText = false
-        db.speechAutoScroll = true
-        db.speechCombat = "hide"
-        db.speechHideOnTaxi = false
-        db.queueQuestSpeech = true
-        db.autoAcceptQuests = true
         db.profile = "tv"
         Notify("speechTVAlways")
-        Notify("speechCompact")
-    elseif addon.ApplyProfile then
-        addon.ApplyProfile(key)
+    elseif db.speechBarBeforeTV then
+        if db.speechBar == "large" then
+            db.speechBar = db.speechBarBeforeTV
+            Notify("speechBar")
+        end
+        db.speechBarBeforeTV = nil
     end
     RefreshAll()
 end
@@ -249,7 +284,7 @@ function addon.PlaySampleLine()
         if files[i]:find("_description") then pick = i break end
         pick = pick or i
     end
-    sample = addon.PlayClip("Interface\\AddOns\\" .. packs[pick] .. "\\Sounds\\" .. files[pick], "Dialog")
+    sample = addon.PlayClip("Interface\\AddOns\\" .. packs[pick] .. "\\Sounds\\" .. files[pick], addon.VoiceChannel())
     return sample ~= nil
 end
 
@@ -272,7 +307,7 @@ local ROW_H, HEAD_H, DIV_H = 22, 20, 9
 
 local function PaintPopup()
     if not popup then return end
-    local ui = addon.Theme().ui
+    local ui = addon.MenuTheme().ui
     popup.bg:SetColorTexture(ui.box.bg[1], ui.box.bg[2], ui.box.bg[3], 0.98)
     popup.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 1)
 end
@@ -336,7 +371,7 @@ local function PopupRow(i)
 end
 
 local function FillPopup()
-    local ui = addon.Theme().ui
+    local ui = addon.MenuTheme().ui
     local items = type(popup.source) == "function" and popup.source() or popup.source or {}
     local opts = popup.opts or {}
     popup.title:SetText(opts.title or "")
@@ -347,6 +382,9 @@ local function FillPopup()
     popup.subtitle:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
     addon.ThemeShadow(popup.title)
     addon.ThemeShadow(popup.subtitle)
+    -- The theme's typeface goes on before anything is measured.
+    addon.MenuType(popup.title)
+    addon.MenuType(popup.subtitle)
 
     local width = math.max(opts.width or 200, (opts.title and popup.title:GetStringWidth() + 24) or 0)
     local top = 4
@@ -365,6 +403,7 @@ local function FillPopup()
         row:SetPoint("TOPLEFT", popup, "TOPLEFT", 3, -y)
         row:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -3, -y)
         row.check:Hide()
+        addon.MenuType(row.hint)
         row.hint:SetText(item.hint or "")
         row.line:SetShown(item.divider == true)
         row.line:SetColorTexture(ui.divider[1], ui.divider[2], ui.divider[3], ui.divider[4] or 1)
@@ -378,7 +417,7 @@ local function FillPopup()
             y = y + DIV_H
         elseif item.header then
             row:SetHeight(HEAD_H)
-            row.text:SetFontObject("GameFontNormalSmall")
+            addon.MenuFont(row.text, "GameFontNormalSmall")
             row.text:SetText(item.header)
             row.text:SetPoint("LEFT", row, "LEFT", 10, -2)
             row.text:SetTextColor(ui.accent[1], ui.accent[2], ui.accent[3])
@@ -387,7 +426,7 @@ local function FillPopup()
         else
             row:SetHeight(ROW_H)
             row:EnableMouse(true)
-            row.text:SetFontObject("GameFontHighlight")
+            addon.MenuFont(row.text, "GameFontHighlight")
             row.text:SetPoint("LEFT", row, "LEFT", 26, 0)
             row.text:SetText(item.label or "")
             local ink = item.disabled and ui.off or ui.text
@@ -531,7 +570,7 @@ local function Tokens()
     t[#t + 1] = { word = "show", text = SHOW_PHRASE[Modes.WalkAway()], title = "When you walk away",
                   menu = function()
                       return ChoiceMenu(Modes.WalkAway(), {
-                          { "bar", "In the speech bar", "The speaker's face and name with the line, low on the screen, with Pause and Replay." },
+                          { "bar", "In the speech bar", "The speaker's face and name with the words, and Pause and Replay when you point at it." },
                           { "floating", "Floating over the world", "See-through: the name and the words with no panel. Its buttons show when you point at it." },
                           { "subtitles", "As subtitles", "Only the words, centred like a film's." },
                           { "none", "Nowhere: sound alone", "Nothing is drawn; the voice still plays." },
@@ -635,7 +674,7 @@ function addon.Sentence(parent, width, fontObject)
     end
 
     function s:PaintPiece(p)
-        local ui = addon.Theme().ui
+        local ui = addon.MenuTheme().ui
         if p.tok and p.tok.word then
             local fill = p.over and ui.hover or ui.inset
             p.bg:SetColorTexture(fill[1], fill[2], fill[3], p.over and math.max(fill[4] or 0.2, 0.2) or (fill[4] or 0.6))
@@ -660,6 +699,7 @@ function addon.Sentence(parent, width, fontObject)
             p:Show()
             p.label:ClearAllPoints()
             p.label:SetPoint("LEFT", p, "LEFT", tok.word and PAD or 0, 1)
+            addon.MenuType(p.label)
             p.label:SetText(tok.text)
             p:EnableMouse(tok.word ~= nil)
             local w = math.ceil(p.label:GetStringWidth()) + (tok.word and PAD * 2 or 0)
@@ -682,9 +722,7 @@ function addon.Sentence(parent, width, fontObject)
     end
 
     if addon.ThemeRegister then
-        addon.ThemeRegister(function()
-            for _, p in ipairs(s.pieces) do s:PaintPiece(p) end
-        end)
+        addon.ThemeRegister(function() s:Refresh() end)     -- a theme's typeface has its own widths
     end
     s:SetScript("OnShow", function(self) self:Refresh() end)
     s:Refresh()
@@ -771,7 +809,7 @@ local function PlayerMenuItems()
           disabled = not (paused or playing),
           onClick = function() addon.TogglePause() end },
         { label = "Stop", disabled = not (paused or playing or waiting > 0),
-          tip = "Stops the line and forgets any quests waiting their turn.",
+          tip = "Stops the line and forgets any lines waiting their turn.",
           onClick = function() addon.StopEverything() end },
         { label = "Skip to the next quest", hint = waiting > 0 and (waiting .. " waiting") or nil,
           disabled = waiting == 0 or not addon.PlayNextQueued,

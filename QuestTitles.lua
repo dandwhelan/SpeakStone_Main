@@ -3154,12 +3154,14 @@ SpeakStone_QuestTitles = {
 [6710]="[DEPRECATED] <TXT> UBRS, STRATH, SCHOL",
 [6721]="The Hunter's Path",
 [6722]="The Hunter's Path",
+[6741]="More Booty!",
 [6761]="The New Frontier",
 [6762]="Rabine Saturna",
 [6781]="More Armor Scraps",
 ]==],
 [==[
 
+[6801]="Lokholar the Ice Lord",
 [6804]="Poisoned Water",
 [6805]="Stormers and Rumblers",
 [6821]="Eye of the Emberseer",
@@ -3275,6 +3277,7 @@ SpeakStone_QuestTitles = {
 [7368]="Defusing the Threat",
 [7383]="Teldrassil: The Burden of the Kaldorei",
 [7384]="<nyi> <txt> The Scale Crafters",
+[7385]="A Gallon of Blood",
 [7386]="Crystal Cluster",
 [7401]="WANTED: Dwarves!",
 [7402]="WANTED: Orcs!",
@@ -32725,6 +32728,7 @@ SpeakStone_QuestTitles = {
 [72803]="Ravine River Run - Reverse",
 [72805]="Emerald Gardens Ascent - Reverse",
 [72807]="River Rapids Route - Reverse",
+[72809]="Insert Coin",
 [72810]="A Shattered Path Through Time",
 [72831]="Creative Solutions",
 ]==],
@@ -38642,6 +38646,7 @@ SpeakStone_QuestTitles = {
 [==[
 
 [92544]="Al'Aketh Thugs",
+[92545]="Ravenlock's Quest",
 [92550]="Havoc in the Highlands",
 [92551]="Stolen Supplies",
 [92553]="Restocking the Larders",
@@ -39483,7 +39488,10 @@ SpeakStone_QuestTitles = {
 [94321]="Craftsman's Writ: Flask of Chromatic Resistance",
 [94322]="Craftsman's Writ: Limited Invulnerability Potion",
 [94325]="Craftsman's Writ: Radiant Circlet",
+[94326]="Craftsman's Writ: Radiant Belt",
+[94328]="Craftsman's Writ: Mithril Spurs",
 [94332]="Craftsman's Writ: Arcanite Skeleton Key",
+[94333]="Craftsman's Writ: Ebon Shiv",
 ]==],
 [==[
 
@@ -39819,6 +39827,7 @@ SpeakStone_QuestTitles = {
 [95069]="Torn Twilight Missive",
 [95070]="Permafrosted Keystone",
 [95071]="Enchanted Naga Scroll",
+[95087]="A Fungus Among Them",
 ]==],
 [==[
 
@@ -39912,6 +39921,7 @@ SpeakStone_QuestTitles = {
 [95302]="To the Core of the Matter",
 [95307]="Worldcore Revealed",
 [95309]="No Orc Left Behind",
+[95310]="Prove Your Work: Engineering",
 [95312]="Coming to Collect",
 [95314]="That Shadowvale Green Elixir",
 [95315]="The Riverglades Report",
@@ -39922,6 +39932,7 @@ SpeakStone_QuestTitles = {
 [95320]="A Curious Question",
 [95321]="Tazzik's Dues",
 [95322]="Get the Goods",
+[95323]="Prove Your Work: Tailoring",
 [95324]="The War Beyond the Roots",
 [95325]="We've Been Robbed!",
 [95326]="The Big Payback",
@@ -39929,10 +39940,12 @@ SpeakStone_QuestTitles = {
 [95328]="Whispering Horror Residue",
 [95329]="Out in the Field",
 [95330]="Love Thy Neighbor",
+[95333]="Smoldering Hide of the Beast",
 [95336]="Frenzied Fossicking",
 [95349]="The Earthen Ring",
 [95350]="Welcome to Azeroth",
 [95355]="The Messenger",
+[95357]="Letter of Recommendation: Blacksmithing",
 ]==],
 [==[
 
@@ -40476,6 +40489,7 @@ SpeakStone_QuestTitles = {
 [96912]="Field of Honor: Week 1",
 [96913]="Field of Honor: Week 2",
 [96916]="Field of Honor: Week 5",
+[96919]="Field of Honor: Week 8",
 [96930]="The Capricious Corvid",
 [96931]="Heading Up the Mountain",
 [96936]="Accolades for the Umbral Contender",
@@ -40792,6 +40806,8 @@ SpeakStone_QuestTitles = {
 [97987]="Stormwind's High Order",
 [97988]="Orgrimmar's Windshapers",
 [98013]="Swelling Forces",
+[98015]="Nebulous Voidcores: Voidlight Marl",
+[98016]="Nebulous Voidcores: Gold",
 [98021]="Journey to Sentinel Hill",
 [98024]="Journey to the Crossroads",
 [98025]="WANTED: Jai'vhanel",
@@ -40999,6 +41015,7 @@ SpeakStone_QuestTitles = {
 [99019]="Heart of Flesh, Heart of Stone",
 [99020]="Heart of Flesh, Heart of Stone",
 [99025]="Heart of Flesh, Heart of Stone",
+[99027]="A Kingly Tribute",
 [99030]="A Kingly Tribute",
 [99033]="A Kingly Tribute",
 [99036]="The Path of Frost",

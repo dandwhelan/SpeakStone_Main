@@ -95,7 +95,8 @@ function addon.LorePackInfo()
     return "SpeakStone Lore Voices", "https://www.curseforge.com/wow/addons/speakstone-lore-voices"
 end
 function addon.HasLorePack()
-    return (addon.soundSources and addon.soundSources[LorePackName()] ~= nil) or false
+    return (addon.soundSources and addon.soundSources[LorePackName()] ~= nil)
+        or (addon.PackOff ~= nil and addon.PackOff(LorePackName()))
 end
 
 local LORE_PACK_NEWS_TEXT = "New optional extra: the SpeakStone Lore pack\n\n"
