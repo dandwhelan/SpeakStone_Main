@@ -645,12 +645,13 @@ local function SavePosition()
     db.speechFramePos = { point, relativePoint, x * scale, y * scale }
 end
 
--- In the picker: in its middle, as big as it fits, never bigger than full size.
+-- In the picker: in its middle, as big as it fits, never bigger than full size -- or, on the setup's page where its
+-- size is picked (trueSize), at the player's own.
 local function FitDock()
     local w, h = frame:GetWidth() or 0, frame:GetHeight() or 0
     local roomW, roomH = dock:GetWidth() - 40, dock:GetHeight() - 40      -- the frames' own corners stand out a little
     if w <= 0 or h <= 0 or roomW <= 0 or roomH <= 0 then return end
-    local scale = math.min(1, roomW / w, roomH / h)
+    local scale = math.min(dock.trueSize and SizeScale() or 1, roomW / w, roomH / h)
     if dock.fitted == scale then return end
     dock.fitted = scale
     frame:SetScale(scale)
@@ -2621,18 +2622,18 @@ local function ShouldShow(sd)
         return true
     end
     if not DB().showSpeechFrame or sd.frameDismissed then
-        return false, "the speech bar is switched off in /ss > On screen"
+        return false, "the speech bar is switched off in /ss > Speech bar"
     end
     -- The subtitles take over the job of showing the text.
     if addon.SubtitlesEnabled and addon.SubtitlesEnabled() then
-        return false, "subtitles are chosen instead of the bar in /ss > On screen"
+        return false, "subtitles are chosen instead of the bar in /ss > Speech bar"
     end
     -- No longer hidden behind a Blizzard talking head (owner, 2026-11-23: it hid the bar while the quest line kept
     -- playing, "shouldn't it stay on?"): the line being read stays on screen with its text.
     -- speechWhileOpen: over the open window too (owner, 2026-12-29: no bar "on auto play on quests").
     if DB().speechWhileOpen ~= true and SourceWindowOpen(sd) then
         return false, "the quest window (or the quest log) is still open. To see the bar then too, tick \"Also while "
-            .. "the quest window is open\" in /ss > On screen"
+            .. "the quest window is open\" in /ss > Speech bar"
     end
     if CombatMode() == "hide" and InFight() then
         return false, "you are in combat and \"Bar in combat\" is set to Hide"
@@ -2652,22 +2653,20 @@ end
 
 -- --------------------------------------------------------------------------
 -- Animation (speechAnimate, on by default; player request 2026-12-04).
--- The bar fades in while gliding up a few pixels, fades out
--- when it goes, and each new line's words fade in. The fade is a level the
--- combat fade multiplies, so "Fade in combat" still works; the glide is a
--- Translation animation, which moves the bar as drawn and never its saved
--- position.
+-- The bar comes and goes with an effect of the player's choosing (Effects.lua: speechOpenFx, speechCloseFx), and each
+-- new line's words fade in. The fade is a level the combat fade multiplies, so "Fade in combat" still works; the
+-- effect moves the bar as drawn and never its saved position.
 -- --------------------------------------------------------------------------
--- Fade in .18 s, fade out .2 s, new line .28 s (smoothstep), divided by
--- speechAnimSpeed (0.5 = half speed, 2 = twice as fast; 1 = Normal).
-local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
+-- New line .28 s (smoothstep), divided by speechAnimSpeed (0.5 = half speed, 2 = twice as fast; 1 = Normal).
+local LINE_IN = 0.28
 -- Height ease (SIZE_EASE 10: a tenth of the way per 1/100 s, roughly) and the flight out of the dialogue
 -- window (lifted over .1 s, flown over .42 s, landing with a jump of 7 over .4 s).
 local SIZE_EASE = 10
 local FLY_LIFT, FLY_TIME, FLY_LAND, FLY_GIVE = 0.1, 0.42, 0.4, 7
 -- The bar flies from a dialogue window that closed this recently.
 local FLY_WINDOW = 0.6
-local anim = { level = 1, want = 1, base = 1 }
+-- time: what the fade takes, as the effect playing says; fx: that effect.
+local anim = { level = 1, want = 1, base = 1, time = 0.2 }
 local animator
 
 local function Animated()
@@ -2683,12 +2682,24 @@ local function Smooth(t)
     return t * t * (3 - 2 * t)
 end
 
+-- The words of a line, and with `title` whose they are.
+local function WordsAlpha(alpha, title)
+    if not frame.scroll then return end
+    frame.scroll:SetAlpha(alpha)
+    if title or alpha == 1 then
+        frame.name:SetAlpha(alpha)
+        frame.subtitle:SetAlpha(alpha)
+    end
+end
+
 local function ApplyAlpha()
-    local alpha = anim.base * Smooth(anim.level)
+    local alpha = anim.base * addon.EffectAlpha(anim.fx, anim.level)
     frame:SetAlpha(alpha)
     -- A 3D model draws at its own alpha whatever its parent's (owner, 2026-11-23: "the 3D spoken head didn't
     -- fade at all"), so it is set on the model itself.
     local m = frame.model
+    -- It does not grow with its parent either: kept back until the bar is its own size.
+    if anim.fx and anim.fx.sx and anim.level < 1 then alpha = 0 end
     if m and m:IsShown() and m.lastAlpha ~= alpha then
         m.lastAlpha = alpha
         pcall(m.SetModelAlpha, m, alpha)
@@ -2699,7 +2710,7 @@ end
 local function AnimStep(_, elapsed)
     local busy = false
     if anim.level ~= anim.want then
-        local step = elapsed * AnimSpeed() / (anim.want > anim.level and ANIM_IN or ANIM_OUT)
+        local step = elapsed / anim.time
         if anim.want > anim.level then
             anim.level = math.min(anim.want, anim.level + step)
         else
@@ -2713,8 +2724,8 @@ local function AnimStep(_, elapsed)
     end
     if anim.lineT then
         anim.lineT = anim.lineT + elapsed
-        local t = math.min(1, anim.lineT * AnimSpeed() / LINE_IN)
-        if frame.scroll then frame.scroll:SetAlpha(Smooth(t)) end
+        local t = math.max(0, math.min(1, anim.lineT * AnimSpeed() / LINE_IN))
+        WordsAlpha(Smooth(t), anim.title)
         if t >= 1 then anim.lineT = nil else busy = true end
     end
     local want = anim.heightWant
@@ -2739,24 +2750,6 @@ local function Animate()
         animator:SetScript("OnUpdate", AnimStep)
     end
     animator:Show()
-end
-
-local function Glide()
-    if not frame.glide then
-        local group = frame:CreateAnimationGroup()
-        local down = group:CreateAnimation("Translation")
-        down:SetOffset(0, -GLIDE)
-        down:SetDuration(0.001)
-        down:SetOrder(1)
-        local up = group:CreateAnimation("Translation")
-        up:SetOffset(0, GLIDE)
-        up:SetOrder(2)
-        if up.SetSmoothing then up:SetSmoothing("OUT") end
-        frame.glide, frame.glideUp = group, up
-    end
-    frame.glideUp:SetDuration((ANIM_IN + 0.06) / AnimSpeed())
-    frame.glide:Stop()
-    frame.glide:Play()
 end
 
 -- The dialogue window the bar flies out of: Dialogue UI's, or Blizzard's quest / gossip frame. Where it was, in
@@ -2865,9 +2858,7 @@ local function Fly()
     p.give:SetDuration(FLY_LAND * 0.35 / speed)
     p.settle:SetOffset(0, -FLY_GIVE)
     p.settle:SetDuration(FLY_LAND * 0.65 / speed)
-    if frame.glide then
-        frame.glide:Stop()
-    end
+    addon.StopEffect(frame)
     group:Play()
     frame.fly = group
     return true
@@ -2886,12 +2877,38 @@ SetBarHeight = function(height)
     frame:SetHeight(height)
 end
 
--- Show the bar at `base` alpha (the combat fade), fading and gliding in if it was hidden.
+local function StopMoving()
+    if frame.fly then frame.fly:Stop() end
+    addon.StopEffect(frame)
+end
+
+-- The bar's way in, or out: sets how long the fade beside it takes.
+local function PlayWay(way)
+    local key = addon.BarEffect(way, Bar())
+    if key == "fly" then
+        HookFlySources()
+        local ok, flew = pcall(Fly)
+        if ok and flew and not dock then
+            anim.time, anim.fx = addon.Effects.glide.open / AnimSpeed(), addon.Effects.glide
+            return
+        end
+        key = "glide"
+    end
+    if frame.fly then frame.fly:Stop() end
+    local ok, time, fx = pcall(addon.PlayEffect, frame, key, way, AnimSpeed())
+    anim.time, anim.fx = ok and time or 0.2, ok and fx or nil
+    if anim.fx and anim.fx.words and way == "open" then
+        anim.lineT, anim.title = -anim.time * 0.75, true
+        WordsAlpha(0, true)
+    end
+end
+
+-- Show the bar at `base` alpha (the combat fade), with its opening if it was hidden.
 local function ShowBar(base)
     anim.base = base or 1
     if not Animated() then
         anim.level, anim.want, anim.lineT = 1, 1, nil
-        if frame.scroll then frame.scroll:SetAlpha(1) end
+        WordsAlpha(1)
         ApplyAlpha()
         frame:Show()
         return
@@ -2899,11 +2916,10 @@ local function ShowBar(base)
     if not frame:IsShown() then
         anim.level = 0
         frame:Show()
-        HookFlySources()
-        local ok, flew = pcall(Fly)
-        if not (ok and flew) then
-            pcall(Glide)
-        end
+        PlayWay("open")
+    elseif anim.want == 0 then
+        StopMoving()        -- wanted again on its way out: back in its place
+        anim.fx = nil
     end
     if anim.want ~= 1 or anim.level ~= 1 then
         anim.want = 1
@@ -2923,6 +2939,7 @@ local function HideBar()
     end
     if anim.want ~= 0 then
         anim.want = 0
+        PlayWay("close")
         Animate()
     end
 end
@@ -2930,7 +2947,8 @@ end
 -- A new line in a bar already showing: its words fade in.
 local function FadeLineIn()
     if frame and frame:IsShown() and Animated() and frame.scroll then
-        anim.lineT = 0
+        anim.lineT, anim.title = 0, false
+        WordsAlpha(1)
         frame.scroll:SetAlpha(0)
         Animate()
     end
@@ -3227,9 +3245,17 @@ function addon.SpeechFrameScale()
     return SizeScale()
 end
 
-function addon.SpeechFrameSetScale(scale)
-    DB()[ScaleKeyName()] = scale
-    if frame then ApplyPosition() end
+-- The text size in force, as one of addon.SpeechTextSizes' keys: the TV one while TV size is.
+addon.SpeechTextSizes = TEXT_SIZES
+addon.SpeechFrameTextSize = CurrentTextKey
+
+function addon.SpeechFrameSetTextSize(key)
+    DB()[TextKeyName()] = key
+    addon.SpeechSettingChanged("speechTextSize")
+end
+
+-- `again`: gone first, so its opening is seen, and its closing after.
+function addon.SpeechFrameGlimpse(again)
     -- A glimpse of it at its own place, over the settings window and out of the mouse's way, gone soon after.
     if not current and not dock and not (addon.activeSound and addon.activeSound.isPlaying) then
         addon.SpeechFramePreview()
@@ -3239,7 +3265,21 @@ function addon.SpeechFrameSetScale(scale)
             frame:EnableMouse(false)
         end
     end
-    if current and current.untilTime then current.untilTime = GetTime() + 1.6 end
+    if current and current.untilTime then
+        current.untilTime = GetTime() + 1.6
+        if again and Animated() then
+            StopMoving()
+            frame:Hide()
+            anim.level, anim.want = 0, 0
+            ShowBar(anim.base)
+        end
+    end
+end
+
+function addon.SpeechFrameSetScale(scale)
+    DB()[ScaleKeyName()] = scale
+    if frame then ApplyPosition() end
+    addon.SpeechFrameGlimpse()
 end
 
 function addon.SpeechFrameResetPosition()
@@ -3330,6 +3370,25 @@ function OpenMenu(owner)
     end
     MenuUtil.CreateContextMenu(owner, function(_, root)
         root:CreateTitle("SpeakStone speech bar")
+        -- Every choice made here also shows in the settings window, if that is open.
+        local function Tell() if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end end
+        local function Set(key, value)
+            db[key] = value
+            addon.SpeechSettingChanged(key)
+            Tell()
+        end
+        local function Toggle(key) return function() Set(key, not db[key]) end end
+        local looks = root:CreateButton("Look")
+        local function Look(key, label)
+            looks:CreateRadio(label, function() return Bar() == key end, function() Set("speechBar", key) end)
+        end
+        Look("small", "Small")
+        Look("large", "Large")
+        Look("float", "Floating")
+        looks:CreateDivider()
+        for _, key in ipairs(addon.SpeechLookOrder) do Look(key, addon.SpeechLooks[key].label) end
+        -- The drawn looks bring their own colours.
+        if not addon.SpeechLooks[Bar()] then addon.ThemeRadios(root:CreateButton("Colours")) end
         -- While TV size is in force (controller, or the TV / Sofa layout) these two menus set the TV choices.
         local tvTag = TVNow() and " (controller / TV)" or ""
         local sizeMenu = root:CreateButton("Size" .. tvTag)
@@ -3338,81 +3397,60 @@ function OpenMenu(owner)
                 function() return CurrentSizeKey() == size.key and not DB()[ScaleKeyName()] end,
                 function() PickSize(size.key) end)
         end
-        local themes = root:CreateButton("Theme")
-        addon.ThemeRadios(themes)
         local textMenu = root:CreateButton("Text size" .. tvTag)
         for _, size in ipairs(TEXT_SIZES) do
             textMenu:CreateRadio(size.label,
                 function() return CurrentTextKey() == size.key end,
-                function() db[TextKeyName()] = size.key; addon.SpeechSettingChanged("speechTextSize") end)
+                function() addon.SpeechFrameSetTextSize(size.key) end)
         end
         local linesMenu = root:CreateButton("Lines at a time")
         for n = 1, 6 do
             linesMenu:CreateRadio(n == 1 and "1 line" or n .. " lines", function() return Lines() == n end,
-                function() db.speechLines = n; addon.SpeechSettingChanged("speechLines") end)
+                function() Set("speechLines", n) end)
         end
-        local combatMenu = root:CreateButton("In combat")
+        if Bar() == "large" then
+            linesMenu:CreateDivider()
+            linesMenu:CreateCheckbox("The whole passage at once",
+                function() return db.speechFitText and not Compact() end,
+                function() addon.SettingModes.SetBarLayout(Compact() and "full" or "compact"); Tell() end)
+        end
+        local shows = root:CreateButton("When it shows")
+        shows:CreateTitle("In combat")
         for _, opt in ipairs({ { "show", "Keep showing" }, { "fade", "Fade it back" }, { "hide", "Hide it (the voice carries on)" } }) do
-            combatMenu:CreateRadio(opt[2], function() return CombatMode() == opt[1] end,
-                function() db.speechCombat = opt[1] end)
+            shows:CreateRadio(opt[2], function() return CombatMode() == opt[1] end,
+                function() Set("speechCombat", opt[1]) end)
         end
-        root:CreateCheckbox("Always show the buttons",
-            function() return ButtonsAlways() end,
-            function()
-                db.speechButtons = ButtonsAlways() and "hover" or "always"
-                if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
-            end)
-        root:CreateCheckbox("Hide on flight paths",
-            function() return db.speechHideOnTaxi == true end,
-            function() db.speechHideOnTaxi = db.speechHideOnTaxi ~= true end)
-        root:CreateCheckbox("TV size while using a controller",
-            function() return db.speechTVOnPad end,
-            function()
-                db.speechTVOnPad = not db.speechTVOnPad
-                addon.SpeechSettingChanged("speechTextSize")
-                addon.SpeechSettingChanged("speechSize")
-            end)
-        root:CreateCheckbox("Auto-scroll the text",
-            function() return db.speechAutoScroll ~= false end,
-            function() db.speechAutoScroll = db.speechAutoScroll == false end)
-        root:CreateCheckbox("Show all the text (grow the frame)",
-            function() return db.speechFitText end,
-            function()
-                db.speechFitText = not db.speechFitText
-                addon.SpeechSettingChanged("speechFitText")
-            end)
-        root:CreateCheckbox("Compact: four scrolling lines",
-            function() return db.speechCompact == true end,
-            function()
-                db.speechCompact = not db.speechCompact
-                addon.SpeechSettingChanged("speechCompact")
-            end)
-        root:CreateCheckbox("Queue quests (don't interrupt)",
-            function() return db.queueQuestSpeech end,
-            function()
-                db.queueQuestSpeech = not db.queueQuestSpeech
-                addon.SpeechSettingChanged("queueQuestSpeech")
-            end)
-        root:CreateCheckbox("Lock position",
-            function() return db.speechFrameLocked end,
-            function() db.speechFrameLocked = not db.speechFrameLocked end)
-        root:CreateButton("Reset position (top of the screen)", function()
-            db.speechFramePos = nil
-            ApplyPosition()
-        end)
+        shows:CreateDivider()
+        shows:CreateCheckbox("Hide on flight paths", function() return db.speechHideOnTaxi == true end,
+            Toggle("speechHideOnTaxi"))
+        shows:CreateCheckbox("Also while the quest window is open", function() return db.speechWhileOpen == true end,
+            Toggle("speechWhileOpen"))
+        shows:CreateCheckbox("Always show the buttons", ButtonsAlways,
+            function() Set("speechButtons", ButtonsAlways() and "hover" or "always") end)
+        local quests = root:CreateButton("Quests")
+        quests:CreateCheckbox("Queue quests instead of cutting in", function() return db.queueQuestSpeech end,
+            Toggle("queueQuestSpeech"))
+        quests:CreateCheckbox("Accept quests for me (Shift skips)", function() return db.autoAcceptQuests end,
+            Toggle("autoAcceptQuests"))
         if addon.SetControllerLayout then
             local pad = root:CreateButton("Controller")
             for _, opt in ipairs({ { "XBOX", "Xbox" }, { "PS", "PlayStation" }, { "KBM", "None (keyboard and mouse)" } }) do
                 pad:CreateRadio(opt[2], function() return addon.ControllerLayout() == opt[1] end,
-                    function() addon.SetControllerLayout(opt[1]) end)
+                    function() addon.SetControllerLayout(opt[1]); Tell() end)
             end
+            pad:CreateDivider()
+            pad:CreateCheckbox("TV size while using a controller", function() return db.speechTVOnPad end,
+                Toggle("speechTVOnPad"))
             pad:CreateDivider()
             pad:CreateTitle("Button to take the bar")
             for _, b in ipairs({ "PADBACK", "PADLSTICK", "PADRSTICK" }) do
                 pad:CreateRadio(addon.ControllerLabel(b), function() return addon.ControllerFocusButton() == b end,
-                    function() addon.SetControllerFocusButton(b) end)
+                    function() addon.SetControllerFocusButton(b); Tell() end)
             end
         end
+        root:CreateDivider()
+        root:CreateCheckbox("Lock position", function() return db.speechFrameLocked end, Toggle("speechFrameLocked"))
+        root:CreateButton("Reset position (top of the screen)", addon.SpeechFrameResetPosition)
         root:CreateDivider()
         if current and not current.preview and addon.OpenReportMenu then
             local reportSub = root:CreateButton("Report this voice line")
@@ -3427,15 +3465,13 @@ function OpenMenu(owner)
                 end)
             end
         end
-        root:CreateCheckbox("Auto-accept quests",
-            function() return db.autoAcceptQuests end,
-            function() db.autoAcceptQuests = not db.autoAcceptQuests end)
-        root:CreateButton("SpeakStone settings...", function()
-            if addon.ShowSettings then addon:ShowSettings() end
+        root:CreateButton("All speech bar settings...", function()
+            if addon.OpenSettingsPage then addon:OpenSettingsPage("screen") end
         end)
         root:CreateButton("Turn the speech bar off", function()
             db.showSpeechFrame = false
-            print("|cff33ff99SpeakStone:|r speech bar off. Turn it back on in /ss.")
+            print("|cff33ff99SpeakStone:|r speech bar off. Turn it back on in /ss > Speech bar.")
+            Tell()
             Clear()
         end)
     end)
@@ -3473,6 +3509,7 @@ function addon.SpeechFrameDock(host)
     if current and current.preview then
         Clear()
         anim.level, anim.want = 0, 0       -- at once: it would be seen fading at its new place
+        StopMoving()
         frame:Hide()
     end
     dock = host
@@ -3490,7 +3527,7 @@ function addon.SpeechFrameDock(host)
 end
 
 function addon.SpeechFrameDocked()
-    return dock ~= nil
+    return dock
 end
 
 -- A speech-frame option changed (the gear menu, /ss, or the game's

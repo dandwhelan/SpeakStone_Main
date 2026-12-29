@@ -1,16 +1,19 @@
 local addonName, addon = ...
 
 -- First-start setup and premade settings profiles.
--- Since 2026-12-06 one page does it (owner liked the settings redesign ideas: "make sure it's not a direct clone"):
---   1. Welcome       -- how SpeakStone will read, as one sentence with words to click (QuickSettings.lua), a sample
---                       line to hear, and the voice-pack check. A new install starts on the recommended defaults.
---   1b. TV & Controller -- inserted ONLY when WoW's controller support is on (or from the page's link)
---   2. Ready to play -- three tips + the capture card
--- The old Voice & Display and While-you-play pages are gone: the sentence holds their main choices, and the rest
--- is in /ss. Existing players who saw an older version get a short What's New run instead.
+-- One step for each thing a player is likely to want their own way (owner, 2026-12-29: "can the tutorial be improved ...
+-- as there are loads of settings that can be customised"), each shown as it will look, and a button that skips to the end:
+--   1. Welcome        -- how SpeakStone will read, as one sentence with words to click (QuickSettings.lua), a sample
+--                        line to hear, and the voice-pack check. A new install starts on the recommended defaults.
+--   2. Speech bar     -- every look in a list, the real bar beside it (SpeechPicker.lua)
+--   3. Make it yours  -- size, text, lines, buttons, opening and closing, and a few habits, on the real bar
+--   3b. TV & Controller -- inserted ONLY when WoW's controller support is on (or from the welcome page's button)
+--   4. Menu theme     -- the look of these windows
+--   5. Ready to play  -- how to get to it all again + the capture card
+-- Players who saw an older version get a short What's New run instead: what is new, the looks, the themes.
 
--- 7 (2026-12-08): the speech bar page, so a player from before is asked once about the smaller bar.
-local TUTORIAL_VERSION = 7
+-- 8 (2026-12-29): the looks, the menu themes and the opening effects, so a player from before is shown them once.
+local TUTORIAL_VERSION = 8
 
 local CURSEFORGE_URL = "https://www.curseforge.com/members/dandwhelan/projects"
 local WEBSITE_URL = "https://speakstone.beanw.co.uk"
@@ -112,9 +115,6 @@ local function PadOn()
     return C_GamePad and C_GamePad.IsEnabled and C_GamePad.IsEnabled()
 end
 
-local function DialogueUIInstalled()
-    return (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("DialogueUI")) or _G.DUIQuestFrame
-end
 
 local function ApplyProfile(key)
     local db = DB()
@@ -156,7 +156,7 @@ local function ApplyDefaults()
     db.speechHideOnTaxi = false
     db.talkingHeadHighlight = not addon.IS_FOREVER
     db.queueQuestSpeech = true
-    db.syncDialogueText = DialogueUIInstalled() and true or false
+    db.syncDialogueText = addon.DialogueUIThere() and true or false
     -- Incorporate TV / controller defaults automatically when controller support is on.
     db.speechTVOnPad = true
     db.speechTVSize = nil
@@ -224,17 +224,19 @@ end
 -- --------------------------------------------------------------------------
 -- Window layout
 -- --------------------------------------------------------------------------
-local WIDTH, HEIGHT = 640, 520
+local WIDTH, HEIGHT = 760, 600        -- room for the list of looks
 local CONTENT = WIDTH - 60
 local frame, pages, pageIndex
 local order, pageByName
 local ShowPage
-local KBM_ORDER = { "welcome", "speechbar", "done" }
-local PAD_ORDER = { "welcome", "speechbar", "controller", "done" }
-local SHORT_ORDER = { "whatsnew", "speechbar", "done" }
+local KBM_ORDER = { "welcome", "speechbar", "yours", "theme", "done" }
+local PAD_ORDER = { "welcome", "speechbar", "yours", "controller", "theme", "done" }
+local SHORT_ORDER = { "whatsnew", "speechbar", "yours", "theme", "done" }
 local STEP_TITLES = {
     welcome = "Welcome",
     speechbar = "Speech bar",
+    yours = "Make it yours",
+    theme = "Menu theme",
     controller = "TV & Controller",
     done = "Ready to play",
     whatsnew = "What's new",
@@ -331,8 +333,8 @@ local function BuildWelcome()
     local after = Text(page, "GameFontHighlightSmall", CONTENT)
     after:SetPoint("TOPLEFT", sentence or lead, "BOTTOMLEFT", 0, -8)
     local function After()
-        after:SetText("Everything else (sizes, fonts, timing, the controller) is in " .. Gold()
-            .. "/ss|r, and so is this sentence.")
+        after:SetText("The next steps are how it looks: the speech bar, its size, and a theme. All of it can be changed later in "
+            .. Gold() .. "/ss|r.")
     end
     After()
     addon.ThemeRegister(After)
@@ -412,27 +414,10 @@ end
 -- --------------------------------------------------------------------------
 -- Step 1b (conditional): TV & Controller
 -- --------------------------------------------------------------------------
-local function ApplyTVSize(on)
-    local db = DB()
-    -- The TV size is the large bar's (the small one ignores it, owner 2026-12-05).
-    if on and not addon.SpeechLooks[db.speechBar] then
-        db.speechBar = "large"
-        if addon.SpeechSettingChanged then addon.SpeechSettingChanged("speechBar") end
-    end
-    db.speechTVOnPad = on and true or false
-    db.speechAutoScroll = true
-    if on and addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
-    if addon.SpeechSettingChanged then
-        addon.SpeechSettingChanged("speechTVOnPad")
-        addon.SpeechSettingChanged("speechSize")
-        addon.SpeechSettingChanged("speechTextSize")
-    end
-end
-
 local function BuildController()
     local page = NewPage("controller")
     local title = Title(page, "Playing with a controller or on a TV?")
-    local hint = Body(page, title, "Pick your prompts below. Every setting here also lives in /ss under TV & More.", 6)
+    local hint = Body(page, title, "Pick your prompts below. All of this is also in /ss > Controller & TV.", 6)
 
     local choices = {}
     local function Refresh()
@@ -466,10 +451,10 @@ local function BuildController()
     end)
     page.gameSupport:SetPoint("TOPLEFT", choices[1], "BOTTOMLEFT", 0, -10)
 
-    page.big = addon.UIK.Check(page, "TV / Sofa size on controller: big gliding text at top of screen")
+    page.big = addon.UIK.Check(page, "TV size on a controller: the large bar with big gliding text")
     page.big:SetPoint("TOPLEFT", choices[1], "BOTTOMLEFT", 0, -46)
     page.big:SetHitRectInsets(0, -(page.big.text:GetStringWidth() + 6), 0, 0)
-    page.big:SetScript("OnClick", function(self) ApplyTVSize(self:GetChecked()) end)
+    page.big:SetScript("OnClick", function(self) addon.UseTVSize(self:GetChecked()) end)
 
     page.combat = addon.UIK.Check(page, "Hide the speech bar in combat (the voice carries on)")
     page.combat:SetPoint("TOPLEFT", page.big, "BOTTOMLEFT", 0, -8)
@@ -495,21 +480,7 @@ local function BuildController()
     page.legend:SetScript("OnClick", function(self) DB().controllerShowLegend = self:GetChecked() and true or false end)
 
     local rec = addon.UIK.Button(page, "Apply recommended TV / Sofa settings", 280, 28, function()
-        local db = DB()
-        if not (db.controllerLayout == "XBOX" or db.controllerLayout == "PS") and addon.SetControllerLayout then
-            addon.SetControllerLayout((addon.ControllerDetect and addon.ControllerDetect()) or "XBOX")
-        end
-        ApplyTVSize(true)
-        db.speechCompact = true
-        db.speechFitText = false
-        db.speechAutoScroll = true
-        db.speechCombat = "hide"
-        db.speechHideOnTaxi = false
-        db.controllerRumble = true
-        db.controllerShowLegend = true
-        db.autoAcceptQuests = true
-        db.queueQuestSpeech = true
-        db.showSpeechFrame = true
+        addon.ApplySofa(true)
         Refresh()
         if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
         print("|cff33ff99SpeakStone:|r TV / Sofa controller settings on.")
@@ -562,17 +533,23 @@ local function BuildDone()
         if addon.ShowSettings then addon:ShowSettings() end
     end)
     settings:SetPoint("LEFT", guide, "RIGHT", 8, 0)
+    local again = Text(page, "GameFontHighlightSmall")
+    again:SetPoint("LEFT", settings, "RIGHT", 14, 0)
+    local function Again() again:SetText("This setup again: " .. Gold() .. "/ss welcome|r") end
+    Again()
+    addon.ThemeRegister(Again)
 
     page:SetScript("OnShow", function()
         local g = Gold()
         local lead = addon.SentenceText and (Good() .. addon.SentenceText() .. "|r\n\n")
             or ("Profile: " .. Good() .. (ProfileName(DB().profile) or "Custom") .. "|r\n\n")
         body:SetText(lead
-            .. "Talk to any quest giver to hear SpeakStone in action. Three quick things to know:\n\n"
-            .. "  - " .. g .. "/ss|r opens Settings. " .. g .. "Right-click the minimap icon|r for Pause, Replay, "
-            .. "Stop and the " .. g .. "Journal|r of every voiced line.\n"
-            .. "  - " .. g .. "F6|r plays the current quest; right-click the speech bar to resize or lock it.\n"
-            .. "  - Something sound wrong? Click the faint " .. ALERT .. " sign on the speech bar or Dialogue UI.")
+            .. "Talk to any quest giver to hear SpeakStone in action. Good to know:\n\n"
+            .. "  - " .. g .. "/ss|r opens Settings. Type a word in its search box to find any setting.\n"
+            .. "  - " .. g .. "Point at the speech bar|r for Pause, Replay and Stop. " .. g .. "Right-click|r it for its look and size, or drag it anywhere.\n"
+            .. "  - " .. g .. "Right-click the minimap icon|r for what is playing, the last lines you heard and the Journal.\n"
+            .. "  - " .. g .. "F6|r reads the quest you have open.\n"
+            .. "  - Something sound wrong? Click the " .. ALERT .. " beside the speech bar, or on Dialogue UI.")
 
         local waiting = 0
         if addon.HarvestCounts then
@@ -587,211 +564,160 @@ local function BuildDone()
 end
 
 -- --------------------------------------------------------------------------
--- Step: the speech bar, small or large (owner 2026-12-08: "smaller speech bar should be the new default, give
--- users on next login or on the tutorial, the option to pick which speech bar they want"; he approved the mock-up,
--- docs/speech_bar_picker_20261208.png, "Yes, build it"). A new install sees it after the welcome, on the small bar;
--- a player from before sees it once with What's New, with their own bar picked and marked, so going on without a
--- click keeps it. A click switches the bar at once and shows the real one on screen.
+-- Step: the speech bar. Every look in a list with the real bar beside it. A new install starts on Small; a player from
+-- before finds their own picked and marked, so going on without a click keeps it.
 -- --------------------------------------------------------------------------
-local BAR_SHAPES = {   -- the speech bar's real sizes (SpeechFrame.lua LayoutSizes)
-    small = { w = 580, h = 132, head = 60, lines = 3 },
-    large = { w = 720, h = 146, head = 84, lines = 4 },
-}
--- 0.52 (was 0.66) since the Floating card joined them (2026-12-19), so the three fit the page.
-local BAR_PREVIEW_SCALE = 0.52
-local BAR_SAMPLE = "This is the speech bar. It shows who is talking and the words they say, lit as they are read, "
-    .. "so you can follow along or catch a line you missed. Drag it anywhere, and point at it to pause, stop or "
-    .. "replay."
 
-local function Hex(c)
-    local function B(v) return math.floor((tonumber(v) or 1) * 255 + 0.5) end
-    return string.format("|cff%02x%02x%02x", B(c[1]), B(c[2]), B(c[3]))
-end
-
-local function Round(frame, layer, sub, size)
-    local t = frame:CreateTexture(nil, layer, nil, sub)
-    t:SetSize(size, size)
-    local m = frame:CreateMaskTexture()
-    m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    m:SetAllPoints(t)
-    t:AddMaskTexture(m)
-    return t
-end
-
--- A still picture of the speech bar at its real size, scaled down: what each choice gives.
-local function MiniBar(parent, key)
-    local shape = BAR_SHAPES[key]
-    local bar = CreateFrame("Frame", nil, parent)
-    bar:SetSize(shape.w, shape.h)
-    bar:SetScale(BAR_PREVIEW_SCALE)
-    bar.back = bar:CreateTexture(nil, "BACKGROUND")
-    bar.back:SetAllPoints()
-    bar.edge = addon.UIK.MakeBorder(bar)
-    bar.ring = Round(bar, "BORDER", 0, shape.head)
-    bar.ring:SetPoint("LEFT", bar, "LEFT", 12, 0)
-    bar.face = Round(bar, "ARTWORK", 0, shape.head - 6)
-    bar.face:SetPoint("CENTER", bar.ring)
-    bar.face:SetTexture("Interface\\AddOns\\" .. addonName .. "\\cs_icon.tga")
-    local left = 12 + shape.head + 14
-    bar.name = bar:CreateFontString(nil, "ARTWORK", key == "small" and "GameFontNormal" or "GameFontNormalLarge")
-    bar.name:SetPoint("TOPLEFT", left, -10)
-    bar.name:SetText("SpeakStone")
-    bar.kind = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    bar.kind:SetPoint("BOTTOMLEFT", bar.name, "BOTTOMRIGHT", 10, 1)
-    bar.kind:SetText("A sample line")
-    bar.time = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    bar.time:SetPoint("TOPRIGHT", -14, -12)
-    bar.time:SetText("0:04 / 0:12")
-    bar.text = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    bar.text:SetPoint("TOPLEFT", bar.name, "BOTTOMLEFT", 0, -8)
-    bar.text:SetWidth(shape.w - left - 14)
-    bar.text:SetJustifyH("LEFT")
-    bar.text:SetJustifyV("TOP")
-    bar.text:SetSpacing(3)
-    if bar.text.SetMaxLines then bar.text:SetMaxLines(shape.lines) end
-    bar.track = bar:CreateTexture(nil, "ARTWORK")
-    bar.track:SetPoint("BOTTOMLEFT", left, 10)
-    bar.track:SetPoint("BOTTOMRIGHT", -14, 10)
-    bar.track:SetHeight(2)
-    bar.fill = bar:CreateTexture(nil, "OVERLAY")
-    bar.fill:SetPoint("TOPLEFT", bar.track)
-    bar.fill:SetSize((shape.w - left - 14) * 0.38, 2)
-    -- The bar's own typeface, not the menu's.
-    for _, fs in ipairs({ bar.name, bar.kind, bar.time, bar.text }) do fs.ssOwnType = true end
-    function bar.Paint()
-        local theme = addon.Theme()
-        local b = theme.back or { 0, 0, 0, 0.9 }
-        bar.back:SetColorTexture(b[1], b[2], b[3], math.max(b[4] or 1, 0.9))
-        local line = theme.line or { 1, 1, 1, 0.4 }
-        bar.edge:SetColor(line[1], line[2], line[3], 1)
-        bar.ring:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], 1)
-        bar.name:SetTextColor(theme.title[1], theme.title[2], theme.title[3])
-        bar.kind:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
-        bar.time:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
-        -- The time shows on the bar only with the buttons, which stand outside it (speechButtons).
-        bar.time:SetShown(DB().speechButtons == "always")
-        local t = theme.text
-        bar.text:SetTextColor(t[1], t[2], t[3])
-        bar.text:SetText((BAR_SAMPLE:gsub("lit as they are read", Hex(theme.accent) .. "%0|r")))
-        local tr = theme.track or { 1, 1, 1, 0.12 }
-        bar.track:SetColorTexture(tr[1], tr[2], tr[3], math.max(tr[4] or 1, 0.35))
-        bar.fill:SetColorTexture(t[1], t[2], t[3], 0.9)
-    end
-    return bar
+-- A player from before, on the What's New run.
+local function Returning()
+    return order and order.names and order.names[1] == "whatsnew"
 end
 
 local function BuildSpeechBar()
     local page = NewPage("speechbar")
     local title = Title(page, "Your speech bar")
-    local body = Body(page, title, "", 8)
-    local cards = {}
+    local body = Body(page, title, "", 6)
+    local had       -- the look a returning player came with
 
-    local function Choose(key)
-        DB().speechBar = key
-        if addon.SpeechSettingChanged then addon.SpeechSettingChanged("speechBar") end
-        if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
-        for _, card in ipairs(cards) do card.Refresh() end
-        -- The real bar too, so the choice is seen at its true size.
-        if addon.SpeechFrameShowPreview then addon.SpeechFrameShowPreview() end
-    end
+    local panel = CreateFrame("Frame", nil, page)
+    panel:SetPoint("TOPLEFT", page, "TOPLEFT", -12, -50)
+    panel:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 12, 0)
+    local list = addon.UIK.LookList(panel, {
+        top = 0, row = 20, stageH = 270, floating = true,
+        note = function(key)
+            if key == had then return "What you have now" end
+            return key == "small" and "Recommended" or ""
+        end,
+        onPick = function(key)
+            local db = DB()
+            db.speechBar = key
+            -- Picking a look is asking for the bar, whatever the sentence said.
+            db.showSpeechFrame, db.showSubtitles = true, false
+            for _, option in ipairs({ "speechBar", "showSpeechFrame", "showSubtitles" }) do
+                if addon.SpeechSettingChanged then addon.SpeechSettingChanged(option) end
+            end
+            if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+        end,
+    })
 
-    -- The bar picked now, as one of the cards' keys.
-    local function Mine()
-        local bar = DB().speechBar
-        return (bar == "large" or bar == "float" or addon.SpeechLooks[bar]) and bar or "small"
-    end
-
-    -- A card with no shape in BAR_SHAPES (Floating, Scroll) is the label and its line alone, half the page wide: the
-    -- two share a row. Its line makes way for the "What you have now" tag.
-    local function Card(key, label, about, anchor)
-        local shape = BAR_SHAPES[key]
-        local card = CreateFrame("Button", nil, page)
-        card:SetSize(shape and CONTENT or (CONTENT - 10) / 2, shape and (34 + math.ceil(shape.h * BAR_PREVIEW_SCALE)) or 34)
-        card:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
-        card.key = key
-        card.back = card:CreateTexture(nil, "BACKGROUND")
-        card.back:SetAllPoints()
-        card.edge = addon.UIK.MakeBorder(card)
-        card.dotRing = Round(card, "ARTWORK", 0, 14)
-        card.dotRing:SetPoint("TOPLEFT", 10, -9)
-        card.dotHole = Round(card, "ARTWORK", 1, 10)
-        card.dotHole:SetPoint("CENTER", card.dotRing)
-        card.dot = Round(card, "ARTWORK", 2, 6)
-        card.dot:SetPoint("CENTER", card.dotRing)
-        card.label = Text(card, "GameFontNormalLarge")
-        card.label:SetPoint("LEFT", card.dotRing, "RIGHT", 8, 0)
-        card.label:SetText(label)
-        card.tag = Text(card, "GameFontHighlightSmall")
-        card.tag:SetPoint("LEFT", card.label, "RIGHT", 10, 0)
-        card.about = Text(card, "GameFontHighlightSmall")
-        card.about:SetPoint("LEFT", card.tag, "RIGHT", 10, 0)
-        card.about:SetText(about)
-        -- The mini bar is scaled, so its offsets are in its own units.
-        if shape then
-            card.bar = MiniBar(card, key)
-            card.bar:SetPoint("TOPLEFT", card, "TOPLEFT", 10 / BAR_PREVIEW_SCALE, -28 / BAR_PREVIEW_SCALE)
+    local function Refresh()
+        local mode = addon.SettingModes.WalkAway()
+        if mode == "subtitles" or mode == "none" then
+            body:SetText("You chose " .. (mode == "subtitles" and "subtitles" or "sound alone")
+                .. ". Go on to keep that, or click a look to have the speech bar instead.")
+        else
+            body:SetText("It shows who is talking and the words as they are read. Point at a look to see it, click to have it.")
         end
-        card:SetScript("OnClick", function() Choose(key) end)
-        function card.Refresh()
-            local theme = addon.MenuTheme()
-            local on = Mine() == key
-            local c = theme.card or { 0, 0, 0, 0.3 }
-            card.back:SetColorTexture(c[1], c[2], c[3], on and math.min((c[4] or 0.3) * 2, 0.9) or (c[4] or 0.3))
-            local a, l = theme.accent, theme.line or { 1, 1, 1, 0.3 }
-            if on then card.edge:SetColor(a[1], a[2], a[3], 1) else card.edge:SetColor(l[1], l[2], l[3], 0.5) end
-            card.dotRing:SetColorTexture(theme.sub[1], theme.sub[2], theme.sub[3], 1)
-            local p = theme.ui and theme.ui.panel or { 0.1, 0.1, 0.1, 1 }
-            card.dotHole:SetColorTexture(p[1], p[2], p[3], 1)
-            card.dot:SetColorTexture(a[1], a[2], a[3], 1)
-            card.dot:SetShown(on)
-            if not shape then card.about:SetShown((card.tag:GetText() or "") == "") end
-            card.label:SetTextColor(theme.title[1], theme.title[2], theme.title[3])
-            card.about:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
-            if card.bar then card.bar.Paint() end
-        end
-        cards[#cards + 1] = card
-        return card
+        list.Refresh()
     end
-
-    local small = Card("small", "Small", "A few lines that roll with the voice.", body)
-    local large = Card("large", "Large", "A bigger head and more text, for reading along.", small)
-    local floating = Card("float", "Floating", "Words over the world, no panel.", large)
-    local paper = Card("scroll", "Scroll", "Words darken as they are read.", large)
-    paper:ClearAllPoints()
-    paper:SetPoint("LEFT", floating, "RIGHT", 10, 0)
-
-    local listen = addon.UIK.Button(page, "Hear a sample line", 160, 26, function()
-        local play = addon.PlaySampleLine or PlayTestClip
-        if not play() then
-            print("|cff33ff99SpeakStone:|r no voice pack is installed yet, so there is nothing to play.")
-        end
-    end)
-    listen:SetPoint("TOPLEFT", floating, "BOTTOMLEFT", 0, -12)
-    local where = Text(page, "GameFontHighlightSmall", CONTENT - 176)
-    where:SetPoint("LEFT", listen, "RIGHT", 14, 0)
-    local function Where() where:SetText("Change it any time in " .. Gold() .. "/ss|r > On screen.") end
-    Where()
-    addon.ThemeRegister(Where)
-
     page:SetScript("OnShow", function()
-        -- A player from before (the What's New run) is asked about the new bar, their own marked; a new one just picks.
-        local returning = order and order.names and order.names[1] == "whatsnew"
-        local mine = Mine()
-        title:SetText(returning and "A smaller speech bar" or "Your speech bar")
-        body:SetText(returning
-            and "SpeakStone now has a smaller speech bar, and new players start on it. Click the one you want; going on without a click keeps the one you have."
-            or "It shows who is talking and the words while they speak. Click one; it changes at once.")
-        local tagCode = addon.MenuTheme().subCode or "|cff9d9d9d"
-        small.tag:SetText(tagCode .. (returning and (mine == "small" and "What you have now" or "New") or "Recommended") .. "|r")
-        large.tag:SetText(returning and mine == "large" and (tagCode .. "What you have now|r") or "")
-        floating.tag:SetText(returning and mine == "float" and (tagCode .. "What you have now|r") or "")
-        paper.tag:SetText(returning and mine == "scroll" and (tagCode .. "What you have now|r") or "")
-        for _, card in ipairs(cards) do card.Refresh() end
+        had = Returning() and (had or DB().speechBar) or nil
+        Refresh()
     end)
-    page:SetScript("OnHide", function()
-        if addon.SpeechFrameHidePreview then addon.SpeechFrameHidePreview() end
-    end)
-    page.Refresh = function() for _, card in ipairs(cards) do card.Refresh() end end
+    page.Refresh = Refresh
+end
+
+-- --------------------------------------------------------------------------
+-- Step: make it yours -- the bar's size, words and buttons, how it comes and goes, and a few habits, on the real bar
+-- --------------------------------------------------------------------------
+local function BuildYours()
+    local page = NewPage("yours")
+    local title = Title(page, "Make it yours")
+    local body = Body(page, title, "The bar below changes as you click. Nothing here is needed: it is all set to something sensible.", 6)
+    local LEFT = 130
+    local refresh = {}
+
+    local stage = addon.UIK.BarStage(page, true)
+    stage:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -10)
+    stage:SetSize(CONTENT, 164)
+
+    local y = -164 - 10
+    local function Label(text, x)
+        local label = Text(page, "GameFontHighlight")
+        label:SetPoint("LEFT", stage, "TOPLEFT", x or 0, y - 11)
+        label:SetText(text)
+    end
+    local function Row(text, choices, get, set)
+        Label(text)
+        local x, buttons = LEFT, {}
+        for _, choice in ipairs(choices) do
+            local w = choice[3] or 70
+            local b = addon.UIK.Button(page, choice[2], w, 22, function()
+                set(choice[1])
+                page.Refresh()
+                if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+            end)
+            b:SetPoint("TOPLEFT", stage, "TOPLEFT", x, y)
+            b.value = choice[1]
+            buttons[#buttons + 1] = b
+            x = x + w + 4
+        end
+        refresh[#refresh + 1] = function()
+            local now = get()
+            for _, b in ipairs(buttons) do b:SetSelected(b.value == now) end
+        end
+        y = y - 27
+    end
+    local function Save(option)
+        return function(value)
+            DB()[option] = value
+            addon.SpeechSettingChanged(option)
+        end
+    end
+
+    Row("Size", { { 0.6, "Tiny" }, { 0.8, "Small" }, { 1, "Normal" }, { 1.25, "Big" }, { 1.5, "Huge" } },
+        function() return math.floor(addon.SpeechFrameScale() * 100 + 0.5) / 100 end,
+        function(value) addon.SpeechFrameSetScale(value) end)
+    Row("Text", { { "small", "Small" }, { "normal", "Normal" }, { "large", "Large" }, { "xlarge", "Extra large", 92 } },
+        addon.SpeechFrameTextSize, addon.SpeechFrameSetTextSize)
+    local lines = {}
+    for n = 1, 6 do lines[n] = { n, tostring(n), 34 } end
+    Row("Lines at a time", lines, addon.SpeechFrameLines, Save("speechLines"))
+    Row("Pause and Stop", { { "hover", "When I point at it", 140 }, { "always", "Always", 74 } },
+        function() return DB().speechButtons == "always" and "always" or "hover" end, Save("speechButtons"))
+
+    -- How it comes and goes: a choice plays both on the bar above.
+    y = y - 2
+    Label("Opens")
+    local open = addon.UIK.EffectDropdown(page, 210, "open", "speechOpenFx", true, stage.Replay)
+    open:SetPoint("TOPLEFT", stage, "TOPLEFT", LEFT, y)
+    Label("Closes", LEFT + 232)
+    local close = addon.UIK.EffectDropdown(page, 210, "close", "speechCloseFx", true, stage.Replay)
+    close:SetPoint("TOPLEFT", stage, "TOPLEFT", LEFT + 290, y)
+    refresh[#refresh + 1] = open.Refresh
+    refresh[#refresh + 1] = close.Refresh
+    y = y - 38
+
+    local checks = {}
+    for i, spec in ipairs({
+        { "speechWhileOpen", "Show it while the quest window is open too", "It normally waits until the window closes, as that shows the words already." },
+        { "autoAcceptQuests", "Accept quests for me (Shift skips)", "Quests are accepted as they open and you hear them on the speech bar." },
+        { "pauseAutoPlayInInstances", "Quiet in dungeons, raids and battlegrounds", "Nothing is read on its own inside an instance. Play still works." },
+        { "duckOtherSounds", "Lower the game's music while a line is read", "Music and ambience are turned down, then put back." },
+    }) do
+        local check = Check(page, body, spec[1], spec[2], spec[3], 8, spec[1] == "autoAcceptQuests"
+            and function(on) if on then addon.WarnAcceptAndStop() end end or nil)
+        check:ClearAllPoints()
+        check:SetPoint("TOPLEFT", stage, "TOPLEFT", (i - 1) % 2 * (CONTENT / 2 + 4), y - math.floor((i - 1) / 2) * 27)
+        checks[i] = check
+    end
+
+    function page.Refresh()
+        for _, fn in ipairs(refresh) do fn() end
+        for _, check in ipairs(checks) do check.Refresh() end
+    end
+    page:SetScript("OnShow", page.Refresh)
+end
+
+-- --------------------------------------------------------------------------
+-- Step: the theme of SpeakStone's own windows
+-- --------------------------------------------------------------------------
+local function BuildTheme()
+    local page = NewPage("theme")
+    local title = Title(page, "A theme for the menus")
+    local body = Body(page, title, "The look of this window, the settings and the Journal. Click one to wear it.", 6)
+    local grid = addon.UIK.ThemeGrid(page, CONTENT)
+    grid:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -14)
 end
 
 -- Short What's New page for returning players
@@ -799,21 +725,20 @@ local function BuildWhatsNew()
     local page = NewPage("whatsnew")
     local title = Title(page, "New in SpeakStone")
     local body = Body(page, title, "", 12)
-    local full = addon.UIK.Button(page, "Show me the new setup page", 210, 26, function()
+    local full = addon.UIK.Button(page, "Run the whole setup instead", 210, 26, function()
         SetOrder(PadOn() and PAD_ORDER or KBM_ORDER)
         ShowPage(1)
     end)
     full:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -18)
     page:SetScript("OnShow", function()
         local g = Gold()
-        body:SetText(g .. "A smaller speech bar|r: three lines that roll with the voice. Pick it or keep yours on the next page.\n\n"
-            .. g .. "A new Settings window|r: pages down the side and a search box that finds any setting. "
-            .. "Its first page says how SpeakStone reads in one sentence: click a phrase to change it.\n\n"
-            .. g .. "The Journal|r (was the Guide): quests, greetings, books and the Lore book's places in one window. "
-            .. "\"Play as one story\" reads a zone's quests one after another.\n\n"
-            .. g .. "Right-click the minimap icon|r for Pause, Replay, Stop, two quick switches and Report. "
-            .. "Shift-click replays the last line; middle-click pauses.\n\n"
-            .. g .. "/ss help|r lists the new commands: /ss pause, /ss replay, /ss stop, /ss find <words>.")
+        body:SetText(g .. "Speech bar looks|r: fifteen new ones, from a parchment scroll to the game's own metal and wood. "
+            .. "Any of them can be made smaller, and shows as many lines as you like. Pick one on the next page, or keep yours.\n\n"
+            .. g .. "Opening and closing|r: the bar can unroll, unfold, drop in, pop up and more, and go the same way.\n\n"
+            .. g .. "Its buttons are out of the way|r: point at the bar, or click it, for Pause, Replay, Stop and Report.\n\n"
+            .. g .. "Menu themes|r: these windows now come in parchment, with fourteen more to pick from.\n\n"
+            .. g .. "Settings, tidied|r: pages are grouped by what you hear and what you see. "
+            .. "Right-click the speech bar for its look, size and place.")
     end)
 end
 
@@ -828,8 +753,17 @@ function ShowPage(index)
     end
     frame.back:SetShown(index > 1)
     frame.next:SetText(index == #order and "Finish" or "Next")
+    frame.skip:SetShown(index < #order)
     local name = order.names[index]
     frame.step:SetText(string.format("Step %d of %d  \194\183  %s", index, #order, STEP_TITLES[name] or ""))
+    -- The page comes up from a little below, the dots follow.
+    local page = pages[shown]
+    addon.Ease(frame, "page", 0.28, function(k)
+        page:SetAlpha(k)
+        page:SetPoint("TOPLEFT", 30, -72 - 12 * (1 - k))
+        page:SetPoint("BOTTOMRIGHT", -30, 56 - 12 * (1 - k))
+    end)
+    frame.PaintDots()
     if frame.nav then frame.nav.Reset() end
 end
 
@@ -885,10 +819,34 @@ local function Build()
     end)
     frame.next:SetPoint("BOTTOMRIGHT", -24, 16)
     frame.next:SetSelected(true)
+    frame.skip = addon.UIK.Button(frame, "Skip to the end", 130, 28, function() ShowPage(#order) end)
+    frame.skip:SetPoint("RIGHT", frame.next, "LEFT", -8, 0)
+
+    -- One dot for each step, the steps done and the one on show lit.
+    frame.dots = {}
+    function frame.PaintDots()
+        local ui = addon.MenuTheme().ui
+        for i = 1, math.max(#order, #frame.dots) do
+            local dot = frame.dots[i]
+            if not dot then
+                dot = frame:CreateTexture(nil, "ARTWORK")
+                dot:SetHeight(4)
+                frame.dots[i] = dot
+            end
+            dot:SetShown(i <= #order)
+            dot:SetWidth(28)
+            dot:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30 - (#order - i) * 34, -50)
+            local c = i <= pageIndex and ui.accent or ui.divider
+            dot:SetColorTexture(c[1], c[2], c[3], i == pageIndex and 1 or i < pageIndex and 0.6 or 0.5)
+        end
+    end
+    addon.ThemeRegister(function() if frame:IsShown() then frame.PaintDots() end end)
 
     pages, pageByName = {}, {}
     BuildWelcome()
     BuildSpeechBar()
+    BuildYours()
+    BuildTheme()
     BuildController()
     BuildDone()
     BuildWhatsNew()
@@ -913,6 +871,7 @@ end
 function addon.ShowTutorial(page, whatsNew)
     if not DB() then return end
     if not frame then Build() end
+    pageIndex = 1
     local names = whatsNew and SHORT_ORDER or (PadOn() and PAD_ORDER or KBM_ORDER)
     SetOrder(names)
     defaultsApplied = false

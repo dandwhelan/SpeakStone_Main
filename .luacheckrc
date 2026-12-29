@@ -64,7 +64,7 @@ read_globals = {
     "QuestFrame", "QuestFrameDetailPanel", "QuestFrameProgressPanel", "QuestFrameRewardPanel",
     "QuestGetAutoAccept", "QuestMapFrame", "QuestMapFrame_ShowQuestDetails", "QuestUtils_GetQuestName",
     "SecretUtil", "SelectGossipOption", "SetCVar", "SetPortraitTexture", "Settings", "SettingsPanel",
-    "StaticPopup_Hide", "StaticPopup_Show", "StopSound", "UIParent", "UNKNOWN", "UNKNOWNOBJECT",
+    "ReloadUI", "StaticPopup_Hide", "StaticPopup_Show", "StopSound", "UIParent", "UNKNOWN", "UNKNOWNOBJECT",
     "UnitAffectingCombat", "UnitCanAttack", "UnitChromieTimeID", "UnitClass", "UnitCreatureType", "UnitExists", "UnitFactionGroup",
     "UnitGUID", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitLevel", "UnitName", "UnitOnTaxi", "UnitRace", "UnitSex",
     "WorldFrame", "YES", "debugprofilestop", "debugstack", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strlower",

@@ -479,6 +479,13 @@ local defaultSettings = {
     speechAnimate = true,
     -- 1 = Normal; settings offer Max 3, Fast 1.6, Slow 0.6.
     speechAnimSpeed = 1,
+    -- How the speech bar and the subtitles come and go (Effects.lua): "look" (what suits the look), an effect's key,
+    -- "fly" (opening only) or "random".
+    speechOpenFx = "look",
+    speechCloseFx = "look",
+    -- SpeakStone's own windows: the effect they open with, and small movements in them (Effects.lua).
+    menuOpenFx = "glide",
+    menuMotion = true,
     speechFitText = false,
     speechTVAlways = false,
     speechTVOnPad = true,
@@ -540,6 +547,19 @@ local defaultSettings = {
     -- default (owner, 2026-11-07); the tutorial's look page offers both.
     speechPortrait3D = false,
 }
+
+-- Saved only once the player picks something else, so putting everything back is taking them away.
+local UNSET_SETTINGS = { "speechScale", "speechTVScale", "speechTVSize", "speechTextSize", "speechTVTextSize", "speechLines",
+    "speechFramePos", "subtitlePos", "subtitleScale", "zoneLoreBannerPos", "speechBarBeforeFloat", "speechBarBeforeTV",
+    "speechHeadZoom", "controllerLayout", "controllerFocusButton", "settingsPage" }
+
+-- Every setting as on a new install. What the player has gathered (favourites, heard quests, found places, captures) stays.
+function addon.ResetSettings()
+    local db = SpeakStone_MainDB
+    for option, default in pairs(defaultSettings) do db[option] = default end
+    for _, option in ipairs(UNSET_SETTINGS) do db[option] = nil end
+    addon.ApplyTutorialDefaults()       -- what the setup starts a new player on
+end
 
 -- Autoplay for one kind of text. The master switch gates all three, so
 -- turning autoplay off still means off; each kind then has its own say.

@@ -685,12 +685,11 @@ if addon.ThemeRegister then
 end
 
 -- --------------------------------------------------------------------------
--- The box fading in and out, as the speech bar does (SpeechFrame.lua; same timings, the same speechAnimate /
--- speechAnimSpeed setting): fades and glides up a few pixels as it comes, fades as it goes, and a new line's words
--- fade in on a box already showing.
+-- The box coming and going as the speech bar does (SpeechFrame.lua; the same effects, speechAnimate and
+-- speechAnimSpeed), and a new line's words fading in on a box already showing.
 -- --------------------------------------------------------------------------
-local ANIM_IN, ANIM_OUT, LINE_IN, GLIDE = 0.18, 0.2, 0.28, 12
-local anim = { level = 1, want = 1 }
+local LINE_IN = 0.28
+local anim = { level = 1, want = 1, time = 0.2 }
 local animator
 
 local function Animated()
@@ -708,13 +707,13 @@ end
 local function AnimStep(_, elapsed)
     local busy = false
     if anim.level ~= anim.want then
-        local step = elapsed * AnimSpeed() / (anim.want > anim.level and ANIM_IN or ANIM_OUT)
+        local step = elapsed / anim.time
         if anim.want > anim.level then
             anim.level = math.min(anim.want, anim.level + step)
         else
             anim.level = math.max(anim.want, anim.level - step)
         end
-        frame:SetAlpha(Smooth(anim.level))
+        frame:SetAlpha(addon.EffectAlpha(anim.fx, anim.level))
         if anim.level == 0 and anim.want == 0 then
             frame:Hide()
         end
@@ -722,7 +721,7 @@ local function AnimStep(_, elapsed)
     end
     if anim.lineT then
         anim.lineT = anim.lineT + elapsed
-        local t = math.min(1, anim.lineT * AnimSpeed() / LINE_IN)
+        local t = math.max(0, math.min(1, anim.lineT * AnimSpeed() / LINE_IN))
         if frame.clip then frame.clip:SetAlpha(Smooth(t)) end
         if t >= 1 then anim.lineT = nil else busy = true end
     end
@@ -739,22 +738,15 @@ local function Animate()
     animator:Show()
 end
 
-local function Glide()
-    if not frame.glide then
-        local group = frame:CreateAnimationGroup()
-        local down = group:CreateAnimation("Translation")
-        down:SetOffset(0, -GLIDE)
-        down:SetDuration(0.001)
-        down:SetOrder(1)
-        local up = group:CreateAnimation("Translation")
-        up:SetOffset(0, GLIDE)
-        up:SetOrder(2)
-        if up.SetSmoothing then up:SetSmoothing("OUT") end
-        frame.glide, frame.glideUp = group, up
+local function PlayWay(way)
+    local key = addon.BarEffect(way, nil)
+    if key == "fly" then key = "glide" end      -- there is no window for subtitles to fly from
+    local ok, time, fx = pcall(addon.PlayEffect, frame, key, way, AnimSpeed())
+    anim.time, anim.fx = ok and time or 0.2, ok and fx or nil
+    if anim.fx and anim.fx.words and way == "open" and frame.clip then
+        anim.lineT = -anim.time * 0.75
+        frame.clip:SetAlpha(0)
     end
-    frame.glideUp:SetDuration((ANIM_IN + 0.06) / AnimSpeed())
-    frame.glide:Stop()
-    frame.glide:Play()
 end
 
 local function ShowBox()
@@ -769,7 +761,10 @@ local function ShowBox()
         anim.level = 0
         frame:SetAlpha(0)
         frame:Show()
-        pcall(Glide)
+        PlayWay("open")
+    elseif anim.want == 0 then
+        addon.StopEffect(frame)     -- wanted again on its way out: back in its place
+        anim.fx = nil
     end
     if anim.want ~= 1 or anim.level ~= 1 then
         anim.want = 1
@@ -788,6 +783,7 @@ local function HideBox()
     end
     if anim.want ~= 0 then
         anim.want = 0
+        PlayWay("close")
         Animate()
     end
 end
@@ -993,7 +989,7 @@ function OpenMenu(owner)
                 addon.ReplaySound(current.sd)
             end
         end)
-        local rows = root:CreateButton("Rows at once")
+        local rows = root:CreateButton("Lines at a time")
         for n = 1, 4 do
             rows:CreateRadio(tostring(n), function() return Rows() == n end,
                 function() db.subtitleRows = n; ApplyRows(); if current then current.signature = nil end end)
@@ -1007,17 +1003,16 @@ function OpenMenu(owner)
         root:CreateCheckbox("Highlight the word being read",
             function() return db.subtitleHighlight ~= false end,
             function() db.subtitleHighlight = db.subtitleHighlight == false; if current then current.signature = nil end end)
-        local themes = root:CreateButton("Theme")
+        local themes = root:CreateButton("Colours")
         addon.ThemeRadios(themes)
         root:CreateCheckbox("Lock position",
             function() return db.subtitleLocked end,
             function() db.subtitleLocked = not db.subtitleLocked; ApplyLock() end)
         root:CreateButton("Reset position and size", function()
-            db.subtitlePos, db.subtitleScale = nil, nil
-            ApplyPosition()
+            addon.SubtitleResetPosition()
         end)
-        root:CreateButton("SpeakStone settings...", function()
-            if addon.ShowSettings then addon:ShowSettings() end
+        root:CreateButton("All subtitle settings...", function()
+            if addon.OpenSettingsPage then addon:OpenSettingsPage("screen") end
         end)
     end)
 end
@@ -1025,6 +1020,13 @@ end
 -- --------------------------------------------------------------------------
 -- Notices
 -- --------------------------------------------------------------------------
+
+addon.SubtitleRows = Rows
+
+function addon.SubtitleResetPosition()
+    DB().subtitlePos, DB().subtitleScale = nil, nil
+    if frame then ApplyPosition() end
+end
 
 function addon.SubtitlesEnabled()
     return DB().showSubtitles == true

@@ -199,24 +199,59 @@ addon.QUICK_PRESETS = {
     { key = "tv", label = "TV / Sofa", tip = "Big gliding text, quests accepted and queued for you, the bar out of the way in fights." },
 }
 
+-- Playing from the sofa, for the preset, the Controller & TV page and the setup alike: the TV size with its own text,
+-- quests taken and queued, the bar out of the way in fights. pad: a controller is in hand, so its prompts too.
+function addon.ApplySofa(pad)
+    local db = DB()
+    if pad and addon.SetControllerLayout and not (db.controllerLayout == "XBOX" or db.controllerLayout == "PS") then
+        addon.SetControllerLayout((addon.ControllerDetect and addon.ControllerDetect()) or "XBOX")
+    end
+    addon.UseTVSize(true)
+    db.speechTVSize, db.speechTVScale, db.speechTVTextSize = nil, nil, nil
+    db.speechCompact = true
+    db.speechFitText = false
+    db.speechCombat = "hide"
+    db.speechHideOnTaxi = false
+    db.controllerRumble = true
+    db.controllerShowLegend = true
+    db.autoAcceptQuests = true
+    db.queueQuestSpeech = true
+    db.showSpeechFrame = true
+    db.showSubtitles = false
+    Notify("showSubtitles")
+    Notify("speechCompact")
+    Notify("queueQuestSpeech")
+end
+
+-- The TV size while a controller is in use. The small bar and Floating have none (owner 2026-12-05), so they make way
+-- for the large bar, and come back with the next preset that is not the sofa's.
+function addon.UseTVSize(on)
+    local db = DB()
+    if on and not addon.SpeechLooks[db.speechBar] and db.speechBar ~= "large" then
+        db.speechBarBeforeTV = db.speechBar
+        db.speechBar = "large"
+        Notify("speechBar")
+    end
+    db.speechTVOnPad = on and true or false
+    db.speechAutoScroll = true
+    if on and addon.SpeechFrameResetPosition then addon.SpeechFrameResetPosition() end
+    Notify("speechTVOnPad")
+end
+
 function addon.ApplyQuickPreset(key)
+    local db = DB()
+    if addon.ApplyProfile then addon.ApplyProfile(key == "tv" and "full" or key) end
     if key == "tv" then
-        if addon.ApplyProfile then addon.ApplyProfile("full") end
-        local db = DB()
-        db.speechTVOnPad = true
+        addon.ApplySofa()
         db.speechTVAlways = true
-        db.speechCompact = true
-        db.speechFitText = false
-        db.speechAutoScroll = true
-        db.speechCombat = "hide"
-        db.speechHideOnTaxi = false
-        db.queueQuestSpeech = true
-        db.autoAcceptQuests = true
         db.profile = "tv"
         Notify("speechTVAlways")
-        Notify("speechCompact")
-    elseif addon.ApplyProfile then
-        addon.ApplyProfile(key)
+    elseif db.speechBarBeforeTV then
+        if db.speechBar == "large" then
+            db.speechBar = db.speechBarBeforeTV
+            Notify("speechBar")
+        end
+        db.speechBarBeforeTV = nil
     end
     RefreshAll()
 end
@@ -537,7 +572,7 @@ local function Tokens()
     t[#t + 1] = { word = "show", text = SHOW_PHRASE[Modes.WalkAway()], title = "When you walk away",
                   menu = function()
                       return ChoiceMenu(Modes.WalkAway(), {
-                          { "bar", "In the speech bar", "The speaker's face and name with the line, low on the screen, with Pause and Replay." },
+                          { "bar", "In the speech bar", "The speaker's face and name with the words, and Pause and Replay when you point at it." },
                           { "floating", "Floating over the world", "See-through: the name and the words with no panel. Its buttons show when you point at it." },
                           { "subtitles", "As subtitles", "Only the words, centred like a film's." },
                           { "none", "Nowhere: sound alone", "Nothing is drawn; the voice still plays." },

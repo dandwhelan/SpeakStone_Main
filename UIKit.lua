@@ -98,6 +98,27 @@ local function Fill(texture, c, flat, alpha)
         CreateColor(math.min(1, c[1] * up), math.min(1, c[2] * up), math.min(1, c[3] * up), alpha))
 end
 
+local function Between(a, b, k)
+    return { a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k,
+        (a[4] or 1) + ((b[4] or 1) - (a[4] or 1)) * k }
+end
+
+-- widget.heat: 0 at rest, 1 under the mouse, eased between the two (Effects.lua).
+local function Warm(widget, paint)
+    local function To(want, time)
+        return function()
+            local from = widget.heat or 0
+            widget.over = want == 1
+            addon.Ease(widget, "heat", time, function(k)
+                widget.heat = from + (want - from) * k
+                paint()
+            end)
+        end
+    end
+    widget:SetScript("OnEnter", To(1, 0.12))
+    widget:SetScript("OnLeave", To(0, 0.25))
+end
+
 -- button.quiet: an entry in a list: only its words until it is pointed at or chosen.
 function UIK.Button(parent, text, width, height, onClick)
     local button = CreateFrame("Button", nil, parent)
@@ -112,19 +133,19 @@ function UIK.Button(parent, text, width, height, onClick)
     local function Paint()
         local ui = UI()
         local style = ui.button
-        local fill = style.bg
         local ink = style.text
+        local fill
         if not button:IsEnabled() then
             fill, ink = style.off, style.textOff
         elseif button.selected then
             fill, ink = style.selected, style.textSel
-        elseif button.over then
-            fill = style.hover
+        else
+            fill = Between(style.bg, style.hover, button.heat or 0)
         end
         local quiet = button.quiet and not button.selected and button:IsEnabled()
         if quiet then
             local hover = ui.hover
-            Fill(button.bg, hover, true, button.over and hover[4] or 0)
+            Fill(button.bg, hover, true, (hover[4] or 0.1) * (button.heat or 0))
             ink = ui.text
         else
             Fill(button.bg, fill, ui.flat)
@@ -137,10 +158,17 @@ function UIK.Button(parent, text, width, height, onClick)
     end
     button.Paint = Paint
 
-    button:SetScript("OnEnter", function() button.over = true; Paint() end)
-    button:SetScript("OnLeave", function() button.over = false; Paint() end)
+    Warm(button, Paint)
     RepaintOnEnable(button, Paint)
+    -- A click answers with a short gleam.
+    local gleam = button:CreateTexture(nil, "BORDER")
+    gleam:SetAllPoints()
+    gleam:SetColorTexture(1, 1, 1, 1)
+    gleam:SetAlpha(0)
     button:HookScript("OnMouseDown", function()
+        if button:IsEnabled() and addon.MotionOn() then
+            addon.Ease(button, "gleam", 0.35, function(k) gleam:SetAlpha(0.28 * (1 - k)) end)
+        end
         if not button.noPressShift then button.label:SetPoint("CENTER", 0, -1) end
     end)
     button:HookScript("OnMouseUp", function()
@@ -190,7 +218,7 @@ function UIK.Check(parent, labelText, fontObject)
         local box = ui.box
         local enabled = check:IsEnabled()
         check.bg:SetColorTexture(box.bg[1], box.bg[2], box.bg[3], 1)
-        local edge = enabled and (check.over and ui.accent or box.edge) or ui.off
+        local edge = enabled and Between(box.edge, ui.accent, check.heat or 0) or ui.off
         check.border:SetColor(edge[1], edge[2], edge[3], 1)
         local tickColour = enabled and box.tick or ui.off
         tick:SetColorTexture(tickColour[1], tickColour[2], tickColour[3], 1)
@@ -199,8 +227,16 @@ function UIK.Check(parent, labelText, fontObject)
         addon.ThemeShadow(check.text)
     end
     check.Paint = Paint
-    check:SetScript("OnEnter", function() check.over = true; Paint() end)
-    check:SetScript("OnLeave", function() check.over = false; Paint() end)
+    Warm(check, Paint)
+    -- The tick grows from the middle of its box as it is put in.
+    check:SetScript("PostClick", function(self)
+        if not self:GetChecked() then return end
+        addon.Ease(self, "tick", 0.18, function(k)
+            local inset = 10 - 5 * k
+            tick:SetPoint("TOPLEFT", inset, -inset)
+            tick:SetPoint("BOTTOMRIGHT", -inset, inset)
+        end)
+    end)
     RepaintOnEnable(check, Paint)
     Track(check, Paint)
     return check
@@ -223,6 +259,11 @@ function UIK.Slider(parent, width)
     thumb:SetSize(10, 18)
     slider:SetThumbTexture(thumb)
     slider.thumb = thumb
+    -- The part up to the knob is lit.
+    slider.fill = slider:CreateTexture(nil, "BORDER")
+    slider.fill:SetPoint("LEFT")
+    slider.fill:SetPoint("RIGHT", thumb, "CENTER")
+    slider.fill:SetHeight(4)
     slider.caption = Own(slider:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
     slider.caption:SetPoint("BOTTOM", slider, "TOP", 0, 4)
     slider.low = Own(slider:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"))
@@ -238,6 +279,7 @@ function UIK.Slider(parent, width)
         slider.track:SetColorTexture(track[1], track[2], track[3], 1)
         local knob = enabled and ui.accent or ui.off
         thumb:SetColorTexture(knob[1], knob[2], knob[3], 1)
+        slider.fill:SetColorTexture(knob[1], knob[2], knob[3], 0.75)
         local ink = enabled and ui.text or ui.off
         slider.caption:SetTextColor(ink[1], ink[2], ink[3])
         slider.low:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
@@ -308,6 +350,9 @@ function UIK.Window(name, width, height, title)
     window.Paint = Paint
     Track(window, Paint)
     window:HookScript("OnShow", Paint)
+    addon.WindowEffects(window)
+    UIK.windows = UIK.windows or {}
+    UIK.windows[#UIK.windows + 1] = window
     return window
 end
 
@@ -556,12 +601,12 @@ function UIK.ThemeGrid(parent, width, group)
             tile.name:SetTextColor(c[1], c[2], c[3])
             addon.ThemeShadow(tile.name)
             addon.MenuType(tile.name)
-            tile.ring:SetColor(ui.accent[1], ui.accent[2], ui.accent[3], on and 1 or tile.over and 0.5 or 0)
+            tile.ring:SetColor(ui.accent[1], ui.accent[2], ui.accent[3], on and 1 or tile.over and 0.6 * (tile.heat or 1) or 0)
             tile.ring2:SetColor(ui.accent[1], ui.accent[2], ui.accent[3], on and 1 or 0)
         end
     end
     for _, theme in ipairs(addon.MenuThemes) do
-        if theme.group == group then
+        if not group or theme.group == group then
             local i = #tiles
             local tile = CreateFrame("Button", nil, grid)
             tile:SetSize(w, h + 20)
@@ -578,10 +623,19 @@ function UIK.ThemeGrid(parent, width, group)
             tile.name = Own(tile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
             tile.name:SetPoint("TOP", tile.pane, "BOTTOM", 0, -4)
             tile.name:SetText(theme.label)
-            tile:SetScript("OnClick", function() addon.SetMenuTheme(theme.key) end)
+            tile:SetScript("OnClick", function()
+                if theme == addon.MenuTheme() then return end
+                addon.SetMenuTheme(theme.key)
+                -- The windows come up in it, rather than jump to it.
+                for _, window in ipairs(UIK.windows or {}) do
+                    if window:IsVisible() then
+                        addon.Ease(window, "come", 0.4, function(k) window:SetAlpha(0.35 + 0.65 * k) end)
+                    end
+                end
+            end)
             tile:SetScript("OnEnter", function(self)
                 self.over = true
-                Paint()
+                addon.Ease(self, "heat", 0.15, function(k) self.heat = k; Paint() end)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:AddLine(theme.label, 1, 0.82, 0)
                 GameTooltip:AddLine(theme.about, 1, 1, 1, true)
@@ -603,6 +657,30 @@ function UIK.ThemeGrid(parent, width, group)
     if grid:IsVisible() then grid:GetScript("OnShow")(grid) end
     Track(grid, Paint)
     return grid
+end
+
+-- way: "open" or "close"; option: the saved choice; bar: for the speech bar and the subtitles (Effects.lua).
+-- onPick runs after a choice.
+function UIK.EffectDropdown(parent, width, way, option, bar, onPick)
+    local function Items() return addon.EffectChoices(way, bar) end
+    local drop
+    local function Show()
+        local items = Items()
+        local now = items[1]
+        for _, item in ipairs(items) do
+            if item.key == SpeakStone_MainDB[option] then now = item end
+        end
+        drop:SetChoice(now.key, now.label)
+    end
+    drop = UIK.Dropdown(parent, width, Items, function(key)
+        SpeakStone_MainDB[option] = key
+        Show()
+        if onPick then onPick(key) end
+    end)
+    drop:HookScript("OnShow", Show)
+    drop.Refresh = Show
+    Show()
+    return drop
 end
 
 -- The theme of the plain speech bars and the subtitles: the menu's, or one of its own.

@@ -46,6 +46,7 @@ CaptureExport.lua
 SpokenBridge.lua
 Theme.lua
 MenuThemes.lua
+Effects.lua
 Fonts.lua
 Inflate.lua
 UIKit.lua

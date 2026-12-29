@@ -234,6 +234,10 @@ function addon.SetTheme(key)
 end
 
 -- The "follow Dialogue UI" tickbox changed.
+function addon.DialogueUIThere()
+    return (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("DialogueUI") or _G.DUIQuestFrame) and true or false
+end
+
 -- The themes as choices in a right-click menu (the speech bar's and the subtitles').
 function addon.ThemeRadios(menu)
     local function Own() return addon.ThemeFollowsDialogueUI() or SpeakStone_MainDB.uiTheme ~= "menu" end
