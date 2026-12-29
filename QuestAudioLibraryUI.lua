@@ -1441,7 +1441,8 @@ local function BuildUI()
     local activeDebugSound = nil
     -- A clip player with :Stop() (addon.PlayClip: chunked clips play all their chunks). The plain fallback is for a
     -- load without SpeakStone_Main.lua (headless tests).
-    local function PlayClip(path, channel, fromSeconds)
+    local function PlayClip(path, fromSeconds)
+        local channel = addon.VoiceChannel and addon.VoiceChannel() or "Master"
         if addon.PlayClip then
             return addon.PlayClip(path, channel, fromSeconds)
         end
@@ -1788,7 +1789,7 @@ local function BuildUI()
         end
         if self.pausedAt then
             local at = self.pausedAt
-            local player = PlayClip(self.playFile, "Dialog", at)
+            local player = PlayClip(self.playFile, at)
             if not player then
                 self:StopAudio()
                 return
@@ -2081,7 +2082,7 @@ local function BuildUI()
             print("SpeakStone Journal: page " .. index .. " of '" .. BookName(book.base) .. "' not found")
             return false
         end
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if not player then return false end
         if addon.NoteRecent then addon.NoteRecent("b:" .. book.base) end
         activeDebugSound = player
@@ -2126,10 +2127,7 @@ local function BuildUI()
     function frame:PlaySpecificAudio(questID, audioType)
         self:StopAudio()
         -- Narration running behind the window would otherwise play over the
-        -- preview -- and with "silence Blizzard's own voice lines" on it is
-        -- holding Sound_DialogVolume at zero, which is the channel the
-        -- preview plays on, so the preview was silent for as long as the
-        -- narration lasted.
+        -- preview.
         if addon.StopCurrentSound then
             addon.StopCurrentSound()
         end
@@ -2145,7 +2143,7 @@ local function BuildUI()
             return
         end
 
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if player then
             activeDebugSound = player
             if addon.NoteRecent then addon.NoteRecent("q:" .. questID) end
@@ -2179,7 +2177,7 @@ local function BuildUI()
             return
         end
 
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if player then
             activeDebugSound = player
             if addon.NoteRecent then addon.NoteRecent("g:" .. npcID .. ":" .. variant) end
@@ -2205,7 +2203,7 @@ local function BuildUI()
             soundPath, length = path, duration
         end
         if not soundPath then return false end
-        local player = PlayClip(soundPath, "Dialog")
+        local player = PlayClip(soundPath)
         if not player then return false end
         activeDebugSound = player
         self.playKey, self.playStarted, self.playDuration = "l:" .. entry.clip, GetTime(), tonumber(length)

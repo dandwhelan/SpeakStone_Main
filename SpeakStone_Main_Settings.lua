@@ -359,7 +359,7 @@ local PAGES = {
     { key = "combat",   title = "Combat & timing", blurb = "Fights, dungeons, and quests that come one after another." },
     { key = "screen",   title = "On screen",       blurb = "What you see when you walk away while a line is still being read." },
     { key = "look",     title = "Text & look",     blurb = "Theme, reading font and the colour of the word being read." },
-    { key = "sound",    title = "Sound",           blurb = "Blizzard's own voices, and music and ambience while SpeakStone reads." },
+    { key = "sound",    title = "Sound",           blurb = "Voice volume, Blizzard's own voices, and music while SpeakStone reads." },
     { key = "lore",     title = "Zone lore",       blurb = "Stories of the places, dungeons and bosses you find (needs the Lore pack)." },
     { key = "pad",      title = "Controller & TV", blurb = "Playing from the sofa with a controller." },
     { key = "packs",    title = "Voice packs",     blurb = "Which voice packs are installed, and where to get the rest." },
@@ -895,6 +895,37 @@ local function BuildLookPage(kit)
     FinishPage({ rTitle, hTheme, rTheme, rThemeChecks, 12, hText, rFont, rHighlight, 6, rTextNote })
 end
 
+-- The game's volume sliders the voices can follow: its name in the game's options, and its on/off switch.
+local VOICE_SLIDERS = {
+    Master = { name = "Master Volume", switch = "Sound_EnableAllSound" },
+    SFX = { name = "Effects", switch = "Sound_EnableSFX" },
+    Dialog = { name = "Dialog", switch = "Sound_EnableDialog" },
+}
+
+-- Which slider sets the voices' volume right now, and why it is not the chosen one when it isn't.
+local function VoiceVolumeNote(viaSpoken)
+    if viaSpoken then
+        return "Lines play through Spoken's player at the moment, so Spoken decides their volume, not this choice."
+    end
+    local slider = VOICE_SLIDERS[addon.VoiceChannel()]
+    local text = "WoW has no separate volume for add-ons. The voices follow the game's " .. slider.name
+        .. " slider: Esc > Options > Audio."
+    if SpeakStone_MainDB.voiceChannel == "Dialog" and addon.VoiceChannel() ~= "Dialog" then
+        local steps = {}
+        if SpeakStone_MainDB.muteGossip then
+            steps[#steps + 1] = "turn off \"Mute Blizzard's own voice lines\" below"
+        end
+        if not SpeakStone_MainDB.stopDialogueOnClose then
+            steps[#steps + 1] = "turn on \"Stop reading when the window closes\" on the Reading page"
+        end
+        text = text .. " To use Dialog, " .. table.concat(steps, " and ") .. "."
+    end
+    if GetCVar(slider.switch) == "0" then
+        text = text .. " That sound is switched off in the game's options, so you won't hear the voices."
+    end
+    return text
+end
+
 -- Sound page.
 local function BuildSoundPage(kit)
     local Modes = kit.Modes
@@ -903,6 +934,36 @@ local function BuildSoundPage(kit)
 
     local p = NewPage()
     local rTitle = MakePageTitle(p)
+
+    -- Spoken (rusty-key/spoken-wow) installed on retail: SpokenBridge.lua hands lines to its player.
+    local showSpoken = function() return addon.SpokenBridge ~= nil and not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
+
+    local hVoice = MakeHeader(p, "SpeakStone's voices")
+    local rVoice = kit.MakeSegmentRow(p, "Volume follows", {
+        { value = "Master", label = "Master", tooltip = "The game's Master Volume slider." },
+        { value = "SFX", label = "Effects",
+          tooltip = "The game's Effects slider. The game's other sound effects get louder and quieter with it." },
+        { value = "Dialog", label = "Dialog",
+          tooltip = "The game's Dialog slider, shared with Blizzard's own voices. The game cuts these lines off when the quest window closes, so it needs \"Stop reading when the window closes\" on and Blizzard's voices not muted." },
+    }, function() return SpeakStone_MainDB.voiceChannel end, function(value)
+        SpeakStone_MainDB.voiceChannel = value
+        NotifySetting("voiceChannel")
+    end, "Which of the game's volume sliders sets how loud SpeakStone is. A change applies from the next line.", {
+        label = "Hear a line", w = 96, tooltip = "Plays a line from one of your voice packs.",
+        onClick = function()
+            if not addon.PlaySampleLine() then
+                print("|cff33ff99SpeakStone:|r nothing could be played. Check that a voice pack is installed and the game's sound is on.")
+            end
+        end,
+    }, "volume loud quiet slider channel voice master effects sfx dialog")
+    local rVoiceNote = kit.MakeNote(p, "")
+    -- The note depends on settings changed here, on the Reading page and in the game's options: read again at each layout.
+    local fitNote = rVoiceNote.Fit
+    function rVoiceNote:Fit()
+        self.text:SetText(VoiceVolumeNote(addon.SpokenBridge and addon.SpokenBridge.Enabled()))
+        fitNote(self)
+    end
+
     local hBlizz = MakeHeader(p, "Blizzard's own voice lines")
     local rMute = MakeCheckPair(p, {
         option = "muteGossip",
@@ -949,17 +1010,16 @@ local function BuildSoundPage(kit)
         },
     })
 
-    -- Spoken (rusty-key/spoken-wow) installed on retail: SpokenBridge.lua hands lines to its player.
     local hSpoken = MakeHeader(p, "Spoken")
     local rSpoken = MakeCheckPair(p, {
         option = "playThroughSpoken",
         label = "Play through Spoken's player",
         tooltip = "Spoken is installed: SpeakStone's lines play in Spoken's narrator and queue, beside its own. Off: SpeakStone plays them itself.",
+        onChange = RelayoutActive,
     }, nil)
-    local showSpoken = function() return addon.SpokenBridge ~= nil and not addon.IS_FOREVER and type(rawget(_G, "Spoken")) == "table" end
 
     FinishPage({
-        rTitle, hBlizz, rMute, rDelay, 12, hMusic, rDuck, rDuckAmount,
+        rTitle, hVoice, rVoice, rVoiceNote, 12, hBlizz, rMute, rDelay, 12, hMusic, rDuck, rDuckAmount,
         12,
         { frame = hSpoken, when = showSpoken },
         { frame = rSpoken, when = showSpoken },
