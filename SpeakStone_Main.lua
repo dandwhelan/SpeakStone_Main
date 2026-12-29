@@ -405,6 +405,8 @@ local defaultSettings = {
     -- InitializeAddonDB) and picks on the setup's "Speech bar" page. Switches live.
     -- "float" is Floating (below); "scroll" is a parchment scroll with a waveform (2026-12-29, SpeechFrame.lua).
     speechBar = "small",
+    -- The bar's buttons and time: "hover" (hidden until you point at the bar or click it) or "always".
+    speechButtons = "hover",
     speechFloatShade = 0.4,   -- Floating (speechBar = "float"): the shade behind the words, 0 clear to 1 dark
     -- Subtitles also over the open quest window (off: they wait until you walk away).
     subtitlesWhileOpen = false,

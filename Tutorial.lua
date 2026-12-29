@@ -593,8 +593,8 @@ local BAR_SHAPES = {   -- the speech bar's real sizes (SpeechFrame.lua LayoutSiz
 -- 0.52 (was 0.66) since the Floating card joined them (2026-12-19), so the three fit the page.
 local BAR_PREVIEW_SCALE = 0.52
 local BAR_SAMPLE = "This is the speech bar. It shows who is talking and the words they say, lit as they are read, "
-    .. "so you can follow along or catch a line you missed. Drag it anywhere, and pause, stop or replay from its "
-    .. "buttons."
+    .. "so you can follow along or catch a line you missed. Drag it anywhere, and point at it to pause, stop or "
+    .. "replay."
 
 local function Hex(c)
     local function B(v) return math.floor((tonumber(v) or 1) * 255 + 0.5) end
@@ -670,7 +670,13 @@ local function MiniBar(parent, key)
         bar.name:SetTextColor(theme.title[1], theme.title[2], theme.title[3])
         bar.kind:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
         bar.time:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
-        for _, t in ipairs(bar.icons) do t:SetColorTexture(theme.text[1], theme.text[2], theme.text[3], 0.75) end
+        -- The buttons and time are drawn only when the player keeps them always in view (speechButtons).
+        local buttons = DB().speechButtons == "always"
+        bar.time:SetShown(buttons)
+        for _, t in ipairs(bar.icons) do
+            t:SetColorTexture(theme.text[1], theme.text[2], theme.text[3], 0.75)
+            t:SetShown(buttons)
+        end
         local t = theme.text
         bar.text:SetTextColor(t[1], t[2], t[3])
         bar.text:SetText((BAR_SAMPLE:gsub("lit as they are read", Hex(theme.accent) .. "%0|r")))

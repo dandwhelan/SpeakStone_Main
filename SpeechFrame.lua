@@ -60,7 +60,7 @@ local DEFAULT_POINT = { "TOP", "TOP", 0, -110 }
 
 local PREVIEW_TEXT = "This is the SpeakStone speech bar. It appears when you walk away from a quest giver while "
     .. "narration is still going, or when a quest is auto-accepted, so you can read along and pause or stop the "
-    .. "voice. Drag it where you want it. Right-click it, or use the gear, to change its size, lock it in place or "
+    .. "voice. Point at it or click it for its buttons. Drag it where you want it. Right-click it, or use the gear, to change its size, lock it in place or "
     .. "reset its position. Scroll with the mouse wheel when a quest has more text than fits. Close it with the X "
     .. "or Stop when you are done."
 
@@ -177,11 +177,17 @@ local function Floating()
 end
 addon.SpeechFrameFloating = Floating
 
+-- The buttons, the X and the time (speechButtons): out of sight until the mouse is on the bar or it is clicked, on every
+-- look (owner, 2026-12-29: they "ruin immersion"), or "always" there. See FloatChrome.
+local function ButtonsAlways()
+    return DB().speechButtons == "always"
+end
+
 -- Scroll (speechBar = "scroll"; owner, 2026-12-29, from the trailer): a parchment between two gold rods, whatever the
 -- theme. The name in old-style small capitals, the quest under it in red, then three lines that darken as they are
 -- read with the spoken word in red, and a waveform. The speaker's round picture sits at the top right; a progress line
 -- with the clip's times, and "+N" for the lines waiting, along the bottom (owner, 2026-12-29). The buttons take the
--- waveform's place while the mouse is on it, or for a few seconds after a click (FloatChrome). A lore story keeps its own card, picture and all (ScrollLook is off for it).
+-- waveform's place while they show, or stand beside a shorter one when they always do (ButtonsAlways). A lore story keeps its own card, picture and all (ScrollLook is off for it).
 local function ScrollStyle()
     return DB().speechBar == "scroll"
 end
@@ -201,7 +207,7 @@ local SCROLL = {
     WAVE_H = 40, WAVE_GAP = 6, WAVE_BOTTOM = 40,        -- the waveform: its height, the gap above, how far up it sits
     WAVE_BAR = 3, WAVE_PITCH = 7, WAVE_STEP = 0.09,     -- a bar's width, bar to bar, the seconds each one stands for
     WAVE_AHEAD = 3, WAVE_LIVE = 3,          -- bars not spoken yet at the right, and the newest spoken ones in red
-    CLICK_HOLD = 5,                         -- seconds the buttons stay up after a click
+    BUTTONS_W = 224,                        -- the room the buttons take beside the waveform when they always show
     INK = {
         text = { 0.13, 0.09, 0.05 }, title = { 0.13, 0.09, 0.05 }, sub = { 0.63, 0.11, 0.09 },
         narr = { 0.62, 0.22, 0.17 }, quiet = { 0.42, 0.33, 0.2 }, wave = { 0.63, 0.52, 0.33 },
@@ -892,10 +898,12 @@ function addon.SpeechFrameWave()
     local wave, sd = frame and frame.wave, current
     if not wave or not sd or frame.filledFor ~= sd then return end
     local now = math.floor(Elapsed(sd) / SCROLL.WAVE_STEP)
-    if wave.now == now then return end
-    wave.now = now
     local count = #wave.bars
+    if ButtonsAlways() then count = count - math.ceil(SCROLL.BUTTONS_W / SCROLL.WAVE_PITCH) end
+    if wave.now == now and wave.count == count then return end
+    wave.now, wave.count = now, count
     for i, bar in ipairs(wave.bars) do
+        bar:SetShown(i <= count)
         local slot = now - (count - SCROLL.WAVE_AHEAD - i)      -- the newest spoken bar stands SCROLL.WAVE_AHEAD from the right
         local level = 0
         if slot <= now and slot >= 0 then
@@ -1000,11 +1008,7 @@ local function ApplyLayout()
     frame.shade:SetShown(float)
     frame.queueTag:Hide()
     frame.queueCount = nil
-    if not float then
-        frame.chrome:SetAlpha(paper and 0 or 1)
-        frame.chromeAlpha, frame.hoverAt = nil, nil
-        if frame.wave then frame.wave:SetAlpha(1) end
-    end
+    frame.chromeAlpha = nil          -- FloatChrome sets it afresh for this look
     if loreLayout == "wide" and not frame.loreBanner then
         local tex = frame:CreateTexture(nil, "ARTWORK")
         tex:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -3)
@@ -1268,7 +1272,7 @@ local function Build()
         if button == "RightButton" then
             OpenMenu(self)
         elseif button == "LeftButton" then
-            self.clickedAt = GetTime()       -- Scroll: a click brings the buttons up too (FloatChrome)
+            self.clickedAt = GetTime()       -- a click brings the buttons up too (FloatChrome)
         end
     end)
     frame:Hide()
@@ -2857,18 +2861,18 @@ local function Clear()
     end
 end
 
--- Floating's buttons and X: shown while the mouse is on the bar or the row under it, gone CHROME_HOLD seconds after
--- it leaves, eased over a few ticks. The right-click menu, key bindings and the controller work whatever they show.
-local CHROME_HOLD = 1.5
+-- The buttons, the X and the time: shown while the mouse is on the bar (Floating: or the row under it), gone
+-- CHROME_HOLD seconds after it leaves, and for CLICK_HOLD seconds after a click, eased over a few ticks; or always
+-- there (ButtonsAlways). Their room is kept while they are out of sight, so nothing moves when they come. The right-click menu, key bindings and the controller work whatever they show.
+local CHROME_HOLD, CLICK_HOLD = 1.5, 5
 local function FloatChrome()
-    local paper = ScrollLook()
-    if not Floating() and not paper then return end
+    local paper, always = ScrollLook(), ButtonsAlways()
     local now = GetTime()
-    if frame:IsShown() and frame:IsMouseOver(4, -(ICON_SIZE + 12), -4, 4) then
+    if frame:IsShown() and frame:IsMouseOver(4, Floating() and -(ICON_SIZE + 12) or -4, -4, 4) then
         frame.hoverAt = now
     end
-    local clicked = paper and frame.clickedAt and now - frame.clickedAt < SCROLL.CLICK_HOLD
-    local want = (clicked or frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
+    local clicked = frame.clickedAt and now - frame.clickedAt < CLICK_HOLD
+    local want = (always or clicked or frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
     local a = frame.chromeAlpha or 0
     if a < want then
         a = math.min(want, a + 0.34)
@@ -2878,8 +2882,8 @@ local function FloatChrome()
     if a ~= frame.chromeAlpha then
         frame.chromeAlpha = a
         frame.chrome:SetAlpha(a)
-        if paper then frame.wave:SetAlpha(1 - a) end      -- the buttons take the waveform's place
     end
+    if paper then frame.wave:SetAlpha(always and 1 or 1 - a) end      -- the buttons take the waveform's place
 end
 
 local function Tick()
@@ -3176,6 +3180,12 @@ function OpenMenu(owner)
             combatMenu:CreateRadio(opt[2], function() return CombatMode() == opt[1] end,
                 function() db.speechCombat = opt[1] end)
         end
+        root:CreateCheckbox("Always show the buttons",
+            function() return ButtonsAlways() end,
+            function()
+                db.speechButtons = ButtonsAlways() and "hover" or "always"
+                if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+            end)
         root:CreateCheckbox("Hide on flight paths",
             function() return db.speechHideOnTaxi == true end,
             function() db.speechHideOnTaxi = db.speechHideOnTaxi ~= true end)

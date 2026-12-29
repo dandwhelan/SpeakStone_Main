@@ -726,6 +726,14 @@ local function BuildScreenPage(kit)
            SpeakStone_MainDB.speechPortrait3D = v
            if addon.SpeechFrameRefreshPortrait then addon.SpeechFrameRefreshPortrait() end
        end, nil, nil, "face model 2d 3d")
+    local rBarButtons = MakeSegmentRow(p, "Buttons", {
+        { value = "hover",  label = "On hover or click", w = 132, tooltip = "Pause, stop, replay, report and the rest stay out of sight until you point at the bar or click it." },
+        { value = "always", label = "Always",            w = 80,  tooltip = "The buttons are always on the bar." },
+    }, function() return SpeakStone_MainDB.speechButtons == "always" and "always" or "hover" end,
+       function(v)
+           SpeakStone_MainDB.speechButtons = v
+           NotifySetting("speechButtons")
+       end, nil, nil, "pause play stop replay report hide show controls immersion mouse")
     local rBarCombat = MakeSegmentRow(p, "Bar in combat", {
         { value = "show", label = "Show", w = 70, tooltip = "The speech bar stays as it is during combat." },
         { value = "fade", label = "Fade", w = 70, tooltip = "The speech bar fades back during combat." },
@@ -747,7 +755,7 @@ local function BuildScreenPage(kit)
     local rBarSize = MakeSegmentRow(p, "Speech bar", {
         { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and three lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
         { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
-        { value = "scroll", label = "Scroll", w = 80, tooltip = "A parchment scroll between gold rods: words darken as they are read, with a waveform and the clip's times below. The buttons show when you point at it or click it. Size below is for the large bar; TV / Sofa works here too." },
+        { value = "scroll", label = "Scroll", w = 80, tooltip = "A parchment scroll between gold rods: words darken as they are read, with a waveform and the clip's times below. Size below is for the large bar; TV / Sofa works here too." },
     }, function()
         local bar = SpeakStone_MainDB.speechBar
         return (bar == "large" or bar == "scroll") and bar or "small"
@@ -824,6 +832,7 @@ local function BuildScreenPage(kit)
         { frame = rPortrait,   when = isBar, reveal = true },
         { frame = hFloat,      when = isFloat, reveal = true },
         { frame = rFloatShade, when = isFloat, reveal = true },
+        { frame = rBarButtons, when = isBarOrFloat, reveal = true },
         { frame = rBarCombat,  when = isBarOrFloat, reveal = true },
         { frame = rBarChecks1, when = isBarOrFloat, reveal = true },
         { frame = rBarChecks2, when = isBarOrFloat, reveal = true },
