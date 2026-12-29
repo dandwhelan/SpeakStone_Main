@@ -635,17 +635,6 @@ local function MiniBar(parent, key)
     bar.time = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     bar.time:SetPoint("TOPRIGHT", -14, -12)
     bar.time:SetText("0:04 / 0:12")
-    -- Pause and stop, drawn as the bar draws them: two bars and a square.
-    bar.icons = {}
-    local function Icon(w, h, x)
-        local t = bar:CreateTexture(nil, "ARTWORK")
-        t:SetSize(w, h)
-        t:SetPoint("RIGHT", bar.time, "LEFT", x, 0)
-        bar.icons[#bar.icons + 1] = t
-    end
-    Icon(9, 9, -12)
-    Icon(3, 10, -30)
-    Icon(3, 10, -36)
     bar.text = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     bar.text:SetPoint("TOPLEFT", bar.name, "BOTTOMLEFT", 0, -8)
     bar.text:SetWidth(shape.w - left - 14)
@@ -670,13 +659,8 @@ local function MiniBar(parent, key)
         bar.name:SetTextColor(theme.title[1], theme.title[2], theme.title[3])
         bar.kind:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
         bar.time:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
-        -- The buttons and time are drawn only when the player keeps them always in view (speechButtons).
-        local buttons = DB().speechButtons == "always"
-        bar.time:SetShown(buttons)
-        for _, t in ipairs(bar.icons) do
-            t:SetColorTexture(theme.text[1], theme.text[2], theme.text[3], 0.75)
-            t:SetShown(buttons)
-        end
+        -- The time shows on the bar only with the buttons, which stand outside it (speechButtons).
+        bar.time:SetShown(DB().speechButtons == "always")
         local t = theme.text
         bar.text:SetTextColor(t[1], t[2], t[3])
         bar.text:SetText((BAR_SAMPLE:gsub("lit as they are read", Hex(theme.accent) .. "%0|r")))

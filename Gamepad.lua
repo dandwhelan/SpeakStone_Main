@@ -221,6 +221,7 @@ local BADGE_SIZE = 13
 local function Badges(frame, on)
     local controls = frame.controls
     if not controls then return end
+    frame.padHeld = on       -- the buttons are out of sight otherwise (SpeechFrame.lua FloatChrome)
     local layout = Layout()
     for button, action in pairs(ACTIONS) do
         local target = controls[action]

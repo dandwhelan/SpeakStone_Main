@@ -60,8 +60,8 @@ local DEFAULT_POINT = { "TOP", "TOP", 0, -110 }
 
 local PREVIEW_TEXT = "This is the SpeakStone speech bar. It appears when you walk away from a quest giver while "
     .. "narration is still going, or when a quest is auto-accepted, so you can read along and pause or stop the "
-    .. "voice. Point at it or click it for its buttons. Drag it where you want it. Right-click it, or use the gear, to change its size, lock it in place or "
-    .. "reset its position. Scroll with the mouse wheel when a quest has more text than fits. Close it with the X "
+    .. "voice. Point at it or click it for its buttons. Drag it where you want it. "
+    .. "Right-click it, or use the gear, to change its size, lock it in place or reset its position. Scroll with the mouse wheel when a quest has more text than fits. Close it with the X "
     .. "or Stop when you are done."
 
 -- --------------------------------------------------------------------------
@@ -177,7 +177,7 @@ local function Floating()
 end
 addon.SpeechFrameFloating = Floating
 
--- The buttons, the X and the time (speechButtons): out of sight until the mouse is on the bar or it is clicked, on every
+-- The buttons beside the bar and the time (speechButtons): out of sight until the mouse is on the bar or it is clicked, on every
 -- look (owner, 2026-12-29: they "ruin immersion"), or "always" there. See FloatChrome.
 local function ButtonsAlways()
     return DB().speechButtons == "always"
@@ -186,8 +186,7 @@ end
 -- Scroll (speechBar = "scroll"; owner, 2026-12-29, from the trailer): a parchment between two gold rods, whatever the
 -- theme. The name in old-style small capitals, the quest under it in red, then three lines that darken as they are
 -- read with the spoken word in red, and a waveform. The speaker's round picture sits at the top right; a progress line
--- with the clip's times, and "+N" for the lines waiting, along the bottom (owner, 2026-12-29). The buttons take the
--- waveform's place while they show, or stand beside a shorter one when they always do (ButtonsAlways). A lore story keeps its own card, picture and all (ScrollLook is off for it).
+-- with the clip's times, and "+N" for the lines waiting, along the bottom (owner, 2026-12-29).  A lore story keeps its own card, picture and all (ScrollLook is off for it).
 local function ScrollStyle()
     return DB().speechBar == "scroll"
 end
@@ -207,7 +206,6 @@ local SCROLL = {
     WAVE_H = 40, WAVE_GAP = 6, WAVE_BOTTOM = 40,        -- the waveform: its height, the gap above, how far up it sits
     WAVE_BAR = 3, WAVE_PITCH = 7, WAVE_STEP = 0.09,     -- a bar's width, bar to bar, the seconds each one stands for
     WAVE_AHEAD = 3, WAVE_LIVE = 3,          -- bars not spoken yet at the right, and the newest spoken ones in red
-    BUTTONS_W = 224,                        -- the room the buttons take beside the waveform when they always show
     INK = {
         text = { 0.13, 0.09, 0.05 }, title = { 0.13, 0.09, 0.05 }, sub = { 0.63, 0.11, 0.09 },
         narr = { 0.62, 0.22, 0.17 }, quiet = { 0.42, 0.33, 0.2 }, wave = { 0.63, 0.52, 0.33 },
@@ -616,132 +614,88 @@ local function ApplyPosition()
     frame:SetPoint(pos[1], UIParent, pos[2], pos[3] / scale, pos[4] / scale)
 end
 
--- The bar's controls are bare glyphs, not labelled buttons (owner, 2026-11-12: the buttons were "way too big" and
--- too close together; "a bit more translucent and literally just icons"). Each is drawn in the theme's ink, faint
--- until the mouse is on it, with a tooltip saying what it does.
--- The glyphs are drawn here from flat colour shapes -- the usual media symbols: play, pause bars, stop square,
--- back-to-start (bar + left triangle) for Replay, skip (right triangle + bar) for Next -- so they look the same in
--- every client and theme. The game's stopwatch art was tried first and showed as boxed buttons that did not read
--- (owner's screenshot, 2026-11-12: "the icons are hard to understand").
-local ICON_SIZE = 18
-local ICON_GAP = 12
-local ICON_FAINT = 0.45
-
-local iconButtons = {}
-
-local function InkIcon(button)
-    local theme = addon.Theme and addon.Theme()
-    local ink = ScrollLook() and SCROLL.INK.text or theme and theme.text or { 1, 1, 1 }
-    for _, tex in ipairs(button.inked) do
-        tex:SetColorTexture(ink[1], ink[2], ink[3], 1)
-    end
-end
-
--- A rectangle centred x across from the button's middle.
-local function Rect(button, parts, width, height, x)
-    local tex = button:CreateTexture(nil, "ARTWORK")
-    tex:SetSize(width, height)
-    tex:SetPoint("CENTER", button, "CENTER", x or 0, 0)
-    button.inked[#button.inked + 1] = tex
-    parts[#parts + 1] = tex
-    return tex
-end
-
--- A triangle as stacked one-pixel rows (each a little taller than its step, so no gaps at odd UI scales). Its flat
--- side stands at edgeX from the button's middle; it points "right" or "left" from there.
-local function Triangle(button, parts, pointing, height, width, edgeX)
-    local half = height / 2
-    for row = 0, height - 1 do
-        local mid = half - row - 0.5
-        local w = math.max(1, width * (1 - math.abs(mid) / half))
-        local tex = button:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(w, 1.5)
-        if pointing == "right" then
-            tex:SetPoint("LEFT", button, "CENTER", edgeX, mid)
-        else
-            tex:SetPoint("RIGHT", button, "CENTER", edgeX, mid)
-        end
-        button.inked[#button.inked + 1] = tex
-        parts[#parts + 1] = tex
-    end
-end
-
-local GLYPHS = {
-    play = function(b, p) Triangle(b, p, "right", 12, 10, -4) end,
-    pause = function(b, p) Rect(b, p, 3, 11, -3); Rect(b, p, 3, 11, 3) end,
-    stop = function(b, p) Rect(b, p, 10, 10, 0) end,
-    -- A circular arrow (owner 2026-12-05: the old bar-and-triangle and Previous's double triangle looked like "2
-    -- buttons to go rewind"). Drawn from flat ink like the other glyphs: the game's refresh art, scaled and tinted,
-    -- came out blurry ("less blurry and crisper"). A 300-degree ring of short strokes, open at the top right, with an
-    -- arrowhead at its top end pointing on clockwise.
-    replay = function(b, p)
-        local r, step = 5.5, 25
-        for k = 0, 11 do
-            local a = math.rad(15 - step * k)
-            local tex = b:CreateTexture(nil, "ARTWORK")
-            tex:SetSize(3.2, 2)
-            tex:SetPoint("CENTER", b, "CENTER", r * math.cos(a), r * math.sin(a))
-            if tex.SetRotation then tex:SetRotation(a + math.pi / 2) end
-            b.inked[#b.inked + 1] = tex
-            p[#p + 1] = tex
-        end
-        local hx, hy = r * math.cos(math.rad(75)), r * math.sin(math.rad(75))
-        for row = 0, 7 do
-            local mid = 4 - row - 0.5
-            local tex = b:CreateTexture(nil, "ARTWORK")
-            tex:SetSize(math.max(1, 5 * (1 - math.abs(mid) / 4)), 1.5)
-            tex:SetPoint("LEFT", b, "CENTER", hx - 0.6, hy + mid)
-            b.inked[#b.inked + 1] = tex
-            p[#p + 1] = tex
-        end
-    end,
-    next = function(b, p) Triangle(b, p, "right", 11, 9, -6); Rect(b, p, 2, 11, 5) end,
-    -- Two left triangles (rewind), so it does not read as Replay's back-to-start.
-    previous = function(b, p) Triangle(b, p, "left", 11, 7, 0); Triangle(b, p, "left", 11, 7, 7) end,
+-- The bar's controls stand beside it, outside the panel, with nothing behind them (owner, 2026-12-29: inside they took
+-- up too much space): light shapes with a dark outline (Art/Buttons, tools/build_bar_buttons.py), which read over any
+-- scenery. Gold, white while the mouse is on one, with a tooltip saying what each does.
+local BUTTON = {
+    ART = "Interface\\AddOns\\" .. addonName .. "\\Art\\Buttons\\",
+    SIZE = 24, STEP = 28,          -- a button, and from one to the next
+    ROWS = 4,                      -- rows a column holds: two columns beside the low bars, one beside the tall scroll
+    GAP = 8,                       -- from the bar's edge to the buttons
+    TINT = { 1, 0.86, 0.52 },
+    ORDER = { "pause", "stop", "replay", "star", "gear", "close", "previous", "next" },
 }
-addon.SpeechFrameGlyphs = GLYPHS
 
 local function IconButton(parent, glyph, onClick, tooltip)
     local button = CreateFrame("Button", nil, parent)
-    button:SetSize(ICON_SIZE, ICON_SIZE)
-    button.inked = {}
-    button.glyphParts = {}
-    -- Shows one glyph, drawing it the first time.
+    button:SetSize(BUTTON.SIZE, BUTTON.SIZE)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetAllPoints()
     function button:SetGlyph(name)
         if self.glyph == name then return end
         self.glyph = name
-        if not self.glyphParts[name] and GLYPHS[name] then
-            local parts = {}
-            GLYPHS[name](self, parts)
-            self.glyphParts[name] = parts
-            InkIcon(self)
-        end
-        for key, parts in pairs(self.glyphParts) do
-            for _, tex in ipairs(parts) do
-                tex:SetShown(key == name)
-            end
-        end
+        self.icon:SetTexture(BUTTON.ART .. name .. ".tga")
     end
-    if glyph then
-        button:SetGlyph(glyph)
+    local function Light(on)
+        local c = on and { 1, 1, 1 } or BUTTON.TINT
+        button.icon:SetVertexColor(c[1], c[2], c[3])
     end
-    button:SetAlpha(ICON_FAINT)
+    button:SetGlyph(glyph)
+    Light(false)
+    -- tooltip: a line, or { heading, line }.
     button:SetScript("OnEnter", function(self)
-        self:SetAlpha(1)
-        if self.tooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        Light(true)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        if type(self.tooltip) == "table" then
+            GameTooltip:AddLine(self.tooltip[1], 1, 0.82, 0)
+            GameTooltip:AddLine(self.tooltip[2], 1, 1, 1, true)
+        else
             GameTooltip:AddLine(self.tooltip, 1, 1, 1, true)
-            GameTooltip:Show()
         end
+        GameTooltip:Show()
     end)
-    button:SetScript("OnLeave", function(self)
-        self:SetAlpha(ICON_FAINT)
+    button:SetScript("OnLeave", function()
+        Light(false)
         GameTooltip:Hide()
     end)
     button:SetScript("OnClick", onClick)
     button.tooltip = tooltip
-    iconButtons[#iconButtons + 1] = button
     return button
+end
+
+-- The buttons in reading order, only those there are, centred against the bar's right side -- its left when the screen
+-- ends too soon. Moved only when something about them changed.
+local function PlaceButtons()
+    local controls, shown = frame.controls, {}
+    for _, key in ipairs(BUTTON.ORDER) do
+        if controls[key]:IsShown() then shown[#shown + 1] = key end
+    end
+    local columns = ScrollLook() and 1 or math.ceil(#shown / BUTTON.ROWS)
+    local width = columns * BUTTON.STEP
+    -- Dialogue UI's torn paper reaches past the bar's own edge.
+    local slice = frame.ssSlice
+    local gap = BUTTON.GAP + (slice and slice:IsShown() and 13 or 0)
+    local right, left, side = frame:GetRight(), frame:GetLeft(), "RIGHT"
+    if right and left then
+        local screen = UIParent:GetWidth() * UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
+        if right + gap + width > screen and left - gap - width >= 0 then side = "LEFT" end
+    end
+    local key = side .. gap .. ":" .. columns .. table.concat(shown, ",")
+    if controls.placed == key then return end
+    controls.placed = key
+    local rows = math.ceil(#shown / columns)
+    controls:SetSize(width, rows * BUTTON.STEP)
+    controls:ClearAllPoints()
+    if side == "RIGHT" then
+        controls:SetPoint("LEFT", frame, "RIGHT", gap, 0)
+    else
+        controls:SetPoint("RIGHT", frame, "LEFT", -gap, 0)
+    end
+    for i, name in ipairs(shown) do
+        local column, row = (i - 1) % columns, math.floor((i - 1) / columns)
+        controls[name]:ClearAllPoints()
+        controls[name]:SetPoint("CENTER", controls, "TOPLEFT", (column + 0.5) * BUTTON.STEP, -(row + 0.5) * BUTTON.STEP)
+    end
 end
 
 -- What the line is, in the bottom left corner, faint (owner, 2026-11-12): the game's own quest marks, so a player
@@ -899,11 +853,9 @@ function addon.SpeechFrameWave()
     if not wave or not sd or frame.filledFor ~= sd then return end
     local now = math.floor(Elapsed(sd) / SCROLL.WAVE_STEP)
     local count = #wave.bars
-    if ButtonsAlways() then count = count - math.ceil(SCROLL.BUTTONS_W / SCROLL.WAVE_PITCH) end
-    if wave.now == now and wave.count == count then return end
-    wave.now, wave.count = now, count
+    if wave.now == now then return end
+    wave.now = now
     for i, bar in ipairs(wave.bars) do
-        bar:SetShown(i <= count)
         local slot = now - (count - SCROLL.WAVE_AHEAD - i)      -- the newest spoken bar stands SCROLL.WAVE_AHEAD from the right
         local level = 0
         if slot <= now and slot >= 0 then
@@ -944,19 +896,15 @@ local function ApplyLayout()
     frame.portrait:SetSize(math.max(p - 6, 1), math.max(p - 6, 1))
     frame.kind:ClearAllPoints()
     frame.kind:SetPoint("RIGHT", frame.progress, "LEFT", -(14 + PORTRAIT - 16), 0)
-    -- The buttons and the X under the big picture, not over it.
-    frame.close:ClearAllPoints()
-    frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10 - TopInset())
-    frame.controls:ClearAllPoints()
-    frame.controls:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -36, -8 - TopInset())
-    -- Floating: the buttons sit under the words, out of their way, and show only while the mouse is on the bar
-    -- (FloatChrome). The text runs the bar's whole width, centred; the progress line is short and centred under it.
+    -- The time at the header's end, under a lore card's big picture.
+    frame.controls.time:ClearAllPoints()
+    frame.controls.time:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -13 - TopInset())
+    -- Floating: the time sits under the words, out of their way. The text runs the bar's whole width, centred; the
+    -- progress line is short and centred under it.
     local float = Floating()
     if float then
-        frame.close:ClearAllPoints()
-        frame.close:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -FLOAT_SIDE, -6)
-        frame.controls:ClearAllPoints()
-        frame.controls:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -FLOAT_SIDE - 26, -4)
+        frame.controls.time:ClearAllPoints()
+        frame.controls.time:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -FLOAT_SIDE, -4)
     end
     frame.scroll:ClearAllPoints()
     if float then
@@ -968,27 +916,17 @@ local function ApplyLayout()
         frame.scroll:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -6)
     end
     frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -TextRight(), 0)
-    -- The scroll: the buttons and the X lie along the bottom, where the waveform is until the mouse comes (FloatChrome).
     local paper = ScrollLook()
     if paper and not frame.scrollArt then BuildScroll() end
     if frame.scrollArt then
         frame.scrollArt:SetShown(paper)
         frame.wave:SetShown(paper)
     end
-    -- The scroll's times stand at the ends of its progress line, always in view, so the buttons' own one goes.
+    -- The scroll's times stand at the ends of its progress line, always in view, so the header's goes.
     frame.progress:SetHeight(paper and 3 or 2)
     frame.timeNow:SetShown(paper)
     frame.timeAll:SetShown(paper)
     frame.controls.time:SetShown(not paper)
-    frame.controls.star:ClearAllPoints()
-    frame.controls.star:SetPoint("RIGHT", paper and frame.controls.gear or frame.controls.time, "LEFT", -8, 0)
-    if paper then
-        local middle = SCROLL.WAVE_BOTTOM + SCROLL.WAVE_H / 2
-        frame.close:ClearAllPoints()
-        frame.close:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -SCROLL.SIDE, middle)
-        frame.controls:ClearAllPoints()
-        frame.controls:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -SCROLL.SIDE - 26, middle)
-    end
     frame.progress:ClearAllPoints()
     if float then
         frame.progress:SetPoint("TOP", frame.scroll, "BOTTOM", 0, -6)
@@ -1284,7 +1222,7 @@ local function Build()
     frame.shade:SetPoint("TOPLEFT", frame, "TOPLEFT", -48, 20)
     frame.shade:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 48, -20)
     frame.shade:Hide()
-    -- The buttons and the X live in one holder, so Floating can fade them in and out together.
+    -- The buttons and the time live in one holder, so they fade in and out together.
     frame.chrome = CreateFrame("Frame", nil, frame)
     frame.chrome:SetAllPoints()
 
@@ -1353,107 +1291,44 @@ local function Build()
     frame.baseModel = frame.NewModel()
     frame.model = frame.baseModel
 
-    -- Close: a bare X in the theme's ink, faint like the other icons (was a boxed "X" button, and before that
-    -- Blizzard's red-and-gold one).
-    frame.close = IconButton(frame.chrome, nil, function() Dismiss() end, "Stop the voice and close.")
-    frame.close:SetSize(14, 14)
-    frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
-    local crossParts = {}
-    for _, angle in ipairs({ 45, -45 }) do
-        -- 3 px, to match the weight of the solid play / pause / stop shapes.
-        local bar = Rect(frame.close, crossParts, 15, 3, 0)
-        if bar.SetRotation then bar:SetRotation(math.rad(angle)) end
-    end
-    InkIcon(frame.close)
-
-    -- Controls, right to left from the close button.
+    -- The buttons (BUTTON; PlaceButtons puts them beside the bar).
     local controls = CreateFrame("Frame", nil, frame.chrome)
-    controls:SetSize(1, ICON_SIZE)
-    controls:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -36, -8)
+    controls:SetSize(1, 1)
+    controls:SetPoint("LEFT", frame, "RIGHT", BUTTON.GAP, 0)
+    controls:Hide()
     frame.controls = controls
-    controls.gear = CreateFrame("Button", nil, controls)
-    controls.gear:SetSize(18, 18)
-    controls.gear:SetPoint("RIGHT", controls, "RIGHT", 0, 0)
-    controls.gear:SetNormalTexture("Interface\\WorldMap\\Gear_64Grey")
-    controls.gear:SetHighlightTexture("Interface\\WorldMap\\Gear_64Grey", "ADD")
-    controls.gear:SetScript("OnClick", function(self) OpenMenu(self) end)
-    -- Faint and grey like the other icons until the mouse is on it (owner, 2026-11-12: "a little more
-    -- translucent and faded").
-    local function QuietGear(self, on)
-        local tex = self:GetNormalTexture()
-        if tex then tex:SetDesaturated(not on) end
-        self:SetAlpha(on and 1 or ICON_FAINT * 0.8)
-    end
-    QuietGear(controls.gear, false)
-    controls.gear:SetScript("OnEnter", function(self)
-        QuietGear(self, true)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Size and position", 1, 1, 1)
-        GameTooltip:AddLine("Also right-click the frame.", 0.7, 0.7, 0.7)
-        GameTooltip:Show()
-    end)
-    controls.gear:SetScript("OnLeave", function(self)
-        QuietGear(self, false)
-        GameTooltip:Hide()
-    end)
-    controls.time = controls:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    controls.time:SetPoint("RIGHT", controls.gear, "LEFT", -8, 0)
-    -- Report: a faded warning sign that opens the report menu for the line
-    -- being read (owner, 2026-11-07: in place of the favourite star, which
-    -- the Guide still has). The same sign as the flag on Dialogue UI's window.
-    controls.star = CreateFrame("Button", nil, controls)
-    controls.star:SetSize(16, 16)
-    controls.star:SetPoint("RIGHT", controls.time, "LEFT", -8, 0)
-    controls.star:SetNormalTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
-    -- Grey and faint until the mouse is on it, so it does not stand out (owner, 2026-11-07).
-    local function Quiet(self, on)
-        local tex = self:GetNormalTexture()
-        if tex then tex:SetDesaturated(not on) end
-        self:SetAlpha(on and 1 or 0.3)
-    end
-    Quiet(controls.star, false)
-    controls.star:SetScript("OnClick", function(self)
-        if current and addon.OpenReportMenu then
-            addon.OpenReportMenu(self, current)
-        end
-    end)
-    controls.star:SetScript("OnEnter", function(self)
-        Quiet(self, true)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Report this voice line", 1, 0.82, 0)
-        GameTooltip:AddLine("Wrong voice, audio glitch, pronunciation, text that doesn't match: click to pick what is wrong. It goes into your capture export.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    controls.star:SetScript("OnLeave", function(self)
-        Quiet(self, false)
-        GameTooltip:Hide()
-    end)
-    -- Icons, spaced apart (owner, 2026-11-12), in the old order: Next, Pause, Stop, Replay.
-    controls.replay = IconButton(controls, "replay", function() Replay() end, "Replay: hear the line again from the start.")
-    controls.replay:SetPoint("RIGHT", controls.star, "LEFT", -ICON_GAP, 0)
-    controls.stop = IconButton(controls, "stop", function() StopNarration() end, "Stop the narration and close.")
-    controls.stop:SetPoint("RIGHT", controls.replay, "LEFT", -ICON_GAP, 0)
     controls.pause = IconButton(controls, "pause", function()
         if paused then Resume() else Pause() end
     end)
-    controls.pause:SetPoint("RIGHT", controls.stop, "LEFT", -ICON_GAP, 0)
-    controls.next = IconButton(controls, "next", function()
-        paused = false
-        lingerUntil = nil
-        if addon.PlayNextQueued then addon.PlayNextQueued() end
-    end, "Next: skip to the next queued quest.")
-    controls.next:SetPoint("RIGHT", controls.pause, "LEFT", -ICON_GAP, 0)
-    controls.next:Hide()
-    -- Previous (2026-11-23 prototype): the queued line before this one, from the top. Placed left of Next, or of
-    -- Pause when nothing is left to skip to (Tick moves it).
+    controls.stop = IconButton(controls, "stop", function() StopNarration() end, "Stop the narration and close.")
+    controls.replay = IconButton(controls, "replay", function() Replay() end, "Replay: hear the line again from the start.")
+    -- Report: a warning sign that opens the report menu for the line being read (owner, 2026-11-07: in place of the
+    -- favourite star, which the Guide still has).
+    controls.star = IconButton(controls, "report", function(self)
+        if current and addon.OpenReportMenu then
+            addon.OpenReportMenu(self, current)
+        end
+    end, { "Report this voice line", "Wrong voice, audio glitch, pronunciation, text that doesn't match: click to pick what is wrong. It goes into your capture export." })
+    controls.gear = IconButton(controls, "settings", function(self) OpenMenu(self) end,
+        { "Size and position", "Also right-click the bar." })
+    controls.close = IconButton(controls, "close", function() Dismiss() end, "Stop the voice and close.")
+    -- Previous (2026-11-23 prototype): the queued line before this one, from the top.
     controls.previous = IconButton(controls, "previous", function()
         paused = false
         lingerUntil = nil
         if addon.PlayPreviousQueued then addon.PlayPreviousQueued() end
     end, "Previous: hear the queued line before this one again.")
-    controls.previous:SetPoint("RIGHT", controls.pause, "LEFT", -ICON_GAP, 0)
     controls.previous:Hide()
-    -- No Report button here any more: the warning sign beside Replay does the same (owner, 2026-11-07: "we have
+    controls.next = IconButton(controls, "next", function()
+        paused = false
+        lingerUntil = nil
+        if addon.PlayNextQueued then addon.PlayNextQueued() end
+    end, "Next: skip to the next queued quest.")
+    controls.next:Hide()
+    -- On the bar itself, at the header's end (ApplyLayout).
+    controls.time = frame.chrome:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    controls.time:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -13)
+    -- No Report button here any more: the warning sign beside the bar does the same (owner, 2026-11-07: "we have
     -- two"). showReportButton now only puts one on Blizzard's quest window.
 
     frame.name = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
@@ -1736,9 +1611,6 @@ function addon.SpeechFramePaint()
     -- The still picture's thin ring and its soft halo, in the theme's accent.
     frame.ring:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], 1)
     frame.ringHalo:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], 0.25)
-    for _, button in ipairs(iconButtons) do
-        InkIcon(button)
-    end
     PaintFades(theme, art)
     if float then
         -- Over the world, whatever the theme: light words with a firm shadow on the shade. The light theme's dark
@@ -2195,13 +2067,6 @@ local SetBarHeight
 -- row under the buttons instead.
 local HEADER_ROW = 23
 
-local function LeftmostControl()
-    local c = frame.controls
-    if c.previous:IsShown() then return c.previous end
-    if c.next:IsShown() then return c.next end
-    return c.pause
-end
-
 local function Unbounded(fs)
     if fs.GetUnboundedStringWidth then
         local ok, w = pcall(fs.GetUnboundedStringWidth, fs)
@@ -2210,9 +2075,10 @@ local function Unbounded(fs)
     return fs:GetStringWidth() or 0
 end
 
--- Whether the header fits on the buttons' row, and how far in from the right the buttons start.
+-- Whether the header fits beside the time, and how far in from the right that starts. ("The buttons' row" in the notes
+-- here is from when the buttons sat there too, until 2026-12-29.)
 local function HeaderFits()
-    local left, right = LeftmostControl():GetLeft(), frame:GetRight()
+    local left, right = frame.controls.time:GetLeft(), frame:GetRight()
     if type(left) ~= "number" or type(right) ~= "number" then return false end
     local inset = right - left + 10
     local room = WIDTH - inset - TextLeft()
@@ -2497,14 +2363,8 @@ local function Refresh()
     end
     local showNext = not sd.preview and addon.speechQueue and #addon.speechQueue > 0
     frame.controls.next:SetShown(showNext)
-    local prev = frame.controls.previous
-    prev:SetShown(not sd.preview and addon.speechHistory and #addon.speechHistory > 0)
-    local anchor = showNext and frame.controls.next or frame.controls.pause
-    if prev.anchor ~= anchor then
-        prev.anchor = anchor
-        prev:ClearAllPoints()
-        prev:SetPoint("RIGHT", anchor, "LEFT", -ICON_GAP, 0)
-    end
+    frame.controls.previous:SetShown(not sd.preview and addon.speechHistory and #addon.speechHistory > 0)
+    PlaceButtons()
     -- Floating: the lines waiting behind this one at the header's end ("+1"), the header centred again when it changes.
     -- The scroll shows them at its bottom right.
     if Floating() or ScrollLook() then
@@ -2517,7 +2377,7 @@ local function Refresh()
         end
         return
     end
-    -- Next or Previous turning up moves the buttons' left edge: fit the header to the room now left. A header placed
+    -- A longer time ("2/3" of a queue) moves its left edge: fit the header to the room now left. A header placed
     -- before the bar could be measured (its own row) is filled again once, onto the buttons' row.
     local fits, inset = HeaderFits()
     if inset then
@@ -2861,18 +2721,21 @@ local function Clear()
     end
 end
 
--- The buttons, the X and the time: shown while the mouse is on the bar (Floating: or the row under it), gone
--- CHROME_HOLD seconds after it leaves, and for CLICK_HOLD seconds after a click, eased over a few ticks; or always
--- there (ButtonsAlways). Their room is kept while they are out of sight, so nothing moves when they come. The right-click menu, key bindings and the controller work whatever they show.
+-- The buttons and the time: shown while the mouse is on the bar or on them, gone CHROME_HOLD seconds after it leaves,
+-- and for CLICK_HOLD seconds after a click, eased over a few ticks; or always
+-- there (ButtonsAlways). Also while a controller
+-- holds the bar, whose buttons wear the pad's (Gamepad.lua). Hidden, not just clear, when gone: they stand over the
+-- world, where an unseen button would catch clicks. The right-click menu, key bindings and the controller work whatever they show.
 local CHROME_HOLD, CLICK_HOLD = 1.5, 5
 local function FloatChrome()
-    local paper, always = ScrollLook(), ButtonsAlways()
+    local controls = frame.controls
     local now = GetTime()
-    if frame:IsShown() and frame:IsMouseOver(4, Floating() and -(ICON_SIZE + 12) or -4, -4, 4) then
+    if frame:IsShown() and (frame:IsMouseOver(4, -4, -4, 4)
+        or controls:IsShown() and controls:IsMouseOver(6, -6, -24, 24)) then
         frame.hoverAt = now
     end
     local clicked = frame.clickedAt and now - frame.clickedAt < CLICK_HOLD
-    local want = (always or clicked or frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
+    local want = (ButtonsAlways() or frame.padHeld or clicked or frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
     local a = frame.chromeAlpha or 0
     if a < want then
         a = math.min(want, a + 0.34)
@@ -2882,8 +2745,8 @@ local function FloatChrome()
     if a ~= frame.chromeAlpha then
         frame.chromeAlpha = a
         frame.chrome:SetAlpha(a)
+        controls:SetShown(a > 0)
     end
-    if paper then frame.wave:SetAlpha(always and 1 or 1 - a) end      -- the buttons take the waveform's place
 end
 
 local function Tick()

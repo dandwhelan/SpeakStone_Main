@@ -727,8 +727,8 @@ local function BuildScreenPage(kit)
            if addon.SpeechFrameRefreshPortrait then addon.SpeechFrameRefreshPortrait() end
        end, nil, nil, "face model 2d 3d")
     local rBarButtons = MakeSegmentRow(p, "Buttons", {
-        { value = "hover",  label = "On hover or click", w = 132, tooltip = "Pause, stop, replay, report and the rest stay out of sight until you point at the bar or click it." },
-        { value = "always", label = "Always",            w = 80,  tooltip = "The buttons are always on the bar." },
+        { value = "hover",  label = "On hover or click", w = 132, tooltip = "Pause, stop, replay, report and the rest stay out of sight until you point at the bar or click it. They stand beside it." },
+        { value = "always", label = "Always",            w = 80,  tooltip = "The buttons always stand beside the bar." },
     }, function() return SpeakStone_MainDB.speechButtons == "always" and "always" or "hover" end,
        function(v)
            SpeakStone_MainDB.speechButtons = v
