@@ -403,6 +403,7 @@ local defaultSettings = {
     -- should be the new default, give users on next login or on the tutorial, the option to pick"); it was the
     -- trial switch speechSmallerTrial from 2026-12-05. A player from before keeps the bar they had (see
     -- InitializeAddonDB) and picks on the setup's "Speech bar" page. Switches live.
+    -- "float" is Floating (below); "scroll" is a parchment scroll with a waveform (2026-12-29, SpeechFrame.lua).
     speechBar = "small",
     speechFloatShade = 0.4,   -- Floating (speechBar = "float"): the shade behind the words, 0 clear to 1 dark
     -- Subtitles also over the open quest window (off: they wait until you walk away).

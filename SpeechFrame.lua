@@ -74,6 +74,7 @@ local paused = false
 local pausedElapsed = 0
 local lingerUntil = nil
 local pausing = false  -- our own Pause is the one calling StopCurrentSound
+local loreLayout = false     -- false: the bar; else a lore card's kind, "plain", "ring", "wide" or "plate"
 
 local function DB()
     return SpeakStone_ForeverMainDB or SpeakStone_MainDB or {}
@@ -176,8 +177,48 @@ local function Floating()
 end
 addon.SpeechFrameFloating = Floating
 
+-- Scroll (speechBar = "scroll"; owner, 2026-12-29, from the trailer): a parchment between two gold rods, whatever the
+-- theme. The name in old-style small capitals, the quest under it in red, then three lines that darken as they are
+-- read with the spoken word in red, and a waveform along the bottom. No picture. The buttons take the waveform's place
+-- while the mouse is on it (FloatChrome). A lore story keeps its own card, picture and all (ScrollLook is off for it).
+local function ScrollStyle()
+    return DB().speechBar == "scroll"
+end
+
+local function ScrollLook()
+    return ScrollStyle() and not loreLayout
+end
+
+local SCROLL_ART = "Interface\\AddOns\\" .. addonName .. "\\Art\\Scroll\\"
+local SCROLL_W, SCROLL_SIDE = 560, 34          -- the bar's width; from its edge to the text
+local ROD_H, ROD_KNOB, PAPER_INSET = 15, 17, 12
+local WAVE_H, WAVE_GAP, WAVE_BOTTOM = 40, 6, 24  -- the waveform: its height, the gap above, how far up it sits
+local NAME_TOP = 24
+local WAVE_BAR, WAVE_PITCH, WAVE_STEP = 3, 7, 0.09   -- a bar's width, bar to bar, and the seconds each one stands for
+local WAVE_AHEAD, WAVE_LIVE = 3, 3             -- bars not spoken yet at the right, and the newest spoken ones in red
+local SCROLL_INK = {
+    text = { 0.13, 0.09, 0.05 }, title = { 0.13, 0.09, 0.05 }, sub = { 0.63, 0.11, 0.09 },
+    narr = { 0.62, 0.22, 0.17 }, quiet = { 0.42, 0.33, 0.2 }, wave = { 0.63, 0.52, 0.33 }, live = { 0.63, 0.11, 0.09 },
+}
+local SCROLL_UNREAD, SCROLL_NARR_UNREAD = "|cff8a7650", "|cffbd8270"
+
+-- The scroll's own typefaces (Art/Scroll, SIL OFL 1.1). They hold Latin letters only, so a Russian, Korean or Chinese
+-- client keeps the game's fonts, as does one that cannot load the files yet (new files need a full client restart).
+local SCROLL_FONTS = {
+    title = { key = "_scroll_title", path = SCROLL_ART .. "IMFeENsc28P.ttf" },
+    text = { key = "_scroll_text", path = SCROLL_ART .. "CrimsonPro-Medium.ttf" },
+    italic = { key = "_scroll_italic", path = SCROLL_ART .. "CrimsonPro-MediumItalic.ttf" },
+}
+local NOT_LATIN = { ruRU = true, koKR = true, zhCN = true, zhTW = true }
+
+local function ScrollFont(which)
+    if NOT_LATIN[GetLocale()] or not addon.FontUsable then return nil end
+    local entry = SCROLL_FONTS[which]
+    return addon.FontUsable(entry) and entry.path or nil
+end
+
 local function Lines()
-    if Trial() or Floating() then return 3 end
+    if Trial() or Floating() or ScrollLook() then return 3 end
     local n = tonumber(DB().speechLines)
     return (n == 3 or n == 4) and n or TEXT_LINES
 end
@@ -258,7 +299,7 @@ local function UpdateFades(scroll)
     -- as solid bands across it (owner's screenshot, 2026-11-23): no edges then.
     -- The small bar has no soft edges: its lines always show whole (LayoutSegments), owner 2026-12-06.
     -- Floating has no paper for the strips to blend into: no edges.
-    if range <= 0 or frame.combatFaded or Trial() or Floating() then
+    if range <= 0 or frame.combatFaded or Trial() or Floating() or ScrollLook() then
         fades.top:SetAlpha(0)
         fades.bottom:SetAlpha(0)
         return
@@ -315,6 +356,12 @@ local function Segments(plain)
 end
 addon.SpeechSegments = Segments   -- for the tests
 
+-- A stage direction as shown: *...*, or (...) on the scroll.
+local function NarrText(str)
+    if ScrollLook() then return "(" .. str .. ")" end
+    return "*" .. str .. "*"
+end
+
 -- One block's text, the marked words wrapped in the highlight colour; dimCode dims the whole block.
 local function SegText(plain, seg, marks, code, dimCode)
     local out, from = {}, seg.da
@@ -329,7 +376,7 @@ local function SegText(plain, seg, marks, code, dimCode)
     out[#out + 1] = plain:sub(from, seg.db)
     local str = table.concat(out)
     if seg.narr and str ~= "" then
-        str = "*" .. str .. "*"
+        str = NarrText(str)
     end
     if dimCode and str ~= "" then
         str = dimCode .. str .. "|r"
@@ -342,9 +389,38 @@ local function PlainSegTexts()
     for i, seg in ipairs(frame.segs) do
         local s = frame.plain:sub(seg.da, seg.db)
         if seg.narr and s ~= "" then
-            s = "*" .. s .. "*"
+            s = NarrText(s)
         end
         texts[i] = s
+    end
+    return texts
+end
+
+-- The scroll's read-along: what has been read in dark ink, the word being read in the highlight colour (red unless the
+-- player picked another), the rest in faded ink. "Fade other paragraphs" off keeps the unread words dark too.
+-- at: the spoken word's token, or nil before the first word.
+local function ScrollSegTexts(at)
+    local plain, lit = frame.plain, addon.HighlightCode(true)
+    local fade = addon.FadeCode(true) ~= nil
+    local from, to = at and at.s or 1, at and at.e or 0
+    local texts = {}
+    for i, seg in ipairs(frame.segs) do
+        local unread = fade and (seg.narr and SCROLL_NARR_UNREAD or SCROLL_UNREAD) or nil
+        -- Read, being read, not read yet: each cut to this block.
+        local read = plain:sub(seg.da, math.min(seg.db, from - 1))
+        local word = to >= from and plain:sub(math.max(seg.da, from), math.min(seg.db, to)) or ""
+        local rest = plain:sub(math.max(seg.da, to + 1), seg.db)
+        if seg.narr and seg.db >= seg.da then
+            if read ~= "" then read = "(" .. read
+            elseif word ~= "" then word = "(" .. word
+            else rest = "(" .. rest end
+            if rest ~= "" then rest = rest .. ")"
+            elseif word ~= "" then word = word .. ")"
+            else read = read .. ")" end
+        end
+        if word ~= "" then word = lit .. word .. "|r" end
+        if rest ~= "" and unread then rest = unread .. rest .. "|r" end
+        texts[i] = read .. word .. rest
     end
     return texts
 end
@@ -380,12 +456,15 @@ local function LitSegTexts(index, span)
             end
         end
     end
+    if ScrollLook() then
+        return ScrollSegTexts(cur)
+    end
     local texts = {}
     for i, seg in ipairs(frame.segs) do
         if #marks == 0 then
             local s = plain:sub(seg.da, seg.db)
             if seg.narr and s ~= "" then
-                s = "*" .. s .. "*"
+                s = NarrText(s)
             end
             texts[i] = s
         else
@@ -403,7 +482,7 @@ local function LayoutSegments(texts)
     -- The small bar lays every block on whole lines, with no gap between paragraphs (owner 2026-12-06: its
     -- top and bottom "the fading stuff" looked wrong). Its three lines then always show whole: the 0.6-line paragraph
     -- gaps had put the whole-line scroll steps between lines, a line cut in half at each edge under the fades.
-    local grid = Trial() or Floating()
+    local grid = Trial() or Floating() or ScrollLook()
     local float = Floating()
     local y = 0
     for i, seg in ipairs(frame.segs) do
@@ -538,7 +617,7 @@ local iconButtons = {}
 
 local function InkIcon(button)
     local theme = addon.Theme and addon.Theme()
-    local ink = theme and theme.text or { 1, 1, 1 }
+    local ink = ScrollLook() and SCROLL_INK.text or theme and theme.text or { 1, 1, 1 }
     for _, tex in ipairs(button.inked) do
         tex:SetColorTexture(ink[1], ink[2], ink[3], 1)
     end
@@ -683,7 +762,6 @@ local CaptureModel   -- defined with the moving head, used by SpeechFrameCapture
 -- picture where the head goes ("ring", sd.portraitArt).
 local LORE_WIDTH = { plain = 480, ring = 580, wide = 560, plate = 700 }
 local BANNER_H = 170
-local loreLayout = false     -- false: the bar; else the card's kind, "plain", "ring", "wide" or "plate"
 -- Storybook plate (owner 2026-12-08, idea 3; Lore.lua LorePlateFor): a framed picture on the card's left, the text
 -- right of it, the card at least as tall as the plate. The boss's portrait as a medallion in the plate's corner.
 local PLATE_W, PLATE_LEFT, PLATE_TOP, MEDAL = 216, 12, 12, 68
@@ -703,6 +781,7 @@ end
 -- No round picture: a story without art, or one with the big picture on top or the plate beside it instead.
 local function NoPicture(sd)
     if Floating() and LoreCard(sd) then return not sd.portraitArt end
+    if ScrollStyle() and not LoreCard(sd) then return true end
     local mode = LoreMode(sd)
     return mode == "plain" or mode == "wide" or mode == "plate"
 end
@@ -718,6 +797,7 @@ local FLOAT_W, FLOAT_H, FLOAT_ICON, FLOAT_SIDE = 600, 133, 30, 16
 local function LayoutSizes()
     if Floating() then return FLOAT_W, FLOAT_H, FLOAT_ICON end
     if loreLayout then return LORE_WIDTH[loreLayout] or 480, 146, loreLayout == "ring" and 84 or 0 end
+    if ScrollStyle() then return SCROLL_W, 208, 0 end
     if Trial() then return 580, 132, 60 end
     return 720, 146, 84
 end
@@ -730,7 +810,110 @@ end
 
 local function TextLeft()
     if Floating() then return FLOAT_SIDE end
+    if ScrollLook() then return SCROLL_SIDE end
     return PortraitLeft() + math.max(PORTRAIT, 1) + 14
+end
+
+-- From the text's right end to the bar's.
+local function TextRight()
+    return ScrollLook() and SCROLL_SIDE or 16
+end
+
+-- --------------------------------------------------------------------------
+-- The scroll: its parchment, rods and waveform
+-- --------------------------------------------------------------------------
+
+local function BuildScroll()
+    local art = CreateFrame("Frame", nil, frame)
+    art:SetAllPoints()
+    -- One level under the bar's own words, as ThemeSlice lays its paper.
+    if frame:GetFrameLevel() < 2 then frame:SetFrameLevel(2) end
+    art:SetFrameLevel(frame:GetFrameLevel() - 1)
+    frame.scrollArt = art
+    art.paper = art:CreateTexture(nil, "BACKGROUND")
+    art.paper:SetTexture(SCROLL_ART .. "Paper.tga")
+    art.paper:SetPoint("TOPLEFT", art, "TOPLEFT", PAPER_INSET, -ROD_H / 2)
+    art.paper:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", -PAPER_INSET, ROD_H / 2)
+    for _, side in ipairs({ "TOP", "BOTTOM" }) do
+        local rod = art:CreateTexture(nil, "ARTWORK")
+        rod:SetTexture(SCROLL_ART .. "Rod.tga")
+        rod:SetPoint(side .. "LEFT", art, side .. "LEFT", ROD_KNOB / 2, 0)
+        rod:SetPoint(side .. "RIGHT", art, side .. "RIGHT", -ROD_KNOB / 2, 0)
+        rod:SetHeight(ROD_H)
+        for _, along in ipairs({ "LEFT", "RIGHT" }) do
+            local knob = art:CreateTexture(nil, "OVERLAY")
+            knob:SetTexture(SCROLL_ART .. "Knob.tga")
+            knob:SetSize(ROD_KNOB, ROD_KNOB)
+            knob:SetPoint(along, rod, along, along == "LEFT" and -ROD_KNOB / 2 or ROD_KNOB / 2, 0)
+        end
+    end
+    -- One capsule a bar, oldest at the left; a quiet one is a dot.
+    local wave = CreateFrame("Frame", nil, frame)
+    wave:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", SCROLL_SIDE, WAVE_BOTTOM)
+    wave:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -SCROLL_SIDE, WAVE_BOTTOM)
+    wave:SetHeight(WAVE_H)
+    wave.bars = {}
+    for i = 1, math.floor((SCROLL_W - 2 * SCROLL_SIDE) / WAVE_PITCH) do
+        local bar = wave:CreateTexture(nil, "ARTWORK")
+        bar:SetTexture(SCROLL_ART .. "Wave.tga")
+        bar:SetSize(WAVE_BAR, WAVE_BAR)
+        bar:SetPoint("CENTER", wave, "LEFT", (i - 0.5) * WAVE_PITCH, 0)
+        wave.bars[i] = bar
+    end
+    -- Every frame, not the bar's own 0.1 s tick: the bars step along every WAVE_STEP seconds.
+    wave:SetScript("OnUpdate", function() addon.SpeechFrameWave() end)
+    frame.wave = wave
+end
+
+-- How loud the voice is at `t` seconds, 0 to 1. The game gives add-ons no sound levels, so this is worked out from when
+-- each word is spoken (the same timing the read-along uses): up and down through each word, quiet at its end and
+-- through the pause after a comma or a sentence. The same line always draws the same wave.
+function addon.SpeechWaveLevel(words, times, duration, t)
+    if not (words and times and duration) or t < 0 or t >= duration then return 0 end
+    local i = addon.SubtitleWordAt(times, t)
+    local word = words[i]
+    if not word then return 0 end
+    local pause = word:find("[%.!%?][\"')%]>]*$") and 8 or word:find("[,;:][\"')>]*$") and 4 or 0
+    local spoken = ((times[i + 1] or duration) - times[i]) * (#word + 2) / (#word + 2 + pause)
+    local through = (t - times[i]) / math.max(spoken, 0.01)
+    if through >= 1 then return 0 end
+    local vary = math.sin(t * 91.7 + #word * 12.9) * 43758.5453
+    return math.sin(math.pi * through) ^ 0.5 * (0.4 + 0.6 * (vary - math.floor(vary)))
+end
+
+function addon.SpeechFrameWave()
+    local wave, sd = frame and frame.wave, current
+    if not wave or not sd or frame.filledFor ~= sd then return end
+    local now = math.floor(Elapsed(sd) / WAVE_STEP)
+    if wave.now == now then return end
+    wave.now = now
+    local count = #wave.bars
+    for i, bar in ipairs(wave.bars) do
+        local slot = now - (count - WAVE_AHEAD - i)      -- the newest spoken bar stands WAVE_AHEAD from the right
+        local level = 0
+        if slot <= now and slot >= 0 then
+            level = wave.levels[slot]
+            if not level then
+                level = addon.SpeechWaveLevel(wave.words, wave.times, wave.duration, slot * WAVE_STEP)
+                wave.levels[slot] = level
+            end
+        end
+        bar:SetHeight(math.max(WAVE_BAR, level * WAVE_H))
+        local c = slot > now - WAVE_LIVE and SCROLL_INK.live or SCROLL_INK.wave
+        bar:SetVertexColor(c[1], c[2], c[3])
+    end
+end
+
+-- A new line's words and timing for the waveform; no length known: a flat line of dots.
+local function FillWave(sd)
+    local wave = frame.wave
+    if not (wave and ScrollLook()) then return end
+    wave.now, wave.levels, wave.words, wave.times, wave.duration = nil, {}, nil, nil, Duration(sd)
+    if wave.duration and addon.ReadTokens then
+        local _, _, words = addon.ReadTokens(frame.plain,
+            addon.ClipNarrated and addon.ClipNarrated(sd.soundFile, frame.plain))
+        wave.words, wave.times = words, addon.SubtitleTiming(words, wave.duration, sd.soundFile)
+    end
 end
 
 -- Width, head size and where the head and the line-kind mark sit, for the big bar, the trial one or a lore card.
@@ -769,7 +952,22 @@ local function ApplyLayout()
     else
         frame.scroll:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -6)
     end
-    frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
+    frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -TextRight(), 0)
+    -- The scroll: the buttons and the X lie along the bottom, where the waveform is until the mouse comes (FloatChrome).
+    local paper = ScrollLook()
+    if paper and not frame.scrollArt then BuildScroll() end
+    if frame.scrollArt then
+        frame.scrollArt:SetShown(paper)
+        frame.wave:SetShown(paper)
+    end
+    frame.progress:SetShown(not paper)       -- the waveform shows the voice going by instead
+    if paper then
+        local middle = WAVE_BOTTOM + WAVE_H / 2
+        frame.close:ClearAllPoints()
+        frame.close:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -SCROLL_SIDE, middle)
+        frame.controls:ClearAllPoints()
+        frame.controls:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -SCROLL_SIDE - 26, middle)
+    end
     frame.progress:ClearAllPoints()
     if float then
         frame.progress:SetPoint("TOP", frame.scroll, "BOTTOM", 0, -6)
@@ -784,8 +982,9 @@ local function ApplyLayout()
     frame.queueTag:Hide()
     frame.queueCount = nil
     if not float then
-        frame.chrome:SetAlpha(1)
+        frame.chrome:SetAlpha(paper and 0 or 1)
         frame.chromeAlpha, frame.hoverAt = nil, nil
+        if frame.wave then frame.wave:SetAlpha(1) end
     end
     if loreLayout == "wide" and not frame.loreBanner then
         local tex = frame:CreateTexture(nil, "ARTWORK")
@@ -1392,7 +1591,7 @@ local function Build()
     end)
     frame.kind:Hide()
 
-    if Floating() then ApplyLayout() end
+    if Floating() or ScrollStyle() then ApplyLayout() end
     ApplyPosition()
     addon.SpeechFramePaint()
 end
@@ -1405,17 +1604,26 @@ function addon.SpeechFrameApplyFont()
     local add = TextAdd()
     -- Floating: a thin dark outline round every letter, so the words read on any scenery (owner, 2026-12-20).
     local flags = Floating() and "OUTLINE" or ""
+    -- The scroll is read at a size up, in its own typeface unless the player picked a reading font.
+    local paper = ScrollLook()
+    if paper then add = add + 2 end
     local custom = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.textFont, 12 + add, flags)
-    if not custom then
+    local serif = paper and not custom and ScrollFont("text")
+    if serif then
+        -- Crimson Pro is drawn small for its size: 3 points more match the other fonts.
+        add = add + 3
+        frame.textFont:SetFont(serif, 13 + add, flags)
+    elseif not custom then
         frame.textFont:SetFont((GameFontHighlight:GetFont()), 13 + add, flags)
     end
-    local spacing = custom and 4 or 2
+    local spacing = (custom or paper) and 4 or 2
     frame.textFont:SetSpacing(spacing)
     frame.textSpacing = spacing
     if frame.narrFont then
-        local italic = addon.NarratorItalicFontPath and addon.NarratorItalicFontPath()
+        local serifItalic = serif and ScrollFont("italic")
+        local italic = serifItalic or (addon.NarratorItalicFontPath and addon.NarratorItalicFontPath())
         if italic then
-            frame.narrFont:SetFont(italic, 12 + add - 1, flags)
+            frame.narrFont:SetFont(italic, 12 + add - (serifItalic and 0 or 1), flags)
         else
             local smaller = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.narrFont, 12 + add - 2, flags)
             if not smaller then
@@ -1433,7 +1641,12 @@ function addon.SpeechFrameApplyFont()
                 fs.ssBaseFont = path and { path, size } or false
             end
             if fs.ssBaseFont then
-                fs:SetFont(fs.ssBaseFont[1], fs.ssBaseFont[2], flags)
+                local path, size = fs.ssBaseFont[1], fs.ssBaseFont[2]
+                if paper then
+                    path = ScrollFont("title") or path
+                    size = (fs == frame.name and 23 or 14) + math.floor(TextAdd() / 2)
+                end
+                fs:SetFont(path, size, flags)
             end
         end
     end
@@ -1456,11 +1669,13 @@ function addon.SpeechFramePaint()
     end
     local theme = addon.Theme()
     local float = Floating()
-    local art = not float and addon.ThemeSlice(frame, "bar")
-    if float and frame.ssSlice then frame.ssSlice:Hide() end
-    frame.band:SetShown(not art and not float)
-    frame.lineTop:SetShown(not float)
-    frame.lineBottom:SetShown(not float)
+    local paper = ScrollLook()
+    local bare = float or paper      -- no panel of the theme's
+    local art = not bare and addon.ThemeSlice(frame, "bar")
+    if bare and frame.ssSlice then frame.ssSlice:Hide() end
+    frame.band:SetShown(not art and not bare)
+    frame.lineTop:SetShown(not bare)
+    frame.lineBottom:SetShown(not bare)
     addon.ThemeBackground(frame.band, true)
     frame.lineTop:SetColorTexture(theme.line[1], theme.line[2], theme.line[3], theme.line[4])
     frame.lineBottom:SetColorTexture(theme.line[1], theme.line[2], theme.line[3], theme.line[4] * 0.6)
@@ -1505,6 +1720,22 @@ function addon.SpeechFramePaint()
         if frame.narrFont then frame.narrFont:SetTextColor(sub[1], sub[2], sub[3]) end
         frame.subtitle:SetTextColor(sub[1], sub[2], sub[3])
         frame.queueTag:SetTextColor(sub[1], sub[2], sub[3])
+    end
+    if paper then
+        -- Ink on parchment, whatever the theme, with no drop shadow.
+        local ink = SCROLL_INK
+        frame.textFont:SetTextColor(unpack(ink.text))
+        frame.narrFont:SetTextColor(unpack(ink.narr))
+        frame.name:SetTextColor(unpack(ink.title))
+        frame.subtitle:SetTextColor(unpack(ink.sub))
+        frame.queueTag:SetTextColor(unpack(ink.quiet))
+        frame.controls.time:SetTextColor(unpack(ink.quiet))
+        for _, fs in ipairs({ frame.textFont, frame.narrFont, frame.name, frame.subtitle, frame.queueTag,
+            frame.controls.time }) do
+            fs:SetShadowColor(0, 0, 0, 0)
+            fs:SetShadowOffset(0, 0)
+        end
+        if frame.wave then frame.wave.now = nil end
     end
     frame.filledFor = nil         -- the header carries the theme's colour for the title
 end
@@ -1990,11 +2221,36 @@ local function FloatHeader()
     frame.queueTag:SetPoint("BOTTOMLEFT", hasTitle and frame.subtitle or frame.name, "BOTTOMRIGHT", 10, hasTitle and 0 or 1)
 end
 
+-- The scroll's header: the name, the quest under it, the text under both; "+N" (lines waiting) at the right.
+local function ScrollHeader()
+    frame.headerInline, frame.headerInset = true, nil
+    local side, hasTitle = SCROLL_SIDE, (frame.subtitle:GetText() or "") ~= ""
+    local tagW = frame.queueTag:IsShown() and (Unbounded(frame.queueTag) + 10) or 0
+    local width = WIDTH - 2 * side
+    frame.name:ClearAllPoints()
+    frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", side, -NAME_TOP)
+    frame.name:SetWidth(width - tagW)
+    frame.subtitle:ClearAllPoints()
+    frame.subtitle:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -1)
+    frame.subtitle:SetWidth(width)
+    frame.queueTag:ClearAllPoints()
+    frame.queueTag:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -side, -NAME_TOP - 5)
+    frame.headHeight = NAME_TOP + (frame.name:GetStringHeight() or 23)
+        + (hasTitle and 1 + (frame.subtitle:GetStringHeight() or 14) or 0) + 8
+    frame.scroll:ClearAllPoints()
+    frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", side, -frame.headHeight)
+    frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -side, 0)
+end
+
 -- The name's width and the header's place for the room the buttons leave. The name keeps at most 60% of the row
 -- when there is a title, so a long name still leaves the quest some room.
 local function FitHeader()
     if Floating() then
         FloatHeader()
+        return
+    end
+    if ScrollLook() then
+        ScrollHeader()
         return
     end
     -- Unbounded before measuring: GetStringWidth is capped by the width the last line set, so a long name after a
@@ -2023,6 +2279,11 @@ local function Fill(sd)
     if LoreMode(sd) ~= loreLayout then
         loreLayout = LoreMode(sd)
         ApplyLayout()
+        if ScrollStyle() then
+            -- Between the parchment and a story's card, which is drawn in the theme.
+            addon.SpeechFramePaint()
+            addon.SpeechFrameApplyFont()
+        end
     end
     FillBanner(sd)
     FillPlate(sd)
@@ -2041,18 +2302,20 @@ local function Fill(sd)
     -- The text area's width as laid out; the layout's own sum when the client has not caught up with a width change
     -- (a lore card after a quest line, or back).
     local width = frame.scroll:GetWidth()
-    local expected = WIDTH - TextLeft() - 16
+    local expected = WIDTH - TextLeft() - TextRight()
     if not width or width <= 0 or math.abs(width - expected) > 4 then
         width = expected
     end
     frame.textWidth = width
     frame.plain, frame.litIndex, frame.readKey, frame.spokenY = text, nil, nil, nil
     frame.segs = Segments(text)
+    FillWave(sd)
     local textHeight = LayoutSegments(PlainSegTexts())
     frame.textHeight = textHeight
     -- Fixed lines, or grown to fit the whole text (capped); never grown when compact. A lore story always shows whole.
     local lines = Lines()
-    if LoreCard(sd) or (DB().speechFitText and not Compact() and not Trial() and not Floating()) then
+    if LoreCard(sd) or (DB().speechFitText and not Compact() and not Trial() and not Floating()
+        and not ScrollLook()) then
         lines = math.max(lines, math.min(MAX_FIT_LINES, math.ceil(textHeight / frame.lineHeight)))
     end
     local scrollHeight = frame.lineHeight * lines
@@ -2063,20 +2326,24 @@ local function Fill(sd)
     if textHeight > scrollHeight then
         pad = math.max(0, math.floor(scrollHeight / 2 - frame.lineHeight / 2 + 0.5))
         -- Whole lines on the small bar, so the last scroll step also lands on a line.
-        if Trial() or Floating() then pad = frame.lineHeight * math.floor(lines / 2) end
+        if Trial() or Floating() or ScrollLook() then pad = frame.lineHeight * math.floor(lines / 2) end
     end
     frame.scrollChild:SetSize(width, textHeight + pad)
     -- Never shorter than the portrait needs.
     local saved = frame.headerInline and HEADER_ROW or 0
-    SetBarHeight(math.max(HEIGHT - BASE_LINE - saved, PORTRAIT + 24,
-        HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES - saved,
-        loreLayout == "plate" and (frame.plateHeight or 0) + 2 * PLATE_TOP or 0) + TopInset())
+    if ScrollLook() then
+        SetBarHeight(frame.headHeight + scrollHeight + WAVE_GAP + WAVE_H + WAVE_BOTTOM)
+    else
+        SetBarHeight(math.max(HEIGHT - BASE_LINE - saved, PORTRAIT + 24,
+            HEIGHT + scrollHeight - BASE_LINE * TEXT_LINES - saved,
+            loreLayout == "plate" and (frame.plateHeight or 0) + 2 * PLATE_TOP or 0) + TopInset())
+    end
     frame.scroll:SetVerticalScroll(0)
     frame.scrollTarget = 0
     frame.filledFor = sd
     addon.SpeechFrameRefreshStar()
     local kind = KINDS[sd.preview and "description" or sd.textType or ""]
-    if kind and not Floating() then
+    if kind and not Floating() and not ScrollLook() then
         frame.kind.icon:SetTexture(kind.tex)
         frame.kind.icon:SetDesaturated(kind.grey == true)
         frame.kind.tip = kind.tip
@@ -2097,7 +2364,9 @@ local function Refresh()
     UpdateTalk(sd, elapsed, duration, duration ~= nil and not paused and sd.isPlaying == true)
     -- Read along: the word being spoken lit in the text, when the player has that on.
     if frame.plain and addon.ReadTokens then
-        local playing = duration and not paused and sd.isPlaying and (DB().subtitleHighlight ~= false)
+        -- Paused, the scroll keeps its place: its unread words are faded, and darkening them all would look finished.
+        local reading = not paused and sd.isPlaying or paused and ScrollLook()
+        local playing = duration and reading and (DB().subtitleHighlight ~= false)
             and not frame.plain:find("|", 1, true)
         if playing then
             if frame.readPlain ~= frame.plain or frame.readDuration ~= duration then
@@ -2138,7 +2407,7 @@ local function Refresh()
             -- Whole lines only, so no line is shown cut in half at the top or bottom -- except in compact
             -- mode, where the text rolls up continuously with the voice instead of stepping a line at a time
             -- (owner, 2026-11-19: "make it scroll through smoothly").
-            if not Compact() then
+            if not Compact() or ScrollLook() then
                 local step = frame.lineHeight or 1
                 target = math.floor(target / step + 0.5) * step
             end
@@ -2184,13 +2453,14 @@ local function Refresh()
         prev:SetPoint("RIGHT", anchor, "LEFT", -ICON_GAP, 0)
     end
     -- Floating: the lines waiting behind this one at the header's end ("+1"), the header centred again when it changes.
-    if Floating() then
+    -- The scroll shows them the same way, at its top right.
+    if Floating() or ScrollLook() then
         local waiting = (not sd.preview and addon.speechQueue and #addon.speechQueue) or 0
         if frame.queueCount ~= waiting then
             frame.queueCount = waiting
-            frame.queueTag:SetText(waiting > 0 and ("\226\128\162  +" .. waiting) or "")
+            frame.queueTag:SetText(waiting > 0 and ((Floating() and "\226\128\162  +" or "+") .. waiting) or "")
             frame.queueTag:SetShown(waiting > 0)
-            FloatHeader()
+            FitHeader()
         end
         return
     end
@@ -2542,7 +2812,8 @@ end
 -- it leaves, eased over a few ticks. The right-click menu, key bindings and the controller work whatever they show.
 local CHROME_HOLD = 1.5
 local function FloatChrome()
-    if not Floating() then return end
+    local paper = ScrollLook()
+    if not Floating() and not paper then return end
     local now = GetTime()
     if frame:IsShown() and frame:IsMouseOver(4, -(ICON_SIZE + 12), -4, 4) then
         frame.hoverAt = now
@@ -2557,6 +2828,7 @@ local function FloatChrome()
     if a ~= frame.chromeAlpha then
         frame.chromeAlpha = a
         frame.chrome:SetAlpha(a)
+        if paper then frame.wave:SetAlpha(1 - a) end      -- the buttons take the waveform's place
     end
 end
 

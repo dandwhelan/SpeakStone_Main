@@ -408,7 +408,7 @@ end
 local function ApplyTVSize(on)
     local db = DB()
     -- The TV size is the large bar's (the small one ignores it, owner 2026-12-05).
-    if on then
+    if on and db.speechBar ~= "scroll" then
         db.speechBar = "large"
         if addon.SpeechSettingChanged then addon.SpeechSettingChanged("speechBar") end
     end
@@ -699,14 +699,15 @@ local function BuildSpeechBar()
     -- The bar picked now, as one of the cards' keys.
     local function Mine()
         local bar = DB().speechBar
-        return (bar == "large" or bar == "float") and bar or "small"
+        return (bar == "large" or bar == "float" or bar == "scroll") and bar or "small"
     end
 
-    -- A card with no shape in BAR_SHAPES (Floating: it has no panel to draw) is the label and its line alone.
+    -- A card with no shape in BAR_SHAPES (Floating, Scroll) is the label and its line alone, half the page wide: the
+    -- two share a row. Its line makes way for the "What you have now" tag.
     local function Card(key, label, about, anchor)
         local shape = BAR_SHAPES[key]
         local card = CreateFrame("Button", nil, page)
-        card:SetSize(CONTENT, shape and (34 + math.ceil(shape.h * BAR_PREVIEW_SCALE)) or 34)
+        card:SetSize(shape and CONTENT or (CONTENT - 10) / 2, shape and (34 + math.ceil(shape.h * BAR_PREVIEW_SCALE)) or 34)
         card:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
         card.key = key
         card.back = card:CreateTexture(nil, "BACKGROUND")
@@ -744,6 +745,7 @@ local function BuildSpeechBar()
             card.dotHole:SetColorTexture(p[1], p[2], p[3], 1)
             card.dot:SetColorTexture(a[1], a[2], a[3], 1)
             card.dot:SetShown(on)
+            if not shape then card.about:SetShown((card.tag:GetText() or "") == "") end
             card.label:SetTextColor(theme.title[1], theme.title[2], theme.title[3])
             card.about:SetTextColor(theme.sub[1], theme.sub[2], theme.sub[3])
             if card.bar then card.bar.Paint() end
@@ -754,7 +756,10 @@ local function BuildSpeechBar()
 
     local small = Card("small", "Small", "Three lines that roll with the voice.", body)
     local large = Card("large", "Large", "A bigger head and more text, for reading along.", small)
-    local floating = Card("float", "Floating", "See-through: the words over the world, no panel or buttons.", large)
+    local floating = Card("float", "Floating", "The words over the world, no panel.", large)
+    local paper = Card("scroll", "Scroll", "Parchment, with a waveform.", large)
+    paper:ClearAllPoints()
+    paper:SetPoint("LEFT", floating, "RIGHT", 10, 0)
 
     local listen = addon.UIK.Button(page, "Hear a sample line", 160, 26, function()
         local play = addon.PlaySampleLine or PlayTestClip
@@ -779,6 +784,7 @@ local function BuildSpeechBar()
         small.tag:SetText(tagCode .. (returning and (mine == "small" and "What you have now" or "New") or "Recommended") .. "|r")
         large.tag:SetText(returning and mine == "large" and (tagCode .. "What you have now|r") or "")
         floating.tag:SetText(returning and mine == "float" and (tagCode .. "What you have now|r") or "")
+        paper.tag:SetText(returning and mine == "scroll" and (tagCode .. "What you have now|r") or "")
         for _, card in ipairs(cards) do card.Refresh() end
     end)
     page:SetScript("OnHide", function()

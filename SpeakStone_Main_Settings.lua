@@ -747,11 +747,15 @@ local function BuildScreenPage(kit)
     local rBarSize = MakeSegmentRow(p, "Speech bar", {
         { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and three lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
         { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
-    }, function() return SpeakStone_MainDB.speechBar == "large" and "large" or "small" end,
+        { value = "scroll", label = "Scroll", w = 80, tooltip = "A parchment scroll between gold rods: words darken as they are read, with a waveform below. No picture; the buttons show when you point at it. Size below is for the large bar; TV / Sofa works here too." },
+    }, function()
+        local bar = SpeakStone_MainDB.speechBar
+        return (bar == "large" or bar == "scroll") and bar or "small"
+    end,
        function(v)
            SpeakStone_MainDB.speechBar = v
            NotifySetting("speechBar")
-       end, nil, nil, "bar small large smaller trial")
+       end, nil, nil, "bar small large smaller trial scroll parchment waveform")
 
     -- Subtitles
     local hSub = MakeHeader(p, "Subtitles")

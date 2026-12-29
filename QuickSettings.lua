@@ -57,7 +57,7 @@ function Modes.SetWalkAway(mode)
             Notify("speechBar")
         elseif mode == "bar" and was == "float" then
             local before = db.speechBarBeforeFloat
-            db.speechBar = (before == "large") and "large" or "small"
+            db.speechBar = (before == "large" or before == "scroll") and before or "small"
             Notify("speechBar")
         end
     elseif mode == "subtitles" then
