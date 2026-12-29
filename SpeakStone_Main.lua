@@ -424,6 +424,7 @@ local defaultSettings = {
     speechBar = "small",
     -- The bar's buttons and time: "hover" (hidden until you point at the bar or click it) or "always".
     speechButtons = "hover",
+    speechButtonAlpha = 0.25,   -- how solid those buttons are, 0.1 to 1; the one under the mouse is always solid
     speechFloatShade = 0.4,   -- Floating (speechBar = "float"): the shade behind the words, 0 clear to 1 dark
     -- Subtitles also over the open quest window (off: they wait until you walk away).
     subtitlesWhileOpen = false,

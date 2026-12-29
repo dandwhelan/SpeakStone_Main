@@ -734,6 +734,16 @@ local function BuildScreenPage(kit)
            SpeakStone_MainDB.speechButtons = v
            NotifySetting("speechButtons")
        end, nil, nil, "pause play stop replay report hide show controls immersion mouse")
+    local rButtonAlpha = MakeSliderRow(p, {
+        option = "speechButtonAlpha", title = "Button transparency", min = 0.1, max = 1, step = 0.05, default = 0.25,
+        low = "See-through", high = "Solid",
+        describe = function(v)
+            v = math.floor(v * 100 + 0.5)
+            return v >= 100 and "Solid" or (v .. "% solid")
+        end,
+        tooltip = "How see-through the buttons beside the speech bar are. The one you point at is always solid.",
+        keywords = "transparent opacity fade buttons see-through alpha",
+    })
     local rBarCombat = MakeSegmentRow(p, "Bar in combat", {
         { value = "show", label = "Show", w = 70, tooltip = "The speech bar stays as it is during combat." },
         { value = "fade", label = "Fade", w = 70, tooltip = "The speech bar fades back during combat." },
@@ -833,6 +843,7 @@ local function BuildScreenPage(kit)
         { frame = hFloat,      when = isFloat, reveal = true },
         { frame = rFloatShade, when = isFloat, reveal = true },
         { frame = rBarButtons, when = isBarOrFloat, reveal = true },
+        { frame = rButtonAlpha, when = isBarOrFloat, reveal = true },
         { frame = rBarCombat,  when = isBarOrFloat, reveal = true },
         { frame = rBarChecks1, when = isBarOrFloat, reveal = true },
         { frame = rBarChecks2, when = isBarOrFloat, reveal = true },

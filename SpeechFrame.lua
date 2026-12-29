@@ -616,14 +616,17 @@ end
 
 -- The bar's controls stand beside it, outside the panel, with nothing behind them (owner, 2026-12-29: inside they took
 -- up too much space): light shapes with a dark outline (Art/Buttons, tools/build_bar_buttons.py), which read over any
--- scenery. Gold, white while the mouse is on one, with a tooltip saying what each does.
+-- scenery. Gold and see-through (speechButtonAlpha; owner, 2026-12-29: 25%), white and solid while the mouse is on one,
+-- with a tooltip saying what each does.
 local BUTTON = {
     ART = "Interface\\AddOns\\" .. addonName .. "\\Art\\Buttons\\",
     SIZE = 24, STEP = 28,          -- a button, and from one to the next
     ROWS = 4,                      -- rows a column holds: two columns beside the low bars, one beside the tall scroll
     GAP = 8,                       -- from the bar's edge to the buttons
     TINT = { 1, 0.86, 0.52 },
-    ORDER = { "pause", "stop", "replay", "star", "gear", "close", "previous", "next" },
+    ALPHA = 0.25,                  -- how solid they are unless the player set it
+    -- Report and settings last (owner, 2026-12-29).
+    ORDER = { "pause", "stop", "replay", "close", "previous", "next", "star", "gear" },
 }
 
 local function IconButton(parent, glyph, onClick, tooltip)
@@ -639,12 +642,14 @@ local function IconButton(parent, glyph, onClick, tooltip)
     local function Light(on)
         local c = on and { 1, 1, 1 } or BUTTON.TINT
         button.icon:SetVertexColor(c[1], c[2], c[3])
+        button.lit = on
     end
     button:SetGlyph(glyph)
     Light(false)
     -- tooltip: a line, or { heading, line }.
     button:SetScript("OnEnter", function(self)
         Light(true)
+        self:SetAlpha(1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         if type(self.tooltip) == "table" then
             GameTooltip:AddLine(self.tooltip[1], 1, 0.82, 0)
@@ -661,6 +666,16 @@ local function IconButton(parent, glyph, onClick, tooltip)
     button:SetScript("OnClick", onClick)
     button.tooltip = tooltip
     return button
+end
+
+-- How solid each button is: the player's setting, but solid under the mouse, and all of them while a controller holds the
+-- bar (their pad badges would fade with them). Every tick, so the settings slider shows at once.
+local function FadeButtons()
+    local rest = frame.padHeld and 1 or math.max(0.1, math.min(1, tonumber(DB().speechButtonAlpha) or BUTTON.ALPHA))
+    for _, key in ipairs(BUTTON.ORDER) do
+        local button = frame.controls[key]
+        button:SetAlpha(button.lit and 1 or rest)
+    end
 end
 
 -- The buttons in reading order, only those there are, centred against the bar's right side -- its left when the screen
@@ -2747,6 +2762,7 @@ local function FloatChrome()
         frame.chrome:SetAlpha(a)
         controls:SetShown(a > 0)
     end
+    if a > 0 then FadeButtons() end
 end
 
 local function Tick()
