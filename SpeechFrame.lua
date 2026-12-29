@@ -75,6 +75,9 @@ local pausedElapsed = 0
 local lingerUntil = nil
 local pausing = false  -- our own Pause is the one calling StopCurrentSound
 local loreLayout = false     -- false: the bar; else a lore card's kind, "plain", "ring", "wide" or "plate"
+-- The card the line on show gets on a look with its own (SpeechGameArt.lua): its kind (loreLayout's, or "way" for a
+-- guard's directions), whether there is a face to show, whether it is heard in a delve.
+local card = { kind = false, face = true, deep = false, key = "" }
 
 local function DB()
     return SpeakStone_ForeverMainDB or SpeakStone_MainDB or {}
@@ -184,9 +187,12 @@ end
 -- The drawn looks (SpeechLooks.lua): the Scroll (owner, 2026-12-29, from the trailer) and the ones after it. Whatever
 -- the theme, each has its own frame, typefaces and colours, a round picture, words that change colour as they are read,
 -- and along the bottom a progress line with the clip's times and "+N" for the lines waiting. A lore story keeps its own
--- card, picture and all (ScrollLook is off for it).
+-- card, picture and all (ScrollLook is off for it) -- except on the looks made of the game's own art, which have cards
+-- of their own for stories, directions and delves.
 local function Look()
-    return addon.SpeechLooks[DB().speechBar]
+    local look = addon.SpeechLooks[DB().speechBar]
+    if look and look.cards then return addon.SpeechLookCard(look, card.kind, card.face, card.deep) end
+    return look
 end
 
 local function ScrollStyle()
@@ -194,7 +200,7 @@ local function ScrollStyle()
 end
 
 local function ScrollLook()
-    return ScrollStyle() and not loreLayout
+    return ScrollStyle() and (not loreLayout or Look().cards == true)
 end
 
 -- The Scroll's parchment and rods.
@@ -737,6 +743,10 @@ local KINDS = {
     completion = { tex = "Interface\\GossipFrame\\ActiveQuestIcon", tip = "Quest complete" },
     gossip = { tex = "Interface\\GossipFrame\\GossipGossipIcon", tip = "Gossip" },
     item = { tex = "Interface\\GossipFrame\\TrainerGossipIcon", tip = "Book" },
+    -- On the looks with a title bar only (FillKind).
+    story = { tex = "Interface\\GossipFrame\\TrainerGossipIcon", tip = "Story" },
+    delve = { atlas = "delves-regular", tex = "Interface\\GossipFrame\\TrainerGossipIcon", tip = "Delve story" },
+    way = { tex = "Interface\\Minimap\\MiniMap-QuestArrow", tip = "Directions: the arrow points to the place" },
 }
 addon.SpeechFrameKinds = KINDS
 
@@ -776,8 +786,21 @@ end
 -- No round picture: a story without art, or one with the big picture on top or the plate beside it instead.
 local function NoPicture(sd)
     if Floating() and LoreCard(sd) then return not sd.portraitArt end
+    if ScrollStyle() and Look().cards then return not addon.SpeechCardFace(sd) end
     local mode = LoreMode(sd)
     return mode == "plain" or mode == "wide" or mode == "plate"
+end
+
+-- Sorts a line into its card (see card, loreLayout). True when that is another one than the line before had.
+local function PickCard(sd)
+    local kind, face, deep = LoreMode(sd), true, false
+    local lore = kind
+    if ScrollStyle() and Look().cards then kind, face, deep = addon.SpeechCardFor(sd, lore) end
+    local key = tostring(kind) .. tostring(face) .. tostring(deep)
+    if key == card.key then return false end
+    card.kind, card.face, card.deep, card.key = kind, face, deep, key
+    loreLayout = lore
+    return true
 end
 
 -- How far the header, buttons and head sit below the top: the big picture's height on a "wide" card.
@@ -790,8 +813,8 @@ local FLOAT_W, FLOAT_H, FLOAT_ICON, FLOAT_SIDE = 600, 133, 30, 16
 
 local function LayoutSizes()
     if Floating() then return FLOAT_W, FLOAT_H, FLOAT_ICON end
+    if ScrollLook() then return Look().w, 162, Look().face.size end
     if loreLayout then return LORE_WIDTH[loreLayout] or 480, 146, loreLayout == "ring" and 84 or 0 end
-    if ScrollStyle() then return Look().w, 162, Look().face.size end
     if Trial() then return 580, 132, 60 end
     return 720, 146, 84
 end
@@ -866,13 +889,17 @@ local function ShowLookArt(look)
     if scroll and not frame.scrollArt then BuildScroll() end
     if frame.scrollArt then frame.scrollArt:SetShown(scroll and true or false) end
     local spec = look and look.art
-    -- A look that makes its own frame (the quest window).
-    if frame.ownArt then frame.ownArt:SetShown(spec and spec.build ~= nil or false) end
+    -- A look that makes its own frame (SpeechGameArt.lua), made the first time it shows and kept.
+    frame.ownArts = frame.ownArts or {}
+    frame.ownArt = nil
+    for of, made in pairs(frame.ownArts) do made:SetShown(of == spec) end
     if spec and spec.build then
-        if not frame.ownArt then
+        if not frame.ownArts[spec] then
             if frame:GetFrameLevel() < 2 then frame:SetFrameLevel(2) end
-            frame.ownArt = spec.build(frame)
+            frame.ownArts[spec] = spec.build(frame)
         end
+        frame.ownArt = frame.ownArts[spec]
+        frame.ownArt:Arrange(look)
         spec = nil
     end
     if spec and not frame.lookArt then BuildLookArt() end
@@ -900,6 +927,7 @@ end
 
 -- Width, head size and where the head and the line-kind mark sit, for the big bar, the trial one or a lore card.
 local function ApplyLayout()
+    PickCard(current)
     WIDTH, HEIGHT, PORTRAIT = LayoutSizes()
     local p = math.max(PORTRAIT, 1)
     frame:SetWidth(WIDTH)
@@ -981,10 +1009,19 @@ local function ApplyLayout()
     if frame.loreBanner then
         frame.loreBanner:SetShown(loreLayout == "wide")
         frame.loreBannerLine:SetShown(loreLayout == "wide")
+        -- On a look's own card the picture lies under its border and title plate, over its page.
+        local own = paper and Look().banner
+        for i, t in ipairs({ frame.loreBanner, frame.loreBannerLine }) do
+            t:SetParent(own and frame.ownArt or frame)
+            t:SetDrawLayer(own and "BACKGROUND" or "ARTWORK", own and i + 3 or 0)
+        end
+        local x, y = own and own.x or 3, own and own.y or 3
+        frame.loreBanner:ClearAllPoints()
+        frame.loreBanner:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
+        frame.loreBanner:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -x, -y)
     end
     if loreLayout == "plate" and not frame.lorePlate then
         local plate = CreateFrame("Frame", nil, frame)
-        plate:SetPoint("TOPLEFT", frame, "TOPLEFT", PLATE_LEFT, -PLATE_TOP)
         plate:SetSize(PLATE_W, PLATE_W)
         frame.lorePlate = plate
         plate.picture = plate:CreateTexture(nil, "ARTWORK")
@@ -1022,6 +1059,13 @@ local function ApplyLayout()
     end
     if frame.lorePlate then
         frame.lorePlate:SetShown(loreLayout == "plate")
+        local own = paper and Look().plate
+        frame.lorePlate:ClearAllPoints()
+        if own then
+            frame.lorePlate:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -own.right, -own.top)
+        else
+            frame.lorePlate:SetPoint("TOPLEFT", frame, "TOPLEFT", PLATE_LEFT, -PLATE_TOP)
+        end
     end
     -- A plate that moves (a delve's painting) needs the same every-frame mover as the big picture.
     if loreLayout == "plate" and not frame.loreMover then
@@ -1091,7 +1135,8 @@ local function FillBanner(sd)
     local tex = frame.loreBanner
     if loreLayout ~= "wide" or not tex then return end
     tex:SetTexture(sd.loreBanner)
-    local strip = (WIDTH - 6) / BANNER_H
+    local own = ScrollLook() and Look().banner
+    local strip = (WIDTH - 2 * (own and own.x or 3)) / BANNER_H
     local aspect = tonumber(sd.loreBannerAspect) or 16 / 9
     if aspect < strip then
         local v = aspect / strip
@@ -1105,7 +1150,7 @@ local function FillBanner(sd)
     frame.loreBandFor = sd
     frame.loreAnchorX, frame.loreAnchorY = BannerAnchor(sd)
     addon.SpeechFrameMoveBanner()
-    local line = addon.Theme().line
+    local line = own and Look().ink.live or addon.Theme().line
     frame.loreBannerLine:SetColorTexture(line[1], line[2], line[3], line[4] or 1)
 end
 
@@ -1167,11 +1212,13 @@ local function FillPlate(sd)
     end
     local theme = addon.Theme()
     local framed = spec.kind ~= "painting"
+    local line = ScrollLook() and Look().ink.live or theme.line
     for _, e in ipairs(plate.edges) do
-        e:SetColorTexture(theme.line[1], theme.line[2], theme.line[3], 1)
+        e:SetColorTexture(line[1], line[2], line[3], 1)
         e:SetShown(framed)
     end
     local medal = spec.medal
+    if ScrollLook() then medal = nil end       -- the boss is in the look's own ring
     frame.plateFramed, frame.plateMedal = framed, medal ~= nil
     plate.medal:SetShown(medal ~= nil)
     plate.medalRing:SetShown(medal ~= nil)
@@ -1507,7 +1554,7 @@ local function Build()
         end
     end)
     frame.kind:SetScript("OnLeave", function(self)
-        self:SetAlpha(KIND_FAINT)
+        self:SetAlpha(self.rest or KIND_FAINT)
         GameTooltip:Hide()
     end)
     frame.kind:Hide()
@@ -1696,6 +1743,7 @@ end
 -- The unit showing a line's speaker right now, or nil: the quest window's NPC, else the same NPC targeted, under the
 -- mouse or on a nameplate (addon.UnitWithGUID).
 local function SpeakerUnit(sd)
+    if sd and sd.portraitUnit then return sd.portraitUnit end      -- a sample: the player's own face
     if not (sd and sd.npcGUID) then
         return nil
     end
@@ -2015,11 +2063,15 @@ local function ShowStill(sd)
         end)
     end
     if not done then
-        frame.portrait:SetTexture(sd.portraitArt or sd.portraitIcon
+        local art, coords = sd.portraitArt, sd.portraitCoords
+        if not art and ScrollLook() and type(sd.lorePlate) == "table" then
+            art, coords = sd.lorePlate.medal, sd.lorePlate.medalCoords
+        end
+        frame.portrait:SetTexture(art or sd.portraitIcon
             or (sd.textType == "item" and "Interface\\Icons\\INV_Misc_Book_09" or "Interface\\Icons\\INV_Misc_Note_01"))
         -- A lore picture cut to its kind (Lore.lua LORE_CROP): an achievement's frame away, a boss's bust.
-        if sd.portraitArt and type(sd.portraitCoords) == "table" then
-            frame.portrait:SetTexCoord(unpack(sd.portraitCoords))
+        if art and type(coords) == "table" then
+            frame.portrait:SetTexCoord(unpack(coords))
         end
     end
 end
@@ -2062,6 +2114,7 @@ local function HeaderParts(sd)
     if sd.textType == "lore" then
         name, title = title or "Lore", Readable(sd.loreWhere)
     end
+    if sd.way and sd.way.name and card.kind == "way" then title = sd.way.name end      -- where the guard sends you
     name = name or title or "SpeakStone"
     if title == name then
         title = nil
@@ -2160,6 +2213,7 @@ end
 
 -- Name and quest side by side, centred in a look's title bar (owner, 2026-12-29: "having the NPC name and quest name in
 -- the title bar"). Too long for it, both are written smaller, down to 75%; then the quest is cut short with "...".
+local TITLE_ICON = 15
 local function TitleBar(look, width, hasTitle)
     local name, sub, gap = frame.name, frame.subtitle, hasTitle and 8 or 0
     local function Sizes(scale)
@@ -2168,7 +2222,9 @@ local function TitleBar(look, width, hasTitle)
         end
         return Unbounded(name) + 2, hasTitle and Unbounded(sub) + 2 or 0
     end
-    local room = width - gap
+    -- What kind of line it is (new quest, gossip, story ...) as the game's own small icon, before the name.
+    local icon = frame.kind:IsShown() and TITLE_ICON + 4 or 0
+    local room = width - gap - icon
     local nameW, subW = Sizes(1)
     if nameW + subW > room then nameW, subW = Sizes(math.max(0.75, room / (nameW + subW))) end
     if nameW + subW > room then
@@ -2177,7 +2233,9 @@ local function TitleBar(look, width, hasTitle)
     end
     name:SetWidth(nameW)
     name:ClearAllPoints()
-    name:SetPoint("LEFT", frame, "TOPLEFT", look.nameLeft + (width - nameW - gap - subW) / 2, -look.titleBar)
+    name:SetPoint("LEFT", frame, "TOPLEFT", look.nameLeft + icon + (width - icon - nameW - gap - subW) / 2, -look.titleBar)
+    frame.kind:ClearAllPoints()
+    frame.kind:SetPoint("RIGHT", name, "LEFT", -4, 0)
     sub:ClearAllPoints()
     sub:SetPoint("LEFT", name, "RIGHT", gap, 0)
     sub:SetWidth(math.max(subW, 1))
@@ -2285,11 +2343,37 @@ local function FitHeader()
     PlaceHeader(inline, inset)
 end
 
+-- The line-kind mark: beside the progress line on the bar; in the title on a look with a title bar (TitleBar places it).
+local function FillKind(sd)
+    local kind = KINDS[sd.preview and not sd.sample and "description" or sd.textType or ""]
+    local titled = ScrollLook() and Look().titleBar
+    if titled then
+        if card.kind == "way" then kind = KINDS.way
+        elseif sd.textType == "lore" then kind = card.deep and KINDS.delve or KINDS.story end
+    elseif Floating() or ScrollLook() then
+        kind = nil
+    end
+    frame.kind:SetShown(kind ~= nil)
+    if not kind then return end
+    local size = titled and TITLE_ICON or 16
+    frame.kind:SetSize(size, size)
+    frame.kind.rest = titled and 1 or nil
+    frame.kind:SetAlpha(frame.kind.rest or KIND_FAINT)
+    local icon = frame.kind.icon
+    if kind.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(kind.atlas) then
+        icon:SetAtlas(kind.atlas)
+    else
+        icon:SetTexture(kind.tex)
+        icon:SetTexCoord(0, 1, 0, 1)
+    end
+    icon:SetDesaturated(kind.grey == true)
+    frame.kind.tip = kind.tip
+end
+
 -- Text and header, once per clip.
 local function Fill(sd)
     -- A lore card or the bar, laid out before anything is measured.
-    if LoreMode(sd) ~= loreLayout then
-        loreLayout = LoreMode(sd)
+    if PickCard(sd) then
         ApplyLayout()
         if ScrollStyle() then
             -- Between the parchment and a story's card, which is drawn in the theme.
@@ -2299,6 +2383,8 @@ local function Fill(sd)
     end
     FillBanner(sd)
     FillPlate(sd)
+    addon.SpeechCompass(frame, ScrollLook() and Look() or nil, sd.way)
+    FillKind(sd)
     local name, title = HeaderParts(sd)
     frame.name:SetWidth(0)
     frame.name:SetText(name)
@@ -2346,7 +2432,9 @@ local function Fill(sd)
     -- Never shorter than the portrait needs.
     local saved = frame.headerInline and HEADER_ROW or 0
     if ScrollLook() then
-        SetBarHeight(math.max(Look().minH or 0, frame.headHeight + scrollHeight + Look().textBottom))
+        local plate = Look().plate
+        SetBarHeight(math.max(Look().minH or 0, frame.headHeight + scrollHeight + Look().textBottom,
+            plate and plate.top + (frame.plateHeight or 0) + plate.bottom or 0))
     else
         -- Three lines' room even for a shorter text, but no more than the player's own one or two take.
         local least = (loreLayout or lines >= 3) and HEIGHT - BASE_LINE - saved or 0
@@ -2358,15 +2446,6 @@ local function Fill(sd)
     frame.scrollTarget = 0
     frame.filledFor = sd
     addon.SpeechFrameRefreshStar()
-    local kind = KINDS[sd.preview and "description" or sd.textType or ""]
-    if kind and not Floating() and not ScrollLook() then
-        frame.kind.icon:SetTexture(kind.tex)
-        frame.kind.icon:SetDesaturated(kind.grey == true)
-        frame.kind.tip = kind.tip
-        frame.kind:Show()
-    else
-        frame.kind:Hide()
-    end
 end
 
 local function Refresh()
@@ -2520,7 +2599,8 @@ local function ShouldShow(sd)
         return true
     end
     if lingerUntil then
-        return frame:IsShown() and GetTime() < lingerUntil
+        -- Directions also come up when the guard's window closes after the voice is done.
+        return (frame:IsShown() or card.stays) and GetTime() < lingerUntil
     end
     return sd.isPlaying
 end
@@ -2853,6 +2933,9 @@ local function FloatChrome()
 end
 
 local function Tick()
+    if lingerUntil and card.stays and current and current.way and current.way.here then
+        lingerUntil = math.min(lingerUntil, GetTime() + LINGER_SECONDS)
+    end
     if not current or (lingerUntil and GetTime() >= lingerUntil) then
         Clear()
         return
@@ -3050,23 +3133,35 @@ function addon.SpeechFramePreview()
         Clear()
         return
     end
-    if addon.activeSound and addon.activeSound.isPlaying then
-        print("|cff33ff99SpeakStone:|r narration is playing; try again once it has finished.")
-        return
-    end
-    paused = false
-    lingerUntil = nil
-    Build()
-    local sd = {
+    local look = addon.SpeechLooks[DB().speechBar]
+    addon.SpeechFrameShowSample({
         preview = true,
         text = PREVIEW_TEXT,
         npcName = "SpeakStone",
         title = "Preview",
         duration = 24,
         startedAt = GetTime(),
-    }
+        portraitUnit = look and look.cards and "player" or nil,
+    })
+end
+
+-- A made-up line on the bar, with no voice: the preview, or one of SpeechCards.lua's samples. False while a real one plays.
+function addon.SpeechFrameShowSample(sd)
+    if addon.activeSound and addon.activeSound.isPlaying then
+        print("|cff33ff99SpeakStone:|r narration is playing; try again once it has finished.")
+        return false
+    end
+    paused = false
+    lingerUntil = nil
+    Build()
     SetPortrait(sd)
     Watch(sd)
+    return true
+end
+
+-- The line on show may belong on another card now (SpeechCards.lua: the game marked a guard's place).
+function addon.SpeechCardChanged()
+    if frame then frame.filledFor = nil end
 end
 
 -- For the tutorial's speech bar page: show the sample (unless it is up
@@ -3314,7 +3409,10 @@ local function Notify(event, sd)
     elseif sd ~= current then
         return
     elseif event == "finish" then
-        lingerUntil = GetTime() + LINGER_SECONDS
+        -- Directions stay up to be followed: until the player gets there, closes them or another line starts.
+        -- Sorted afresh: the bar was not up yet if the guard's window is still open.
+        card.stays = ScrollStyle() and Look().cards and addon.SpeechCardFor(sd, false) == "way" or false
+        lingerUntil = GetTime() + (card.stays and addon.SPEECH_WAY_LINGER or LINGER_SECONDS)
         Tick()
     elseif event == "pause" then
         -- Paused by any button (addon.PauseSound): the bar shows it paused at the same place.

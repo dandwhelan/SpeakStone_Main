@@ -786,21 +786,42 @@ local function BuildScreenPage(kit)
         if addon.SpeechLooks[bar] then return nil end
         return bar == "large" and bar or "small"
     end, PickBar, nil, nil, "bar small large smaller trial")
-    -- The drawn looks (SpeechLooks.lua), four to a row. The bar shows itself when one is picked.
-    local rBarLooks, looks = {}, {}
-    for i, key in ipairs(addon.SpeechLookOrder) do
-        local look = addon.SpeechLooks[key]
-        looks[#looks + 1] = { value = key, label = look.label, w = 88, tooltip = look.tooltip }
-        if #looks == 4 or i == #addon.SpeechLookOrder then
-            rBarLooks[#rBarLooks + 1] = MakeSegmentRow(p, #rBarLooks == 0 and "Drawn looks" or "", looks, function()
+    -- The looks: the drawn ones (SpeechLooks.lua) and the ones made of the game's own art (SpeechGameArt.lua), four to
+    -- a row. The bar shows itself when one is picked.
+    local rBarLooks = {}
+    local function MakeLookRows(title, gameArt)
+        local looks, label = {}, title
+        local function Row()
+            if #looks == 0 then return end
+            rBarLooks[#rBarLooks + 1] = MakeSegmentRow(p, label, looks, function()
                 return SpeakStone_MainDB.speechBar
             end, function(v)
                 PickBar(v)
                 if addon.SpeechFrameShowPreview then addon.SpeechFrameShowPreview() end
-            end, nil, nil, "speech bar look style parchment scroll")
-            looks = {}
+            end, nil, nil, "speech bar look style parchment scroll warcraft art")
+            looks, label = {}, ""
         end
+        for _, key in ipairs(addon.SpeechLookOrder) do
+            local look = addon.SpeechLooks[key]
+            if (look.cards == true) == gameArt then
+                looks[#looks + 1] = { value = key, label = look.label, w = 88, tooltip = look.tooltip }
+                if #looks == 4 then Row() end
+            end
+        end
+        Row()
     end
+    MakeLookRows("Drawn looks", false)
+    MakeLookRows("WoW art looks", true)
+    -- A sample of every kind of line on the look that is picked (SpeechCards.lua).
+    local samples = {}
+    for i, sample in ipairs({ { "quest", "Quest" }, { "gossip", "Gossip" }, { "directions", "Directions" }, { "lore", "Lore" },
+        { "boss", "Boss" }, { "delve", "Delve" } }) do
+        samples[i] = { label = sample[2], w = i == 3 and 84 or 64, tooltip = "Shows a made-up " .. sample[2]:lower()
+            .. " line on the bar, without a voice. Click again to close it.",
+            onClick = function() addon.SpeechSample(sample[1]) end }
+    end
+    local rBarSampleNote = MakeNote(p, "Samples of each kind of line, on the look you picked:")
+    local rBarSamples = MakeButtonRow(p, samples)
 
     -- Subtitles
     local hSub = MakeHeader(p, "Subtitles")
@@ -867,6 +888,10 @@ local function BuildScreenPage(kit)
         { frame = rBarSize,    when = isBar, reveal = true },
         { frame = rBarLooks[1], when = isBar, reveal = true },
         { frame = rBarLooks[2], when = isBar, reveal = true },
+        { frame = rBarLooks[3], when = isBar, reveal = true },
+        { frame = rBarLooks[4], when = isBar, reveal = true },
+        { frame = rBarSampleNote, when = isBar, reveal = true },
+        { frame = rBarSamples, when = isBar, reveal = true },
         { frame = rLayout,     when = isBar, reveal = true },
         { frame = rPortrait,   when = isBar, reveal = true },
         { frame = hFloat,      when = isFloat, reveal = true },

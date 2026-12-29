@@ -50,7 +50,9 @@ Inflate.lua
 UIKit.lua
 QuickSettings.lua
 SpeechLooks.lua
+SpeechGameArt.lua
 SpeechFrame.lua
+SpeechCards.lua
 Gamepad.lua
 Subtitles.lua
 DialogueSync.lua

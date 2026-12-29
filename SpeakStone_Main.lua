@@ -3137,6 +3137,7 @@ local function PlayGossipAudio(skipDelay, greeting)
         npcGUID = guid,
         npcName = npcName,
         npcID = clipNPC,
+        madeAt = GetTime(),       -- matched with the mark a guard's directions put on the map (SpeechCards.lua)
     }
     if greeting then
         soundData.text = greeting

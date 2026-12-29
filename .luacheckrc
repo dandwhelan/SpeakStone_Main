@@ -56,7 +56,7 @@ read_globals = {
     "C_EncodingUtil", "Enum", "C_NamePlate", "C_QuestLog", "C_TalkingHead", "C_Texture", "C_Timer", "CinematicFrame", "ColorPickerFrame",
     "CreateColor", "CreateFont", "CreateFrame", "EventUtil", "GameFontHighlight", "GameFontHighlightLarge",
     "GameTooltip", "GameTooltip_Hide", "GetBindingKey", "GetBuildInfo", "GetCVar", "GetGreetingText",
-    "GetInstanceInfo", "GetItemInfo", "GetLocale", "GetProgressText", "GetQuestID", "GetQuestLogQuestText",
+    "GetInstanceInfo", "GetPlayerFacing", "GetItemInfo", "GetLocale", "GetProgressText", "GetQuestID", "GetQuestLogQuestText",
     "GetQuestText", "GetRealZoneText", "GetRewardText", "GetSubZoneText", "GetTime", "GetTitleText", "GetZoneText", "GossipFrame",
     "HideUIPanel", "InCinematic", "InCombatLockdown", "IsAddOnLoaded", "IsControlKeyDown", "IsInInstance",
     "IsMouseButtonDown", "IsShiftKeyDown", "ItemTextFrame", "ItemTextGetCreator", "ItemTextGetItem",

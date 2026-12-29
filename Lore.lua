@@ -413,7 +413,7 @@ function addon.LorePlay(entry, notFound)      -- notFound: a test play, not coun
         loreWhere = LoreWhere(entry),
         loreBanner = wide, loreBannerAspect = wideAspect, loreBannerCentre = wideCentre,
         portraitArt = (not wide) and ring or nil, portraitCoords = (not wide) and ringCoords or nil,
-        lorePlate = plate,
+        lorePlate = plate, loreDelve = entry.delve or entry.parent and entry.parent.delve or nil,
     })
     return true
 end
