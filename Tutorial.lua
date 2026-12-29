@@ -597,11 +597,31 @@ local function BuildSpeechBar()
                 if addon.SpeechSettingChanged then addon.SpeechSettingChanged(option) end
             end
             if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+            page.Refresh()
         end,
     })
 
+    -- For a player who chose subtitles: which kind.
+    local kinds = {}
+    for i, style in ipairs(addon.SubtitleStyles) do
+        local b = addon.UIK.Button(page, style.label, 100, 20, function()
+            DB().subtitleStyle = style.key
+            addon.SpeechSettingChanged("subtitleStyle")
+            addon.PreviewSubtitles()
+            if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+            page.Refresh()
+        end)
+        b:SetPoint("BOTTOMRIGHT", page, "TOPRIGHT", (i - #addon.SubtitleStyles) * 104 - 4, -18)
+        b.key = style.key
+        kinds[#kinds + 1] = b
+    end
+
     local function Refresh()
         local mode = addon.SettingModes.WalkAway()
+        for _, b in ipairs(kinds) do
+            b:SetShown(mode == "subtitles")
+            b:SetSelected((DB().subtitleStyle or "bar") == b.key)
+        end
         if mode == "subtitles" or mode == "none" then
             body:SetText("You chose " .. (mode == "subtitles" and "subtitles" or "sound alone")
                 .. ". Go on to keep that, or click a look to have the speech bar instead.")

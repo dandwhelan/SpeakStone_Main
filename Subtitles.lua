@@ -474,7 +474,7 @@ end
 local function Position()
     local pos = DB()[PosKey()]
     if pos then return pos end
-    if Crawling() then return { 0, UIParent:GetHeight() - addon.CRAWL_HEIGHT * Scale() - 70 } end
+    if Crawling() then return { 0, UIParent:GetHeight() - addon.CRAWL_HEIGHT * Scale() - 50 } end
     return DEFAULT_POS
 end
 
@@ -494,9 +494,10 @@ local function ApplyRows()
         return
     end
     if Crawling() then
-        frame:SetHeight(addon.CRAWL_HEIGHT)
+        frame:SetSize(addon.CrawlWidth(), addon.CRAWL_HEIGHT)
         return
     end
+    frame:SetWidth(WIDTH)
     local rows = Rows()
     frame.clip:SetHeight(LineHeight() * rows)
     frame:SetHeight(frame.headerHeight + LineHeight() * rows + 22)
@@ -669,7 +670,7 @@ local function ApplyStyle()
         frame.status:SetShadowColor(0, 0, 0, 1)
         frame.close.label:SetTextColor(1, 0.91, 0.12)
         -- Only the near half catches the mouse: the box is tall, and mostly sky.
-        frame:SetHitRectInsets(40, 40, addon.CRAWL_HEIGHT * 0.45, 0)
+        frame:SetHitRectInsets(100, 100, addon.CRAWL_HEIGHT * 0.5, 0)
         addon.CrawlRestyle()
     else
         frame.status:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30, -9)
@@ -1148,7 +1149,7 @@ function addon.SubtitleSettingChanged(key)
         if current then
             current.signature = nil
         end
-    elseif key == "showSubtitles" and not addon.SubtitlesEnabled() and not (current and current.sd.previewLoops) then
+    elseif key == "showSubtitles" and not addon.SubtitlesEnabled() then
         Clear()
     end
 end

@@ -10,12 +10,14 @@ local addonName, addon = ...
 
 local YELLOW = { 1, 0.91, 0.12 }
 local ASIDE = { 0.8, 0.73, 0.24 }       -- narrated <stage directions>
-local HORIZON = 360                     -- how high the vanishing point is, in the box's units
-local COLUMN = 640                      -- how wide the text is at the front
-local BIG = 1.6                         -- the words at the front, against the subtitle text size
-local PITCH = 1.28                      -- from one line to the next, against the size of the words
-local READ_AT = 1.5                     -- lines from the front to the one being read
-local RUN_UP = 1.7                      -- lines it starts below that, and rolls in from
+local HORIZON = 272                     -- how high the vanishing point is, in the box's units; the lower, the faster
+                                        -- the words shrink: four lines behind the voice they are tiny (owner, 2026-12-29)
+local WIDTH = 1160                      -- the box, where the screen has the room
+local FRONT = 84                        -- the words at the front, at the usual subtitle text size; the line being read
+local USUAL = 18                        -- is about 60 (owner, 2026-12-29: "2.5x larger")
+local PITCH = 1.3                       -- from one line to the next, against the size of the words
+local READ_AT = 0.35                    -- lines from the front to the one being read, as it begins
+local RUN_UP = 1.4                      -- lines it starts below that, and rolls in from
 local CATCH_UP = 1.5                    -- how quickly it closes on the voice, a second
 local LEAD = 0.12                       -- as the subtitles' own (Subtitles.lua)
 local WORDS_A_SECOND = 2.6              -- for a clip whose length is not known
@@ -25,6 +27,9 @@ local FACE = { key = "_crawl", path = ART .. "LibreFranklin-SemiBold.ttf" }
 local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
 
 addon.CRAWL_HEIGHT = 300
+function addon.CrawlWidth()
+    return math.min(WIDTH, UIParent:GetWidth() - 40)
+end
 
 local crawl
 
@@ -55,35 +60,35 @@ local function Width(text)
     return crawl.measure:GetStringWidth() or 0
 end
 
--- A word too long for a line (Chinese is written without spaces) in parts that fit.
+-- A word too long for a line: written smaller, or in parts that fit where words are written without spaces (Chinese).
 local function Parts(text)
-    local width = Width(text)
-    if width <= COLUMN then return { { text = text, w = width } } end
+    local width, column = Width(text), crawl.column
+    if width <= column then return { { text = text, w = width, k = 1 } } end
+    if not text:find("[\227-\237]") then return { { text = text, w = column, k = column / width } } end
     local chars, parts = {}, {}
     for ch in text:gmatch(UTF8_CHAR) do chars[#chars + 1] = ch end
-    local each = math.max(1, math.floor(#chars * COLUMN / width * 0.95))
+    local each = math.max(1, math.floor(#chars * column / width * 0.95))
     for i = 1, #chars, each do
         local part = table.concat(chars, "", i, math.min(#chars, i + each - 1))
-        parts[#parts + 1] = { text = part, w = Width(part) }
+        parts[#parts + 1] = { text = part, w = Width(part), k = 1 }
     end
     return parts
 end
 
--- pieces: { text, w, word, aside }. Each line reaches both edges, but for a passage's last; or stands in the middle.
+-- pieces: { text, w, k (its own size), word, aside }. Each line reaches both edges or near them, but for a passage's last and the heading.
 local function Fold(pieces, centred)
     local space = Width("n n") - Width("nn")
-    local line, width = {}, 0
+    local line, width, column, tight = {}, 0, crawl.column, space * 0.65
     local function Close(last)
         if #line == 0 then return end
         local total = 0
         for _, piece in ipairs(line) do total = total + piece.w end
         local gap = space
-        local x = -COLUMN / 2
-        if centred then
-            x = -(total + space * (#line - 1)) / 2
-        elseif not last and #line > 1 then
-            gap = (COLUMN - total) / (#line - 1)
+        if #line > 1 and not centred and (not last or total + space * (#line - 1) > column) then
+            -- A few long words are not pulled right across: they stand in the middle, a little short of the edges.
+            gap = math.min((column - total) / (#line - 1), space * 2)
         end
+        local x = -(total + gap * (#line - 1)) / 2
         for _, piece in ipairs(line) do
             piece.x = x
             x = x + piece.w + gap
@@ -92,8 +97,9 @@ local function Fold(pieces, centred)
         line, width = {}, 0
     end
     for _, piece in ipairs(pieces) do
-        if #line > 0 and width + space + piece.w > COLUMN then Close(false) end
-        width = width + (#line > 0 and space or 0) + piece.w
+        -- A word that fits with the gaps drawn in a little stays: a line short of one has very wide gaps at this size.
+        if #line > 0 and width + tight + piece.w > column then Close(false) end
+        width = width + (#line > 0 and tight or 0) + piece.w
         line[#line + 1] = piece
     end
     Close(true)
@@ -119,7 +125,9 @@ local function Layout()
     for _, line in ipairs(crawl.lines) do Release(line) end
     crawl.lines = {}
     crawl.path = FacePath()
-    crawl.size = math.floor(addon.SubtitleFontSize() * BIG + 0.5)
+    -- The text size setting counts for less than on the bar: from 14 to 36 is far too much at this size.
+    crawl.size = math.floor(FRONT * (addon.SubtitleFontSize() / USUAL) ^ 0.6 + 0.5)
+    crawl.column = addon.CrawlWidth() - 80
     crawl.shrink = crawl.size * PITCH / HORIZON
     Dress(crawl.measure)
     for _, fs in ipairs(crawl.free) do Dress(fs) end
@@ -203,7 +211,8 @@ local function Step(_, dt)
     if not sd.waitingReason then
         elapsed = now.pausedAt or math.max(0, GetTime() - (sd.startedAt or crawl.began))
     end
-    local target = Reading(elapsed)
+    -- Aimed ahead by as long as it takes to catch up, or it would always trail the voice.
+    local target = Reading(sd.waitingReason and 0 or elapsed + 1 / CATCH_UP)
     -- Just begun, or a sample starting over.
     if not crawl.pos or target < crawl.pos - 1.5 then crawl.pos = target - RUN_UP end
     crawl.pos = crawl.pos + (target - crawl.pos) * math.min(1, dt * CATCH_UP)
@@ -218,8 +227,8 @@ local function Step(_, dt)
         local away = crawl.pos - n + READ_AT
         local size = math.exp(-crawl.shrink * away)
         local y = HORIZON * (1 - size)
-        local alpha = math.max(0, math.min(1, (away + 0.6) / 0.9))
-            * math.max(0, math.min(1, (addon.CRAWL_HEIGHT - y) / (addon.CRAWL_HEIGHT * 0.42)))
+        -- In as it comes up to the front, out once it is too small to read.
+        local alpha = math.max(0, math.min(1, (away + 0.6) / 0.9)) * math.max(0, math.min(1, (size - 0.05) / 0.14))
         if alpha <= 0 then
             Release(line)
         else
@@ -227,9 +236,9 @@ local function Step(_, dt)
             for _, piece in ipairs(line.pieces) do
                 local fs = piece.fs
                 if fs.SetTextScale then
-                    fs:SetTextScale(size)
+                    fs:SetTextScale(size * piece.k)
                 else
-                    fs:SetFont(crawl.path, math.max(6, math.floor(crawl.size * size * 2 + 0.5) / 2), "")
+                    fs:SetFont(crawl.path, math.max(6, math.floor(crawl.size * size * piece.k * 2 + 0.5) / 2), "")
                 end
                 fs:SetPoint("BOTTOMLEFT", crawl, "BOTTOM", piece.x * size, y)
                 fs:SetAlpha(alpha)
@@ -256,8 +265,8 @@ function addon.CrawlBuild(parent)
     crawl.lines, crawl.free = {}, {}
     crawl.stars = crawl:CreateTexture(nil, "BACKGROUND")
     crawl.stars:SetTexture(ART .. "Stars.tga")
-    crawl.stars:SetPoint("TOPLEFT", -130, 50)
-    crawl.stars:SetPoint("BOTTOMRIGHT", 130, -90)
+    crawl.stars:SetPoint("TOPLEFT", -150, 60)
+    crawl.stars:SetPoint("BOTTOMRIGHT", 150, -120)
     crawl.measure = crawl:CreateFontString(nil, "OVERLAY")
     crawl.measure:SetWordWrap(false)
     crawl.measure:SetPoint("TOP", crawl, "BOTTOM", 0, -80)
