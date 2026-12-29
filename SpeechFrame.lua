@@ -49,6 +49,8 @@ local TV_SIZE_DEFAULT = "large"        -- scale 1.25
 local TV_TEXT_DEFAULT = "tv"           -- +5, a little under "Extra large"
 local BASE_LINE = 15      -- the normal font's row height: HEIGHT was laid out for TEXT_LINES of these
 local SCROLL_EASE = 5     -- how fast the text glides to where it should be (higher = snappier)
+-- On the looks with their own frames: quicker, as nothing hides the lines cut in half on the way.
+local SCROLL_EASE_LOOK = 14
 -- "Show all the text": the most lines the frame grows to before it scrolls.
 local MAX_FIT_LINES = 24
 -- How long the frame stays up after a line ends on its own.
@@ -97,12 +99,22 @@ local function Readable(value)
     return value
 end
 
+-- The settings' picker (SpeechPicker.lua; owner, 2026-12-29: "a drop down and interactive images for each showing it when
+-- mouse over") borrows this very bar: it stands in the picker's frame (dock) and wears the look pointed at (tryLook)
+-- until the picker closes or a real line starts.
+local dock, tryLook
+
+-- The bar's look now: "small", "large", "float" or a key of addon.SpeechLooks.
+local function Bar()
+    return tryLook or DB().speechBar
+end
+
 -- TV / Sofa size: bigger bar, large text, gliding lines. Active whenever
 -- "TV / Sofa" layout is chosen (speechTVAlways) or automatically while a
 -- controller is in use (speechTVOnPad).
 -- The small bar (speechBar, the trial until 2026-12-08) ignores the TV sizes altogether (owner 2026-12-05): the ordinary size and text size apply.
 local function TVNow()
-    if DB().speechBar == "small" or DB().speechBar == "float" then return false end
+    if Bar() == "small" or Bar() == "float" then return false end
     return DB().speechTVAlways == true or (DB().speechTVOnPad and addon.padActive)
 end
 
@@ -125,10 +137,19 @@ local function CurrentTextKey()
     return DB().speechTextSize or "normal"
 end
 
+-- The player's own scale (the settings' "Size of the bar" slider; owner, 2026-12-29: "all options need a way to make
+-- smaller"), on every look. It wins over the four sizes of the menu until one of those is picked.
+local SCALE_MIN, SCALE_MAX = 0.4, 2
+local function ScaleKeyName()
+    return TVNow() and "speechTVScale" or "speechScale"
+end
+
 local function SizeScale()
+    local own = tonumber(DB()[ScaleKeyName()])
+    if own then return math.max(SCALE_MIN, math.min(SCALE_MAX, own)) end
     -- The small bar is never scaled up (owner 2026-12-05: "probably getting overwritten by larging things":
     -- the TV size's 1.25 made the 580 trial bar as big as the normal one).
-    if DB().speechBar == "small" then
+    if Bar() == "small" then
         local key = CurrentSizeKey()
         for _, size in ipairs(SIZES) do
             if size.key == key then return math.min(size.scale, 1) end
@@ -149,7 +170,7 @@ local function TextAdd()
     for _, size in ipairs(TEXT_SIZES) do
         if size.key == key then
             -- The small bar keeps normal-size text at most (see SizeScale).
-            return DB().speechBar == "small" and math.min(size.add, 0) or size.add
+            return Bar() == "small" and math.min(size.add, 0) or size.add
         end
     end
     return 0
@@ -166,7 +187,7 @@ end
 -- to fit the text. Switched on and off live (ApplyLayout); until 2026-12-05 it was read once at build time and the
 -- player's 4 lines put the height straight back, so it looked like the big bar.
 local function Trial()
-    return DB().speechBar == "small"
+    return Bar() == "small"
 end
 
 -- Floating (speechBar = "float"; asked for on CurseForge, 2026-12-19): no panel and no buttons, just the header and the
@@ -174,7 +195,7 @@ end
 -- the mouse is on it (FloatChrome). The lines roll with the voice, like the small bar; a lore story shows whole,
 -- as text only (no banner, plate or ring), its own round picture as the header's icon when it has one.
 local function Floating()
-    return DB().speechBar == "float"
+    return Bar() == "float"
 end
 addon.SpeechFrameFloating = Floating
 
@@ -190,7 +211,7 @@ end
 -- card, picture and all (ScrollLook is off for it) -- except on the looks made of the game's own art, which have cards
 -- of their own for stories, directions and delves.
 local function Look()
-    local look = addon.SpeechLooks[DB().speechBar]
+    local look = addon.SpeechLooks[Bar()]
     if look and look.cards then return addon.SpeechLookCard(look, card.kind, card.face, card.deep) end
     return look
 end
@@ -624,7 +645,25 @@ local function SavePosition()
     db.speechFramePos = { point, relativePoint, x * scale, y * scale }
 end
 
+-- In the picker: in its middle, as big as it fits, never bigger than full size.
+local function FitDock()
+    local w, h = frame:GetWidth() or 0, frame:GetHeight() or 0
+    local roomW, roomH = dock:GetWidth() - 40, dock:GetHeight() - 40      -- the frames' own corners stand out a little
+    if w <= 0 or h <= 0 or roomW <= 0 or roomH <= 0 then return end
+    local scale = math.min(1, roomW / w, roomH / h)
+    if dock.fitted == scale then return end
+    dock.fitted = scale
+    frame:SetScale(scale)
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", dock, "CENTER", 0, 0)
+end
+
 local function ApplyPosition()
+    if dock then
+        dock.fitted = nil
+        FitDock()
+        return
+    end
     local pos = DB().speechFramePos or DEFAULT_POINT
     local scale = SizeScale()
     frame:SetScale(scale)
@@ -1254,22 +1293,25 @@ local function Build()
     frame = CreateFrame("Frame", "SpeakStoneSpeechFrame", UIParent)
     frame:SetSize(WIDTH, HEIGHT)
     frame:SetFrameStrata("MEDIUM")
+    frame.ssNoTheme = true         -- paints its own text, also inside the settings window (Theme.lua Recolour)
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function(self)
-        if not DB().speechFrameLocked then
+        if not DB().speechFrameLocked and not dock then
             self:StartMoving()
             if addon.UIK and addon.UIK.DragGuidesStart then addon.UIK.DragGuidesStart(self) end
         end
     end)
     frame:SetScript("OnDragStop", function(self)
+        if dock then return end
         self:StopMovingOrSizing()
         if addon.UIK and addon.UIK.DragGuidesStop then addon.UIK.DragGuidesStop(self) end
         SavePosition()
     end)
     frame:SetScript("OnMouseUp", function(self, button)
+        if dock then return end
         if button == "RightButton" then
             OpenMenu(self)
         elseif button == "LeftButton" then
@@ -1475,7 +1517,7 @@ local function Build()
             if diff ~= 0 then self:SetVerticalScroll(target) end
             return
         end
-        self:SetVerticalScroll(now + diff * math.min(1, elapsed * SCROLL_EASE))
+        self:SetVerticalScroll(now + diff * math.min(1, elapsed * (ScrollLook() and SCROLL_EASE_LOOK or SCROLL_EASE)))
     end)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(1, 1)
@@ -2570,39 +2612,42 @@ local function Refresh()
     end
 end
 
+-- Whether the bar shows for a line, and when not, why (for /ss why).
 local function ShouldShow(sd)
     if not sd then
-        return false
+        return false, "nothing is being read"
     end
     if sd.preview then
         return true
     end
     if not DB().showSpeechFrame or sd.frameDismissed then
-        return false
+        return false, "the speech bar is switched off in /ss > On screen"
     end
     -- The subtitles take over the job of showing the text.
     if addon.SubtitlesEnabled and addon.SubtitlesEnabled() then
-        return false
+        return false, "subtitles are chosen instead of the bar in /ss > On screen"
     end
     -- No longer hidden behind a Blizzard talking head (owner, 2026-11-23: it hid the bar while the quest line kept
     -- playing, "shouldn't it stay on?"): the line being read stays on screen with its text.
-    if SourceWindowOpen(sd) then
-        return false
+    -- speechWhileOpen: over the open window too (owner, 2026-12-29: no bar "on auto play on quests").
+    if DB().speechWhileOpen ~= true and SourceWindowOpen(sd) then
+        return false, "the quest window (or the quest log) is still open. To see the bar then too, tick \"Also while "
+            .. "the quest window is open\" in /ss > On screen"
     end
     if CombatMode() == "hide" and InFight() then
-        return false
+        return false, "you are in combat and \"Bar in combat\" is set to Hide"
     end
     if SteppedAside() then
-        return false
+        return false, "you are on a flight path or a cutscene is playing"
     end
     if paused then
         return true
     end
     if lingerUntil then
         -- Directions also come up when the guard's window closes after the voice is done.
-        return (frame:IsShown() or card.stays) and GetTime() < lingerUntil
+        return (frame:IsShown() or card.stays) and GetTime() < lingerUntil, "the line is over"
     end
-    return sd.isPlaying
+    return sd.isPlaying, "the line is not playing"
 end
 
 -- --------------------------------------------------------------------------
@@ -2830,7 +2875,7 @@ end
 
 -- The bar's height: eased to while it shows and animates (SIZE_EASE), set at once otherwise.
 SetBarHeight = function(height)
-    if frame:IsShown() and Animated() and anim.want == 1 then
+    if frame:IsShown() and Animated() and anim.want == 1 and not dock then
         if math.abs((frame:GetHeight() or 0) - height) >= 0.5 then
             anim.heightWant = height
             Animate()
@@ -2892,6 +2937,11 @@ local function FadeLineIn()
 end
 
 local function Clear()
+    if current and current.untilTime and frame then
+        -- A glimpse from the size slider (SpeechFrameSetScale): it stood over the settings window.
+        frame:EnableMouse(true)
+        if not dock then frame:SetFrameStrata("MEDIUM") end
+    end
     current = nil
     paused = false
     lingerUntil = nil
@@ -2917,7 +2967,7 @@ local function FloatChrome()
         frame.hoverAt = now
     end
     local clicked = frame.clickedAt and now - frame.clickedAt < CLICK_HOLD
-    local want = (ButtonsAlways() or frame.padHeld or clicked or frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
+    local want = not dock and (ButtonsAlways() or frame.padHeld or clicked or frame.hoverAt and now - frame.hoverAt < CHROME_HOLD) and 1 or 0
     local a = frame.chromeAlpha or 0
     if a < want then
         a = math.min(want, a + 0.34)
@@ -2932,6 +2982,37 @@ local function FloatChrome()
     if a > 0 then FadeButtons() end
 end
 
+-- What the bar did for the last real line, for /ss why: { sd, shown = was it ever up, why = what kept it away }.
+local lastLine
+local lastError
+
+-- A mistake in the drawing must not take the bar away: said once, and the line shows as far as it got.
+local function Try(what, ...)
+    local ok, err = pcall(what, ...)
+    if ok then return true end
+    if lastError ~= err then
+        lastError = err
+        geterrorhandler()(err)
+    end
+    return false
+end
+
+-- Whether the last line had a bar, and if not why not.
+function addon.SpeechFrameWhy()
+    local out = {}
+    if not lastLine then
+        local sd = addon.lastPlayedSound
+        out[1] = sd and sd.viaSpoken and "The last line played in Spoken's own player, which shows its words, so SpeakStone's bar stays away."
+            or "No line has been read since you logged in."
+    else
+        local title = Readable(lastLine.sd.title) or Readable(lastLine.sd.npcName) or "the last line"
+        out[1] = lastLine.shown and ("The bar was up for \"" .. title .. "\".")
+            or ("The bar did not show for \"" .. title .. "\": " .. (lastLine.why or "no reason found") .. ".")
+    end
+    if lastError then out[2] = "Error in the bar (please send this): " .. tostring(lastError) end
+    return out
+end
+
 local function Tick()
     if lingerUntil and card.stays and current and current.way and current.way.here then
         lingerUntil = math.min(lingerUntil, GetTime() + LINGER_SECONDS)
@@ -2940,8 +3021,20 @@ local function Tick()
         Clear()
         return
     end
-    if ShouldShow(current) then
-        Refresh()
+    if current.preview and current.untilTime and GetTime() >= current.untilTime then
+        Clear()
+        return
+    end
+    local show, why = ShouldShow(current)
+    if not current.preview then
+        if not lastLine or lastLine.sd ~= current then lastLine = { sd = current } end
+        lastLine.shown = lastLine.shown or show == true
+        -- What kept it away while it was being read, not that it is over by now.
+        if not lingerUntil or not lastLine.why then lastLine.why = why end
+    end
+    if show then
+        if not Try(Refresh) then frame.filledFor = current end
+        if dock then FitDock() end
         FloatChrome()
         -- "Fade in combat": 0.6 (was 0.3, owner 2026-11-23: "I don't think it should fade out as much").
         local faded = CombatMode() == "fade" and InFight()
@@ -3098,12 +3191,21 @@ function addon.SpeechFrameControl(action)
     end
 end
 
+-- One of the four sizes (menu, controller): the slider's own scale makes way for it.
+local function PickSize(key)
+    local db = DB()
+    db[SizeKeyName()] = key
+    db[ScaleKeyName()] = nil
+    if frame then ApplyPosition() end
+    if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+end
+
 -- Move by (dx, dy) UIParent units; the controller's D-pad. Ignores the lock: a deliberate move.
 function addon.SpeechFrameNudge(dx, dy)
     if not frame then return end
     local scale = frame:GetScale()
     local left, top = frame:GetLeft(), frame:GetTop()
-    if not left then return end
+    if not left or dock then return end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left + dx / scale, top + dy / scale)
     SavePosition()
@@ -3111,15 +3213,33 @@ end
 
 -- One size step bigger (+1) or smaller (-1); the controller's shoulder buttons.
 function addon.SpeechFrameResize(step)
-    local db = DB()
-    local index = 2
-    local currentKey = CurrentSizeKey()
-    for i, size in ipairs(SIZES) do
-        if size.key == currentKey then index = i end
+    -- From the slider's own scale too: the next of the four sizes that way.
+    local now, pick = SizeScale(), nil
+    for _, size in ipairs(SIZES) do
+        if step < 0 and size.scale < now - 0.01 then pick = size end
+        if step > 0 and size.scale > now + 0.01 and not pick then pick = size end
     end
-    index = math.max(1, math.min(#SIZES, index + step))
-    db[SizeKeyName()] = SIZES[index].key
+    if pick then PickSize(pick.key) end
+end
+
+-- How big the bar is drawn, 1 = its full size; the settings' slider.
+function addon.SpeechFrameScale()
+    return SizeScale()
+end
+
+function addon.SpeechFrameSetScale(scale)
+    DB()[ScaleKeyName()] = scale
     if frame then ApplyPosition() end
+    -- A glimpse of it at its own place, over the settings window and out of the mouse's way, gone soon after.
+    if not current and not dock and not (addon.activeSound and addon.activeSound.isPlaying) then
+        addon.SpeechFramePreview()
+        if current then
+            current.untilTime = 0
+            frame:SetFrameStrata("FULLSCREEN_DIALOG")
+            frame:EnableMouse(false)
+        end
+    end
+    if current and current.untilTime then current.untilTime = GetTime() + 1.6 end
 end
 
 function addon.SpeechFrameResetPosition()
@@ -3133,7 +3253,6 @@ function addon.SpeechFramePreview()
         Clear()
         return
     end
-    local look = addon.SpeechLooks[DB().speechBar]
     addon.SpeechFrameShowSample({
         preview = true,
         text = PREVIEW_TEXT,
@@ -3141,7 +3260,7 @@ function addon.SpeechFramePreview()
         title = "Preview",
         duration = 24,
         startedAt = GetTime(),
-        portraitUnit = look and look.cards and "player" or nil,
+        portraitUnit = "player",
     })
 end
 
@@ -3206,8 +3325,7 @@ function OpenMenu(owner)
         for i, size in ipairs(SIZES) do
             if size.key == currentKey then index = i end
         end
-        db[SizeKeyName()] = SIZES[index % #SIZES + 1].key
-        ApplyPosition()
+        PickSize(SIZES[index % #SIZES + 1].key)
         return
     end
     MenuUtil.CreateContextMenu(owner, function(_, root)
@@ -3217,8 +3335,8 @@ function OpenMenu(owner)
         local sizeMenu = root:CreateButton("Size" .. tvTag)
         for _, size in ipairs(SIZES) do
             sizeMenu:CreateRadio(size.label,
-                function() return CurrentSizeKey() == size.key end,
-                function() db[SizeKeyName()] = size.key; ApplyPosition() end)
+                function() return CurrentSizeKey() == size.key and not DB()[ScaleKeyName()] end,
+                function() PickSize(size.key) end)
         end
         local themes = root:CreateButton("Theme")
         for _, key in ipairs(addon.ThemeOrder) do
@@ -3330,6 +3448,54 @@ end
 -- Notices from the playback code
 -- --------------------------------------------------------------------------
 
+-- Another look, on the bar as it stands.
+local function Relook()
+    Try(ApplyLayout)
+    addon.SpeechFramePaint()
+    addon.SpeechFrameApplyFont()
+    ApplyPosition()
+    if frame:IsShown() and current then
+        if not Try(Refresh) then frame.filledFor = current end
+        Try(SetPortrait, current)   -- in or out of Floating: the moving head or the round still picture
+        if dock then ApplyPosition() end
+    end
+end
+
+-- Wear another look without picking it, or (nil) the picked one again. The settings' picker.
+function addon.SpeechFrameTry(key)
+    if key == DB().speechBar then key = nil end
+    if tryLook == key then return end
+    tryLook = key
+    if frame then Relook() end
+end
+
+-- Stand in `host`, a frame of the settings window, or (nil) back in the player's own place, out of sight.
+function addon.SpeechFrameDock(host)
+    Build()
+    if dock == host then return end
+    if current and current.preview then
+        Clear()
+        anim.level, anim.want = 0, 0       -- at once: it would be seen fading at its new place
+        frame:Hide()
+    end
+    dock = host
+    if host then
+        frame.homeLevel = frame.homeLevel or frame:GetFrameLevel()
+        frame:SetParent(host)
+        frame:SetFrameStrata(host:GetFrameStrata())
+        frame:SetFrameLevel(host:GetFrameLevel() + 5)
+    else
+        frame:SetParent(UIParent)
+        frame:SetFrameStrata("MEDIUM")
+        frame:SetFrameLevel(frame.homeLevel)
+    end
+    ApplyPosition()
+end
+
+function addon.SpeechFrameDocked()
+    return dock ~= nil
+end
+
 -- A speech-frame option changed (the gear menu, /ss, or the game's
 -- Options page): apply it to the frame now, not on the next clip.
 function addon.SpeechSettingChanged(key)
@@ -3348,14 +3514,7 @@ function addon.SpeechSettingChanged(key)
         addon.FontPreviewRefresh()
     end
     if key == "speechBar" and frame then
-        ApplyLayout()
-        addon.SpeechFramePaint()
-        addon.SpeechFrameApplyFont()
-        ApplyPosition()
-        if frame:IsShown() and current then
-            Refresh()
-            SetPortrait(current)   -- in or out of Floating: the moving head or the round still picture
-        end
+        Relook()
     elseif key == "speechFloatShade" and frame then
         addon.SpeechFramePaint()
     elseif key == "speechFitText" and frame then
@@ -3390,7 +3549,11 @@ local function Notify(event, sd)
         end
     end
     if event == "start" then
-        if current and current.preview then
+        if dock then
+            -- A real line belongs in the bar's own place, in the player's own look.
+            addon.SpeechFrameDock(nil)
+            addon.SpeechFrameTry(nil)
+        elseif current and current.preview then
             Clear()
         end
         paused = false
@@ -3399,7 +3562,7 @@ local function Notify(event, sd)
         -- Only on a fresh clip: a replay after walking away has no NPC to
         -- take the portrait from, and keeps the one it had.
         if frame.portraitFor ~= sd then
-            SetPortrait(sd)
+            Try(SetPortrait, sd)
             frame.portraitFor = sd
         end
         if current ~= sd then

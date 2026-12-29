@@ -383,6 +383,9 @@ local defaultSettings = {
     -- top of the game's own UI scale. While TV size is in force the bar reads
     -- speechTVSize / speechTVTextSize instead (unset = the TV defaults).
     speechSize = "medium",
+    -- speechScale / speechTVScale: the size slider's own scale, 0.4 to 2. Unset until used; wins over speechSize.
+    -- The bar over the open quest window too (off: it waits until you walk away, as that window shows the words).
+    speechWhileOpen = false,
     speechFrameLocked = false,
     -- Scroll the text along with the voice. Off = the text stays put and the
     -- mouse wheel scrolls it.

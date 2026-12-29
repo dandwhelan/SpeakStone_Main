@@ -697,6 +697,9 @@ local function BuildScreenPage(kit)
     local isNone = function() return Modes.WalkAway() == "none" end
     local isFloat = function() return Modes.WalkAway() == "floating" end
     local isBarOrFloat = function() return isBar() or isFloat() end
+    -- What only the two plain bars have: the drawn looks bring their own shape and picture.
+    local isPlain = function() return isBar() and not addon.SpeechLooks[SpeakStone_MainDB.speechBar] end
+    local isLarge = function() return isPlain() and SpeakStone_MainDB.speechBar == "large" end
 
     -- Floating (the speech bar drawn see-through): how dark the soft shade behind the words is.
     local hFloat = MakeHeader(p, "Floating")
@@ -713,11 +716,11 @@ local function BuildScreenPage(kit)
 
     -- Speech bar
     local hBar = MakeHeader(p, "Speech bar")
-    local rLayout = MakeSegmentRow(p, "Size", {
+    local rLayout = MakeSegmentRow(p, "Text shown", {
         { value = "compact", label = "Compact", w = 90, tooltip = "A few lines that scroll with the voice (Lines at a time, below), so the bar stays out of the way." },
         { value = "full",    label = "Whole passage",     w = 112, tooltip = "Grows taller to show the whole passage at once." },
         { value = "tv",      label = "TV / Sofa",         w = 92,  tooltip = "A larger bar and big gliding text for reading from across the room." },
-    }, Modes.BarLayout, Modes.SetBarLayout, nil, nil, "layout compact full")
+    }, Modes.BarLayout, Modes.SetBarLayout, nil, nil, "size layout compact full")
     local lineChoices = {}
     for n = 1, 6 do
         lineChoices[n] = { value = n, label = tostring(n), w = 34, tooltip = n == 1 and "One line at a time, rolling with the voice."
@@ -751,7 +754,7 @@ local function BuildScreenPage(kit)
         low = "See-through", high = "Solid",
         describe = function(v)
             v = math.floor(v * 100 + 0.5)
-            return v >= 100 and "Solid" or (v .. "% solid")
+            return "Buttons: " .. (v >= 100 and "solid" or (v .. "% solid"))
         end,
         tooltip = "How see-through the buttons beside the speech bar are. The one you point at is always solid.",
         keywords = "transparent opacity fade buttons see-through alpha",
@@ -770,6 +773,10 @@ local function BuildScreenPage(kit)
     local rBarChecks1 = MakeCheckPair(p,
         { option = "speechAutoScroll", label = "Scroll with the voice", tooltip = "The text scrolls along so the line being read stays in view." },
         { option = "subtitleHighlight", label = "Light the word being read", tooltip = "The word being read is drawn in the highlight colour (Text & look).", keywords = "highlight" })
+    local rBarOpen = MakeCheckPair(p,
+        { option = "speechWhileOpen", label = "Also while the quest window is open",
+          tooltip = "The bar normally waits until the quest window or quest log closes, as that window already shows the words. "
+            .. "Tick this to have it up from the first word.", keywords = "autoplay not showing missing" }, nil)
     local rBarChecks2 = MakeCheckPair(p,
         { option = "speechHideOnTaxi", label = "Step aside on flight paths", tooltip = "The bar hides while you fly; the voice keeps playing.", keywords = "taxi hide" },
         { option = "speechFrameLocked", label = "Lock the bar in place", tooltip = "The bar can't be dragged by accident.", keywords = "move drag" })
@@ -778,50 +785,38 @@ local function BuildScreenPage(kit)
         SpeakStone_MainDB.speechBar = v
         NotifySetting("speechBar")
     end
-    local rBarSize = MakeSegmentRow(p, "Speech bar", {
-        { value = "small", label = "Small", w = 80, tooltip = "580 wide, a smaller head and a few lines that roll with the voice. The default. Size and TV / Sofa below are for the large bar." },
-        { value = "large", label = "Large", w = 80, tooltip = "720 wide with the bigger head; Size below sets how much text it shows." },
-    }, function()
-        local bar = SpeakStone_MainDB.speechBar
-        if addon.SpeechLooks[bar] then return nil end
-        return bar == "large" and bar or "small"
-    end, PickBar, nil, nil, "bar small large smaller trial")
-    -- The looks: the drawn ones (SpeechLooks.lua) and the ones made of the game's own art (SpeechGameArt.lua), four to
-    -- a row. The bar shows itself when one is picked.
-    local rBarLooks = {}
-    local function MakeLookRows(title, gameArt)
-        local looks, label = {}, title
-        local function Row()
-            if #looks == 0 then return end
-            rBarLooks[#rBarLooks + 1] = MakeSegmentRow(p, label, looks, function()
-                return SpeakStone_MainDB.speechBar
-            end, function(v)
-                PickBar(v)
-                if addon.SpeechFrameShowPreview then addon.SpeechFrameShowPreview() end
-            end, nil, nil, "speech bar look style parchment scroll warcraft art")
-            looks, label = {}, ""
-        end
-        for _, key in ipairs(addon.SpeechLookOrder) do
-            local look = addon.SpeechLooks[key]
-            if (look.cards == true) == gameArt then
-                looks[#looks + 1] = { value = key, label = look.label, w = 88, tooltip = look.tooltip }
-                if #looks == 4 then Row() end
-            end
-        end
-        Row()
+    -- The look: one drop-down with a live picture of each (SpeechPicker.lua).
+    local rBarLook = CreateFrame("Frame", nil, p)
+    rBarLook:SetSize(CONTENT_WIDTH, 32)
+    rBarLook.height = 36
+    local lookLabel = rBarLook:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    lookLabel:SetPoint("LEFT", rBarLook, "LEFT", 2, 0)
+    lookLabel:SetText("Look")
+    local lookDrop = UIK.LookPicker(rBarLook, 230, kit.frame, CONTENT_LEFT - 6, function(v)
+        PickBar(v)
+        addon.RefreshSettingChecks()
+        RelayoutActive()
+    end)
+    lookDrop:SetPoint("LEFT", rBarLook, "LEFT", LABEL_X, 0)
+    local lookNote = rBarLook:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    lookNote:SetPoint("LEFT", lookDrop, "RIGHT", 10, 0)
+    lookNote:SetText("Point at a look to see it.")
+    refreshers[#refreshers + 1] = lookDrop.Refresh
+    do
+        local words = { "speech bar look style small large parchment scroll warcraft art sample gossip directions lore boss delve" }
+        for _, key in ipairs(addon.SpeechLookOrder) do words[#words + 1] = addon.SpeechLooks[key].label end
+        Index(rBarLook, "Look of the speech bar", table.concat(words, " "))
     end
-    MakeLookRows("Drawn looks", false)
-    MakeLookRows("WoW art looks", true)
-    -- A sample of every kind of line on the look that is picked (SpeechCards.lua).
-    local samples = {}
-    for i, sample in ipairs({ { "quest", "Quest" }, { "gossip", "Gossip" }, { "directions", "Directions" }, { "lore", "Lore" },
-        { "boss", "Boss" }, { "delve", "Delve" } }) do
-        samples[i] = { label = sample[2], w = i == 3 and 84 or 64, tooltip = "Shows a made-up " .. sample[2]:lower()
-            .. " line on the bar, without a voice. Click again to close it.",
-            onClick = function() addon.SpeechSample(sample[1]) end }
-    end
-    local rBarSampleNote = MakeNote(p, "Samples of each kind of line, on the look you picked:")
-    local rBarSamples = MakeButtonRow(p, samples)
+    -- On every look (owner, 2026-12-29: "all options need a way to make smaller").
+    local rBarScale = MakeSliderRow(p, {
+        title = "Size of the bar", min = 0.4, max = 1.5, step = 0.05,
+        get = function() return addon.SpeechFrameScale() end,
+        set = function(v) addon.SpeechFrameSetScale(v) end,
+        low = "Smaller", high = "Bigger",
+        describe = function(v) return string.format("Size of the bar: %d%%", math.floor(v * 100 + 0.5)) end,
+        tooltip = "Makes the whole bar smaller or bigger, whichever look you use. The bar shows itself while you change it.",
+        keywords = "scale small smaller big bigger shrink",
+    })
 
     -- Subtitles
     local hSub = MakeHeader(p, "Subtitles")
@@ -885,21 +880,17 @@ local function BuildScreenPage(kit)
     FinishPage({
         rTitle, hStyle, rCards, rPreview, 10,
         { frame = hBar,        when = isBar, reveal = true },
-        { frame = rBarSize,    when = isBar, reveal = true },
-        { frame = rBarLooks[1], when = isBar, reveal = true },
-        { frame = rBarLooks[2], when = isBar, reveal = true },
-        { frame = rBarLooks[3], when = isBar, reveal = true },
-        { frame = rBarLooks[4], when = isBar, reveal = true },
-        { frame = rBarSampleNote, when = isBar, reveal = true },
-        { frame = rBarSamples, when = isBar, reveal = true },
-        { frame = rLayout,     when = isBar, reveal = true },
-        { frame = rPortrait,   when = isBar, reveal = true },
+        { frame = rBarLook,    when = isBar, reveal = true },
         { frame = hFloat,      when = isFloat, reveal = true },
         { frame = rFloatShade, when = isFloat, reveal = true },
+        { frame = rBarScale,   when = isBarOrFloat, reveal = true },
+        { frame = rLayout,     when = isLarge, reveal = true },
+        { frame = rPortrait,   when = isPlain, reveal = true },
         { frame = rLines,      when = isBarOrFloat, reveal = true },
         { frame = rBarButtons, when = isBarOrFloat, reveal = true },
         { frame = rButtonAlpha, when = isBarOrFloat, reveal = true },
         { frame = rBarCombat,  when = isBarOrFloat, reveal = true },
+        { frame = rBarOpen,    when = isBarOrFloat, reveal = true },
         { frame = rBarChecks1, when = isBarOrFloat, reveal = true },
         { frame = rBarChecks2, when = isBarOrFloat, reveal = true },
         { frame = hSub,        when = isSub, reveal = true },
@@ -1219,6 +1210,7 @@ local function BuildPadPage(kit)
               db.speechTVOnPad = true
               -- Back to the TV defaults (bar size Large, text "Larger (TV default)").
               db.speechTVSize = nil
+              db.speechTVScale = nil
               db.speechTVTextSize = nil
               db.speechCompact = true
               db.speechFitText = false
@@ -1774,12 +1766,16 @@ function SpeakStone:CreateWindow()
         slider:SetScript("OnValueChanged", function(_, value)
             if refreshingSlider then return end
             value = Snap(value)
-            SpeakStone_MainDB[spec.option] = value
+            if spec.set then
+                spec.set(value)
+            else
+                SpeakStone_MainDB[spec.option] = value
+            end
             Describe(value)
-            NotifySetting(spec.option)
+            if spec.option then NotifySetting(spec.option) end
         end)
         local function Refresh()
-            local v = tonumber(SpeakStone_MainDB[spec.option]) or spec.default
+            local v = spec.get and spec.get() or tonumber(SpeakStone_MainDB[spec.option]) or spec.default
             refreshingSlider = true
             slider:SetValue(v)
             refreshingSlider = false
@@ -2398,6 +2394,7 @@ local SLASH_HELP = {
     "  /ss pause  pause or resume      /ss replay  the last line again      /ss stop  stop and clear the queue",
     "  /ss report  report the line playing      /ss export  copy captured text      /ss welcome  first-time setup",
     "  /ss find <words>  search the settings      /ss forget  forget heard quests      /ss whatsnew",
+    "  /ss why  why the last line had no speech bar",
     "  /ss forget lore  tell every place's story again, as if never found",
 }
 
@@ -2449,6 +2446,10 @@ SlashCmdList.SPEAKSTONE = function(msg)
             wipe(SpeakStone_MainDB.heardQuests)
         end
         print("SpeakStone: forgot which quests you have heard. They will autoplay again.")
+        return
+    elseif msg == "why" then
+        -- Owner, 2026-12-29: "not showing the bars on auto play on quests".
+        for _, line in ipairs(addon.SpeechFrameWhy()) do print("SpeakStone: " .. line) end
         return
     elseif msg == "frame" then
         if addon.SpeechFramePreview then addon.SpeechFramePreview() end

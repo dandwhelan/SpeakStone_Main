@@ -256,13 +256,13 @@ local SAMPLES = {
 }
 addon.SpeechSampleOrder = { "quest", "gossip", "directions", "lore", "boss", "delve" }
 
--- Show a sample (its key, as in SpeechSampleOrder); the one on show again takes it down.
-function addon.SpeechSample(key)
+-- Show a sample (its key, as in SpeechSampleOrder); the one on show again takes it down, unless `keep`.
+function addon.SpeechSample(key, keep)
     local make = SAMPLES[key]
     if not make or not addon.SpeechFrameShowSample then return end
     local _, now = addon.SpeechFrameGet()
     if now and now.sample == key then
-        addon.SpeechFrameHidePreview()
+        if not keep then addon.SpeechFrameHidePreview() end
         return
     end
     local sd = make()

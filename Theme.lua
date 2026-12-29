@@ -307,7 +307,7 @@ function addon.ThemeShadow(fontString)
 end
 
 local function Recolour(frame, theme, depth)
-    if depth > 8 then
+    if depth > 8 or frame.ssNoTheme then
         return
     end
     if frame.ssCardBg then

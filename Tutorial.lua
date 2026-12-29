@@ -160,6 +160,7 @@ local function ApplyDefaults()
     -- Incorporate TV / controller defaults automatically when controller support is on.
     db.speechTVOnPad = true
     db.speechTVSize = nil
+    db.speechTVScale = nil
     db.speechTVTextSize = nil
     db.controllerRumble = true
     db.controllerShowLegend = true

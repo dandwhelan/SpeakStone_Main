@@ -22,7 +22,9 @@ local function Atlas(name)
 end
 
 -- A part of an atlas picture w by h, from x0, y0 to x1, y1 in its own pixels, mirrored where asked. The size is given,
--- not asked for: the client answers half of it for the "-2x" ones.
+-- not asked for: the client answers half of it for art drawn at double size. Such art is listed as "..." in the
+-- game's files, but the client only answers to the name without that ending (owner's screenshots, 2026-12-29: the
+-- quest window and dark metal had no frame).
 local function Part(t, info, w, h, x0, x1, y0, y1, mirrored, upturned)
     local u, v = (info.rightTexCoord - info.leftTexCoord) / w, (info.bottomTexCoord - info.topTexCoord) / h
     local l, r = info.leftTexCoord + x0 * u, info.leftTexCoord + x1 * u
@@ -248,7 +250,7 @@ end
 -- --------------------------------------------------------------------------
 
 -- The delve paper: a wide one with the door drawn on it for a low bar, the tall one for a story.
-local DEEP_WIDE = { crop = "delves-scenario-frame-2x", w = 513, h = 168, rim = 24, mid = true, plain = { 0.16, 0.11, 0.06, 1 } }
+local DEEP_WIDE = { crop = "delves-scenario-frame", w = 513, h = 168, rim = 24, mid = true, plain = { 0.16, 0.11, 0.06, 1 } }
 local DEEP_TALL = { crop = "delves-companion-background", w = 336, h = 460, rim = 26, mid = true, plain = { 0.16, 0.11, 0.06, 1 } }
 
 local function BuildSet(set)
@@ -310,10 +312,10 @@ local function Strips(name, edge)
         left = "!" .. name .. "-TileLeft", right = "!" .. name .. "-TileRight" }
 end
 
-local function Corners(name, tail)
+local function Corners(name)
     local list = {}
     for _, side in ipairs(SIDES) do
-        list[side[1]] = name .. "-Corner" .. (side[3] and "Bottom" or "Top") .. (side[2] and "Right" or "Left") .. (tail or "")
+        list[side[1]] = name .. "-Corner" .. (side[3] and "Bottom" or "Top") .. (side[2] and "Right" or "Left")
     end
     return list
 end
@@ -363,12 +365,12 @@ local EARTHEN = { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 4, 6, 4, 4 }, who
         plain = { 0.2, 0.12, 0.05, 1 } }, plate = TitlePlate("UI-Frame-TheWarWithin", 12), ring = "bronze" }
 
 local DIAMOND = "UI-Frame-DiamondMetal"
-local METAL_DARK = { scale = 0.5, out = { 13, 9, 13, 13 }, inset = { 3, 5, 3, 3 }, corner = Corners(DIAMOND, "-2x"),
-    size = 128, edge = { top = "_" .. DIAMOND .. "-EdgeTop-2x", bottom = "_" .. DIAMOND .. "-EdgeBottom-2x",
-        left = "!" .. DIAMOND .. "-EdgeLeft-2x", right = "!" .. DIAMOND .. "-EdgeRight-2x" }, thick = 128,
+local METAL_DARK = { scale = 0.5, out = { 13, 9, 13, 13 }, inset = { 3, 5, 3, 3 }, corner = Corners(DIAMOND),
+    size = 128, edge = { top = "_" .. DIAMOND .. "-EdgeTop", bottom = "_" .. DIAMOND .. "-EdgeBottom",
+        left = "!" .. DIAMOND .. "-EdgeLeft", right = "!" .. DIAMOND .. "-EdgeRight" }, thick = 128,
     page = { tile = "Interface\\FrameGeneral\\UI-Background-Rock", size = 512, tint = { 0.75, 0.75, 0.75 } },
-    plate = { art = { DIAMOND .. "-Header-CornerLeft-2x", "_" .. DIAMOND .. "-Header-Tile-2x",
-        DIAMOND .. "-Header-CornerRight-2x" }, w = 128, h = 156, scale = 0.27, left = 38, right = 40, y = 12 },
+    plate = { art = { DIAMOND .. "-Header-CornerLeft", "_" .. DIAMOND .. "-Header-Tile",
+        DIAMOND .. "-Header-CornerRight" }, w = 128, h = 156, scale = 0.27, left = 38, right = 40, y = 12 },
     ring = "silver" }
 
 -- The quest window: the metal frame with its own gold ring, the title on its bar, the offsets the game's own. Without a
@@ -376,24 +378,24 @@ local METAL_DARK = { scale = 0.5, out = { 13, 9, 13, 13 }, inset = { 3, 5, 3, 3 
 local METAL = "UI-Frame-Metal-"
 local QUEST = { inset = { 1, 20, 2, 3 }, page = { crop = "QuestBG-Parchment", w = 299, h = 407, rim = 16, plain = PARCHMENT } }
 local QUEST_CORNERS = {
-    { "TOPLEFT", METAL .. "CornerTopLeft-2x", -13, 16, 75 },
-    { "TOPRIGHT", METAL .. "CornerTopRight-2x", 4, 16, 75 },
-    { "BOTTOMLEFT", METAL .. "CornerBottomLeft-2x", -13, -3, 32 },
-    { "BOTTOMRIGHT", METAL .. "CornerBottomRight-2x", 4, -3, 32 },
+    { "TOPLEFT", METAL .. "CornerTopLeft", -13, 16, 75 },
+    { "TOPRIGHT", METAL .. "CornerTopRight", 4, 16, 75 },
+    { "BOTTOMLEFT", METAL .. "CornerBottomLeft", -13, -3, 32 },
+    { "BOTTOMRIGHT", METAL .. "CornerBottomRight", 4, -3, 32 },
 }
 -- atlas, corner it starts at and the point of it, corner it ends at and the point of it.
 local QUEST_EDGES = {
-    { "_" .. METAL .. "EdgeTop-2x", "TOPLEFT", "TOPRIGHT", "TOPRIGHT", "TOPLEFT", h = 75 },
-    { "_" .. METAL .. "EdgeBottom-2x", "BOTTOMLEFT", "BOTTOMRIGHT", "BOTTOMRIGHT", "BOTTOMLEFT", h = 32 },
-    { "!" .. METAL .. "EdgeLeft-2x", "TOPLEFT", "BOTTOMLEFT", "BOTTOMLEFT", "TOPLEFT", w = 75 },
-    { "!" .. METAL .. "EdgeRight-2x", "TOPRIGHT", "BOTTOMRIGHT", "BOTTOMRIGHT", "TOPRIGHT", w = 75 },
+    { "_" .. METAL .. "EdgeTop", "TOPLEFT", "TOPRIGHT", "TOPRIGHT", "TOPLEFT", h = 75 },
+    { "_" .. METAL .. "EdgeBottom", "BOTTOMLEFT", "BOTTOMRIGHT", "BOTTOMRIGHT", "BOTTOMLEFT", h = 32 },
+    { "!" .. METAL .. "EdgeLeft", "TOPLEFT", "BOTTOMLEFT", "BOTTOMLEFT", "TOPLEFT", w = 75 },
+    { "!" .. METAL .. "EdgeRight", "TOPRIGHT", "BOTTOMRIGHT", "BOTTOMRIGHT", "TOPRIGHT", w = 75 },
 }
 
 local function BuildWindow(frame)
     local corner = {}
     local set = { inset = QUEST.inset, page = QUEST.page, scale = 1, out = { 0, 0, 0, 0 }, size = 1 }
     function set.Face(_, face)
-        local name = face and "UI-Frame-PortraitMetal-CornerTopLeft-2x" or METAL .. "CornerTopLeft-2x"
+        local name = face and "UI-Frame-PortraitMetal-CornerTopLeft" or METAL .. "CornerTopLeft"
         if Atlas(name) then corner.TOPLEFT:SetAtlas(name) end
     end
     local art = BuildSet(set)(frame)

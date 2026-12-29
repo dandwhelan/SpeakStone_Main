@@ -53,6 +53,7 @@ SpeechLooks.lua
 SpeechGameArt.lua
 SpeechFrame.lua
 SpeechCards.lua
+SpeechPicker.lua
 Gamepad.lua
 Subtitles.lua
 DialogueSync.lua
