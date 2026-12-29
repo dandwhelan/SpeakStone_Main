@@ -745,10 +745,10 @@ local function BuildSpeechBar()
         return card
     end
 
-    local small = Card("small", "Small", "Three lines that roll with the voice.", body)
+    local small = Card("small", "Small", "A few lines that roll with the voice.", body)
     local large = Card("large", "Large", "A bigger head and more text, for reading along.", small)
     local floating = Card("float", "Floating", "The words over the world, no panel.", large)
-    local paper = Card("scroll", "Scroll", "Parchment, with a waveform.", large)
+    local paper = Card("scroll", "Scroll", "Parchment. Words darken as they are read.", large)
     paper:ClearAllPoints()
     paper:SetPoint("LEFT", floating, "RIGHT", 10, 0)
 

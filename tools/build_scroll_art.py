@@ -3,7 +3,6 @@
   Paper.tga  512x256  parchment, darker toward its edges, a shadow under each rod
   Rod.tga      8x32   the gold rod's shading, stretched across
   Knob.tga    64x64   the rod's round end
-  Wave.tga     8x64   one white capsule, tinted and stretched to each bar of the waveform
 
 The two fonts beside them are Crimson Pro Medium (cut from the variable font with fonttools varLib.instancer,
 wght=500) and IM FELL English SC, both SIL OFL 1.1.
@@ -61,17 +60,8 @@ def knob(n=64):
     save(np.dstack([rgb, alpha]), "Knob.tga")
 
 
-def wave(w=8, h=64):
-    y, x = np.mgrid[0:h, 0:w]
-    rad = w / 2
-    dy = np.maximum(np.abs(y + 0.5 - h / 2) - (h / 2 - rad), 0)
-    alpha = np.clip(rad - np.hypot(x + 0.5 - rad, dy) + 0.5, 0, 1) * 255
-    save(np.dstack([np.full((h, w, 3), 255.0), alpha]), "Wave.tga")
-
-
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     paper()
     rod()
     knob()
-    wave()
