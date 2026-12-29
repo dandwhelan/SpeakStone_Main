@@ -933,7 +933,7 @@ local function ApplyLayout()
     frame.scroll:SetPoint("RIGHT", frame, "RIGHT", -TextRight(), 0)
     local paper = ScrollLook()
     ShowLookArt(paper and Look())
-    frame.name:SetJustifyH(paper and (Look().centre or Look().nameCentre) and "CENTER" or "LEFT")
+    frame.name:SetJustifyH(paper and Look().centre and "CENTER" or "LEFT")
     frame.subtitle:SetJustifyH(paper and Look().centre and "CENTER" or "LEFT")
     frame.subtitle:SetWordWrap(paper and Look().subLines ~= nil)
     if frame.subtitle.SetMaxLines then frame.subtitle:SetMaxLines(paper and Look().subLines or 1) end
@@ -1569,6 +1569,7 @@ function addon.SpeechFrameApplyFont()
                     path = ScrollFont(fs == frame.subtitle and Look().subFont or "title") or path
                     size = (fs == frame.name and Look().nameSize or Look().subSize) + math.floor(TextAdd() / 2)
                     if fs == frame.name then frame.nameFont = { path, size } end
+                    if fs == frame.subtitle then frame.subFont = { path, size } end
                 end
                 fs:SetFont(path, size, flags)
             end
@@ -2157,15 +2158,34 @@ local function FloatHeader()
     frame.queueTag:SetPoint("BOTTOMLEFT", hasTitle and frame.subtitle or frame.name, "BOTTOMRIGHT", 10, hasTitle and 0 or 1)
 end
 
--- A drawn look's header: the name, the quest and the picture where the look puts them (SpeechLooks.lua), the text under
--- them; "+N" (lines waiting) at the bottom right, after the clip's length.
-local function ScrollHeader()
-    frame.headerInline, frame.headerInset = true, nil
-    local look, name, sub = Look(), frame.name, frame.subtitle
-    local hasTitle = (sub:GetText() or "") ~= ""
-    local width = WIDTH - look.nameLeft - look.nameRight
-    frame.portraitArea:ClearAllPoints()
-    frame.portraitArea:SetPoint(look.face.at, frame, look.face.at, look.face.x, look.face.y)
+-- Name and quest side by side, centred in a look's title bar (owner, 2026-12-29: "having the NPC name and quest name in
+-- the title bar"). Too long for it, both are written smaller, down to 75%; then the quest is cut short with "...".
+local function TitleBar(look, width, hasTitle)
+    local name, sub, gap = frame.name, frame.subtitle, hasTitle and 8 or 0
+    local function Sizes(scale)
+        for fs, font in pairs({ [name] = frame.nameFont, [sub] = frame.subFont }) do
+            fs:SetFont(font[1], math.floor(font[2] * scale), "")
+        end
+        return Unbounded(name) + 2, hasTitle and Unbounded(sub) + 2 or 0
+    end
+    local room = width - gap
+    local nameW, subW = Sizes(1)
+    if nameW + subW > room then nameW, subW = Sizes(math.max(0.75, room / (nameW + subW))) end
+    if nameW + subW > room then
+        nameW = math.min(nameW, room * (hasTitle and 0.6 or 1))
+        subW = math.min(subW, room - nameW)
+    end
+    name:SetWidth(nameW)
+    name:ClearAllPoints()
+    name:SetPoint("LEFT", frame, "TOPLEFT", look.nameLeft + (width - nameW - gap - subW) / 2, -look.titleBar)
+    sub:ClearAllPoints()
+    sub:SetPoint("LEFT", name, "RIGHT", gap, 0)
+    sub:SetWidth(math.max(subW, 1))
+end
+
+-- Name and quest where every other drawn look has them.
+local function NameAndQuest(look, width, hasTitle)
+    local name, sub = frame.name, frame.subtitle
     -- A long name is written smaller, down to 70%, before the game cuts it short.
     if look.art and frame.nameFont then
         local path, size = frame.nameFont[1], frame.nameFont[2]
@@ -2197,6 +2217,18 @@ local function ScrollHeader()
             sub:SetWidth(width)
         end
     end
+end
+
+-- A drawn look's header: the name, the quest and the picture where the look puts them (SpeechLooks.lua), the text under
+-- them; "+N" (lines waiting) at the bottom right, after the clip's length.
+local function ScrollHeader()
+    frame.headerInline, frame.headerInset = true, nil
+    local look, name, sub = Look(), frame.name, frame.subtitle
+    local hasTitle = (sub:GetText() or "") ~= ""
+    local width = WIDTH - look.nameLeft - look.nameRight
+    frame.portraitArea:ClearAllPoints()
+    frame.portraitArea:SetPoint(look.face.at, frame, look.face.at, look.face.x, look.face.y)
+    if look.titleBar then TitleBar(look, width, hasTitle) else NameAndQuest(look, width, hasTitle) end
     if look.tag then frame.lookArt.tag:SetWidth(math.min(Unbounded(name), width) + look.tag.pad) end
     frame.queueTag:ClearAllPoints()
     frame.queueTag:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -look.timeRight, look.timeRow)
@@ -2208,7 +2240,7 @@ local function ScrollHeader()
     end
     -- The text starts under the header, and under the picture where that stands above it.
     local bottom = 0
-    if not look.subInline then
+    if not look.subInline and not look.titleBar then
         local subHeight = hasTitle and (sub:GetStringHeight() or 14) or 0
         if look.subTop then
             bottom = hasTitle and look.subTop + subHeight + 6 or 0
@@ -2270,7 +2302,7 @@ local function Fill(sd)
     local name, title = HeaderParts(sd)
     frame.name:SetWidth(0)
     frame.name:SetText(name)
-    if title and Floating() then title = "\226\128\162  " .. title end   -- "•  title"
+    if title and (Floating() or ScrollLook() and Look().titleBar) then title = "\226\128\162  " .. title end   -- "•  title"
     frame.subtitle:SetText(title or "")
     FitHeader()
     local text = Readable(sd.text)

@@ -8,6 +8,7 @@ local addonName, addon = ...
 --   face                  the round picture: size, corner of the bar it hangs from, x, y
 --   nameTop, nameLeft, nameRight, nameBottom   the speaker's name, from the top (or the bottom: a signature)
 --   subTop                the quest's name; unset, it follows under the name. subInline: beside the name instead
+--   titleBar              name and quest side by side, centred in a title bar whose middle is this far down
 --   clear                 the text starts no higher than this
 --   timeRow, timeLeft, timeRight, timeGap, textBottom   the progress line and its times, and the text's end, from the bottom
 --   art                   one picture in three parts: a top and a bottom that keep their shape, a middle that stretches;
@@ -35,9 +36,6 @@ local LEXEND = { key = "_look_lexend", path = "Interface\\AddOns\\" .. addonName
 local function Title(name)
     return { key = "_look_" .. name, path = LOOKS .. name .. ".ttf" }
 end
-
--- The game's own quest title typeface; it has Latin letters only, like the ones above.
-local MORPHEUS = { key = "morpheus", path = "Fonts\\MORPHEUS.TTF" }
 
 local function Atlas(name)
     return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) or nil
@@ -234,13 +232,13 @@ addon.SpeechLooks = {
         w = 540, left = 68, right = 26,
         -- The picture fills the ring's hole (54 across); the bar's own ring is clear.
         face = { size = 60, at = "TOPLEFT", x = -5, y = 8 },
-        nameTop = 5, nameLeft = 64, nameRight = 16, nameCentre = true, subTop = 33, clear = 36,
+        titleBar = 12, nameLeft = 60, nameRight = 10, clear = 32,
         timeRow = 22, timeLeft = 68, timeRight = 26, timeGap = 36, textBottom = 35,
-        nameSize = 13, subSize = 18, subFont = "sub", timeSize = 11, textUp = 0,
+        nameSize = 13, subSize = 13, timeSize = 11, textUp = 0, headShadow = true,
         art = { build = BuildWindow },
-        fonts = { sub = MORPHEUS },
+        fonts = {},          -- the game's own
         ink = {
-            text = { 0.18, 0.12, 0.06 }, title = { 1, 0.82, 0 }, sub = { 0.12, 0.07, 0.02 },
+            text = { 0.18, 0.12, 0.06 }, title = { 1, 0.82, 0 }, sub = { 1, 1, 1 },
             narr = { 0.55, 0.2, 0.1 }, quiet = { 0.36, 0.25, 0.12 },
             live = { 0.62, 0.36, 0.06 }, ring = { 0, 0, 0, 0 }, halo = { 0, 0, 0, 0 },
             track = { 0.36, 0.25, 0.12, 0.3 },
