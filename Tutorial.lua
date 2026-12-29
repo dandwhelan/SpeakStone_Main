@@ -240,9 +240,9 @@ local STEP_TITLES = {
     whatsnew = "What's new",
 }
 
-local function Gold() return addon.Theme().titleCode end
-local function Good() return addon.Theme().light and "|cff1b6b2a" or "|cff4cd97b" end
-local function Bad() return addon.Theme().light and "|cffa02b20" or "|cffff6b5e" end
+local function Gold() return addon.MenuTheme().titleCode end
+local function Good() return addon.MenuTheme().light and "|cff1b6b2a" or "|cff4cd97b" end
+local function Bad() return addon.MenuTheme().light and "|cffa02b20" or "|cffff6b5e" end
 
 local function Text(parent, template, width)
     local fs = parent:CreateFontString(nil, "ARTWORK", template or "GameFontHighlight")
@@ -330,7 +330,12 @@ local function BuildWelcome()
 
     local after = Text(page, "GameFontHighlightSmall", CONTENT)
     after:SetPoint("TOPLEFT", sentence or lead, "BOTTOMLEFT", 0, -8)
-    after:SetText("Everything else (sizes, fonts, timing, the controller) is in |cffffd100/ss|r, and so is this sentence.")
+    local function After()
+        after:SetText("Everything else (sizes, fonts, timing, the controller) is in " .. Gold()
+            .. "/ss|r, and so is this sentence.")
+    end
+    After()
+    addon.ThemeRegister(After)
 
     local listen = addon.UIK.Button(page, "Hear a sample line", 160, 26, function()
         local play = addon.PlaySampleLine or PlayTestClip
@@ -651,6 +656,8 @@ local function MiniBar(parent, key)
     bar.fill = bar:CreateTexture(nil, "OVERLAY")
     bar.fill:SetPoint("TOPLEFT", bar.track)
     bar.fill:SetSize((shape.w - left - 14) * 0.38, 2)
+    -- The bar's own typeface, not the menu's.
+    for _, fs in ipairs({ bar.name, bar.kind, bar.time, bar.text }) do fs.ssOwnType = true end
     function bar.Paint()
         local theme = addon.Theme()
         local b = theme.back or { 0, 0, 0, 0.9 }
@@ -726,7 +733,7 @@ local function BuildSpeechBar()
         end
         card:SetScript("OnClick", function() Choose(key) end)
         function card.Refresh()
-            local theme = addon.Theme()
+            local theme = addon.MenuTheme()
             local on = Mine() == key
             local c = theme.card or { 0, 0, 0, 0.3 }
             card.back:SetColorTexture(c[1], c[2], c[3], on and math.min((c[4] or 0.3) * 2, 0.9) or (c[4] or 0.3))
@@ -748,8 +755,8 @@ local function BuildSpeechBar()
 
     local small = Card("small", "Small", "A few lines that roll with the voice.", body)
     local large = Card("large", "Large", "A bigger head and more text, for reading along.", small)
-    local floating = Card("float", "Floating", "The words over the world, no panel.", large)
-    local paper = Card("scroll", "Scroll", "Parchment. Words darken as they are read.", large)
+    local floating = Card("float", "Floating", "Words over the world, no panel.", large)
+    local paper = Card("scroll", "Scroll", "Words darken as they are read.", large)
     paper:ClearAllPoints()
     paper:SetPoint("LEFT", floating, "RIGHT", 10, 0)
 
@@ -762,7 +769,9 @@ local function BuildSpeechBar()
     listen:SetPoint("TOPLEFT", floating, "BOTTOMLEFT", 0, -12)
     local where = Text(page, "GameFontHighlightSmall", CONTENT - 176)
     where:SetPoint("LEFT", listen, "RIGHT", 14, 0)
-    where:SetText("Change it any time in |cffffd100/ss|r > Speech bar.")
+    local function Where() where:SetText("Change it any time in " .. Gold() .. "/ss|r > On screen.") end
+    Where()
+    addon.ThemeRegister(Where)
 
     page:SetScript("OnShow", function()
         -- A player from before (the What's New run) is asked about the new bar, their own marked; a new one just picks.
@@ -772,7 +781,7 @@ local function BuildSpeechBar()
         body:SetText(returning
             and "SpeakStone now has a smaller speech bar, and new players start on it. Click the one you want; going on without a click keeps the one you have."
             or "It shows who is talking and the words while they speak. Click one; it changes at once.")
-        local tagCode = addon.Theme().subCode or "|cff9d9d9d"
+        local tagCode = addon.MenuTheme().subCode or "|cff9d9d9d"
         small.tag:SetText(tagCode .. (returning and (mine == "small" and "What you have now" or "New") or "Recommended") .. "|r")
         large.tag:SetText(returning and mine == "large" and (tagCode .. "What you have now|r") or "")
         floating.tag:SetText(returning and mine == "float" and (tagCode .. "What you have now|r") or "")

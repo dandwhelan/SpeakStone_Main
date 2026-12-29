@@ -8,7 +8,7 @@ local addonName, addon = ...
 -- another look without fighting their own art.
 --
 -- Everything made here is repainted when the theme changes. Where Dialogue UI
--- is installed a window also takes its paper frame (Theme.lua: ThemeSlice).
+-- is installed too: a window's picture and frame are its theme's (MenuThemes.lua).
 
 local UIK = {}
 addon.UIK = UIK
@@ -16,7 +16,7 @@ addon.UIK = UIK
 local widgets = {}      -- widget -> function that paints it from the current theme
 
 local function UI()
-    return addon.Theme().ui
+    return addon.MenuTheme().ui
 end
 
 local function Track(widget, paint)
@@ -85,6 +85,20 @@ UIK.MakeBorder = MakeBorder
 -- Button
 -- --------------------------------------------------------------------------
 
+-- A colour with a soft light from above, or flat where the theme is.
+local function Fill(texture, c, flat, alpha)
+    alpha = alpha or c[4] or 1
+    if not (texture.SetGradient and CreateColor) then
+        texture:SetColorTexture(c[1], c[2], c[3], alpha)
+        return
+    end
+    local up, down = flat and 1 or 1.22, flat and 1 or 0.8
+    texture:SetColorTexture(1, 1, 1, 1)
+    texture:SetGradient("VERTICAL", CreateColor(c[1] * down, c[2] * down, c[3] * down, alpha),
+        CreateColor(math.min(1, c[1] * up), math.min(1, c[2] * up), math.min(1, c[3] * up), alpha))
+end
+
+-- button.quiet: an entry in a list: only its words until it is pointed at or chosen.
 function UIK.Button(parent, text, width, height, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, height or 22)
@@ -107,10 +121,18 @@ function UIK.Button(parent, text, width, height, onClick)
         elseif button.over then
             fill = style.hover
         end
-        button.bg:SetColorTexture(fill[1], fill[2], fill[3], fill[4] or 1)
+        local quiet = button.quiet and not button.selected and button:IsEnabled()
+        if quiet then
+            local hover = ui.hover
+            Fill(button.bg, hover, true, button.over and hover[4] or 0)
+            ink = ui.text
+        else
+            Fill(button.bg, fill, ui.flat)
+        end
         local edge = button.selected and ui.accent or style.edge
-        button.border:SetColor(edge[1], edge[2], edge[3], 1)
+        button.border:SetColor(edge[1], edge[2], edge[3], quiet and 0 or 1)
         button.label:SetTextColor(ink[1], ink[2], ink[3])
+        addon.MenuType(button.label)
         addon.ThemeShadow(button.label)
     end
     button.Paint = Paint
@@ -261,11 +283,8 @@ function UIK.Window(name, width, height, title)
     window:SetClampedToScreen(true)
     window:Hide()
 
-    window.panel = window:CreateTexture(nil, "BACKGROUND")
-    window.panel:SetAllPoints()
-    window.border = MakeBorder(window)
-
-    window.TitleText = Own(window:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"))
+    window.TitleText = window:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    window.TitleText.ssBar = "title"
     window.TitleText:SetPoint("TOP", window, "TOP", 0, -10)
     window.TitleText:SetText(title or "")
     window.titleLine = UIK.Divider(window)
@@ -277,13 +296,10 @@ function UIK.Window(name, width, height, title)
 
     local function Paint()
         local ui = UI()
-        -- Dialogue UI's paper frame when it is there; flat colour and a thin edge otherwise.
-        local art = addon.ThemeSlice and addon.ThemeSlice(window, "window")
-        window.panel:SetShown(not art)
-        window.border:SetShown(not art)
-        window.panel:SetColorTexture(ui.panel[1], ui.panel[2], ui.panel[3], ui.panel[4] or 1)
-        window.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 1)
-        window.TitleText:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
+        addon.MenuSkin(window)
+        local ink = ui.bar or ui.title
+        window.titleLine:SetShown(not ui.bar)
+        window.TitleText:SetTextColor(ink[1], ink[2], ink[3])
         addon.ThemeShadow(window.TitleText)
         if addon.ThemeRecolour then
             addon.ThemeRecolour(window)
@@ -352,6 +368,8 @@ function UIK.EditBox(parent, width, hint)
         box.bg:SetColorTexture(ui.box.bg[1], ui.box.bg[2], ui.box.bg[3], 1)
         box.border:SetColor(ui.box.edge[1], ui.box.edge[2], ui.box.edge[3], 1)
         box:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
+        addon.MenuType(box)
+        addon.MenuType(box.hint)
         box.hint:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
         addon.ThemeShadow(box.hint)
         ShowHint()
@@ -388,12 +406,13 @@ function UIK.Dropdown(parent, width, getItems, onSelect)
     menu.border = MakeBorder(menu)
     menu.rows = {}
 
-    local ROW = 30
+    local ROW = 26
     local function PaintMenu()
         local ui = UI()
         menu.bg:SetColorTexture(ui.box.bg[1], ui.box.bg[2], ui.box.bg[3], 1)
         menu.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 1)
-        drop.arrow:SetTextColor(ui.accent[1], ui.accent[2], ui.accent[3])
+        local ink = ui.button.text
+        drop.arrow:SetTextColor(ink[1], ink[2], ink[3])
     end
     Track(menu, PaintMenu)
 
@@ -418,10 +437,12 @@ function UIK.Dropdown(parent, width, getItems, onSelect)
             local ui = UI()
             row:Show()
             row.hover:SetColorTexture(ui.hover[1], ui.hover[2], ui.hover[3], ui.hover[4])
+            row.text.ssType = nil
             if item.font then
                 pcall(row.text.SetFont, row.text, item.font, 16, "")
             else
                 row.text:SetFontObject("GameFontNormal")
+                addon.MenuType(row.text)
             end
             row.text:SetText(item.label .. (item.disabled and "  (not available)" or ""))
             local ink = item.disabled and ui.off or ui.text
@@ -469,6 +490,8 @@ function UIK.Dropdown(parent, width, getItems, onSelect)
 
     function drop:SetChoice(key, label, font)
         self.key = key
+        self.label.ssOwnType = font ~= nil      -- a font's name stands in that font
+        self.label.ssType = nil
         if font then
             pcall(self.label.SetFont, self.label, font, 14, "")
         else
@@ -481,31 +504,133 @@ function UIK.Dropdown(parent, width, getItems, onSelect)
 end
 
 -- --------------------------------------------------------------------------
--- Shared rows: the theme buttons, the reading font with its preview
+-- Shared rows: the menu themes, the bar's theme, the reading font with its preview
 -- --------------------------------------------------------------------------
 
--- Buttons for the three themes; the chosen one lit. Returns a frame that is `width` wide.
-function UIK.ThemeButtons(parent, width)
-    local row = CreateFrame("Frame", nil, parent)
-    local each = math.floor((width - 8) / 3)
-    row:SetSize(width, 26)
-    local buttons = {}
+-- A small window in a theme's own skin, as the menu would look in it: title, page list, words and buttons.
+local MINI = 0.2
+local function MiniWindow(parent, theme, width, height)
+    local mini = CreateFrame("Frame", nil, parent)
+    mini:SetScale(MINI)
+    mini:SetSize(width / MINI, height / MINI)
+    mini:SetPoint("CENTER")
+    mini:SetFrameLevel(parent:GetFrameLevel() + 3)
+    addon.MenuSkin(mini, theme)
+    local ui = theme.ui
+    local W, H = width / MINI, height / MINI
+    local function Bar(x, y, w, h, c, a)
+        local t = mini:CreateTexture(nil, "ARTWORK")
+        t:SetPoint("TOPLEFT", mini, "TOPLEFT", x, -y)
+        t:SetSize(w, h)
+        t:SetColorTexture(c[1], c[2], c[3], a or c[4] or 1)
+    end
+    local ink = ui.bar or ui.title
+    Bar(22, 8, 150, 16, ink)
+    for i = 0, 4 do
+        if i == 1 then Bar(18, 62 + i * 46, W * 0.26, 34, ui.button.selected) end
+        Bar(32, 72 + i * 46, W * (0.12 + 0.03 * (i % 3)), 13, i == 1 and ui.button.textSel or ui.text)
+    end
+    local x = W * 0.26 + 52
+    Bar(x, 64, W * 0.3, 20, ui.title)
+    for i = 0, 2 do Bar(x, 108 + i * 30, W - x - 40 - i * 34, 11, ui.text, 0.75) end
+    Bar(x, H - 84, W * 0.22, 40, ui.button.bg)
+    Bar(x + 24, H - 70, W * 0.22 - 48, 12, ui.button.text)
+    Bar(x + W * 0.22 + 18, H - 84, W * 0.22, 40, ui.button.selected)
+    Bar(x + W * 0.22 + 42, H - 70, W * 0.22 - 48, 12, ui.button.textSel)
+    return mini
+end
+
+-- Every menu theme of a group ("game" or "own") as a small window with its name; a click wears it at once.
+function UIK.ThemeGrid(parent, width, group)
+    local COLS, GAP = 5, 10
+    local w = math.floor((width - (COLS - 1) * GAP) / COLS)
+    local h = math.floor(w * 0.7)
+    local step = h + 34
+    local grid = CreateFrame("Frame", nil, parent)
+    local tiles = {}
     local function Paint()
-        local chosen = addon.Theme().key
-        for _, button in ipairs(buttons) do
-            button:SetSelected(button.key == chosen)
+        local ui = UI()
+        for _, tile in ipairs(tiles) do
+            local on = tile.theme == addon.MenuTheme()
+            local c = on and ui.accent or ui.text
+            tile.name:SetTextColor(c[1], c[2], c[3])
+            addon.ThemeShadow(tile.name)
+            addon.MenuType(tile.name)
+            tile.ring:SetColor(ui.accent[1], ui.accent[2], ui.accent[3], on and 1 or tile.over and 0.5 or 0)
+            tile.ring2:SetColor(ui.accent[1], ui.accent[2], ui.accent[3], on and 1 or 0)
         end
     end
-    for i, key in ipairs(addon.ThemeOrder or {}) do
-        local button = UIK.Button(row, addon.Themes[key].label, each, 26, function() addon.SetTheme(key); Paint() end)
-        button:SetPoint("LEFT", row, "LEFT", (i - 1) * (each + 4), 0)
-        button.key = key
-        buttons[#buttons + 1] = button
+    for _, theme in ipairs(addon.MenuThemes) do
+        if theme.group == group then
+            local i = #tiles
+            local tile = CreateFrame("Button", nil, grid)
+            tile:SetSize(w, h + 20)
+            tile:SetPoint("TOPLEFT", grid, "TOPLEFT", (i % COLS) * (w + GAP), -math.floor(i / COLS) * step)
+            tile.theme = theme
+            tile.pane = CreateFrame("Frame", nil, tile)
+            tile.pane:SetPoint("TOPLEFT")
+            tile.pane:SetSize(w, h)
+            tile.ring = MakeBorder(tile.pane, "OVERLAY")
+            local outer = CreateFrame("Frame", nil, tile)
+            outer:SetPoint("TOPLEFT", tile.pane, "TOPLEFT", -1, 1)
+            outer:SetPoint("BOTTOMRIGHT", tile.pane, "BOTTOMRIGHT", 1, -1)
+            tile.ring2 = MakeBorder(outer, "OVERLAY")
+            tile.name = Own(tile:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
+            tile.name:SetPoint("TOP", tile.pane, "BOTTOM", 0, -4)
+            tile.name:SetText(theme.label)
+            tile:SetScript("OnClick", function() addon.SetMenuTheme(theme.key) end)
+            tile:SetScript("OnEnter", function(self)
+                self.over = true
+                Paint()
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(theme.label, 1, 0.82, 0)
+                GameTooltip:AddLine(theme.about, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            tile:SetScript("OnLeave", function(self) self.over = false; Paint(); GameTooltip:Hide() end)
+            tiles[#tiles + 1] = tile
+        end
     end
-    row:SetScript("OnShow", Paint)
-    addon.ThemeRegister(Paint)
-    Paint()
-    return row
+    grid.height = math.ceil(#tiles / COLS) * step
+    grid:SetSize(width, grid.height)
+    -- The small windows are made the first time the page is looked at, not when the settings open.
+    grid:SetScript("OnShow", function()
+        for _, tile in ipairs(tiles) do
+            if not tile.mini then tile.mini = MiniWindow(tile.pane, tile.theme, w - 10, h - 10) end
+        end
+        Paint()
+    end)
+    if grid:IsVisible() then grid:GetScript("OnShow")(grid) end
+    Track(grid, Paint)
+    return grid
+end
+
+-- The theme of the plain speech bars and the subtitles: the menu's, or one of its own.
+function UIK.BarThemeDropdown(parent, width)
+    local function Items()
+        local items = { { key = "menu", label = "Same as the settings window" } }
+        for _, theme in ipairs(addon.MenuThemes) do
+            items[#items + 1] = { key = theme.key, label = theme.label, tip = theme.about }
+        end
+        return items
+    end
+    local drop
+    local function Show()
+        local key = SpeakStone_MainDB.uiTheme
+        if addon.ThemeFollowsDialogueUI() then
+            drop:SetChoice(nil, "Dialogue UI's")
+        elseif key == "menu" then
+            drop:SetChoice("menu", "Same as the settings window")
+        else
+            local theme = addon.Theme()
+            drop:SetChoice(theme.key, theme.label)
+        end
+    end
+    drop = UIK.Dropdown(parent, width, Items, function(key) addon.SetTheme(key); Show() end)
+    drop:HookScript("OnShow", Show)
+    addon.ThemeRegister(Show)
+    Show()
+    return drop
 end
 
 -- A drop-down of the reading fonts, each row drawn in its own letters. Changing it tells the addon.
@@ -547,6 +672,7 @@ function UIK.FontPreview(parent, width, height)
     box.bg:SetAllPoints()
     box.border = MakeBorder(box)
     box.text = Own(box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
+    box.text.ssOwnType = true
     box.text:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -8)
     box.text:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -12, 8)
     box.text:SetJustifyH("LEFT")
@@ -626,6 +752,7 @@ function UIK.WordPreview(parent, width, height, style)
     box.name = Own(box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"))
     box.name:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -6)
     box.text = Own(box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
+    box.text.ssOwnType, box.name.ssOwnType = true, true
     box.text:SetPoint("TOPLEFT", box.name, "BOTTOMLEFT", 0, -3)
     box.text:SetPoint("RIGHT", box, "RIGHT", -10, 0)
     box.text:SetJustifyH("LEFT")

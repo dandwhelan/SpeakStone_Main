@@ -45,6 +45,7 @@ ServiceGossip.lua
 CaptureExport.lua
 SpokenBridge.lua
 Theme.lua
+MenuThemes.lua
 Fonts.lua
 Inflate.lua
 UIKit.lua

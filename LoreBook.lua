@@ -43,7 +43,7 @@ local rows, flat, offset = {}, {}, 0
 local dirty = true
 local counts                 -- { found, total } over every story; nil: count again
 
-local function UI() return addon.Theme().ui end
+local function UI() return addon.MenuTheme().ui end
 local function DB() return SpeakStone_MainDB or {} end
 local function ShowAll() return DB().loreShowUndiscovered == true end
 local function Found(e) return addon.LoreIsFound and addon.LoreIsFound(e) end
@@ -354,7 +354,7 @@ local function PaintPage()
     local story = panel.story
     -- On a light theme (Parchment) the window is paper already: the page lies on the same ground as the list and a
     -- quest's page (owner 2026-12-08, of the book page: the pale box "seems weird"). A dark theme keeps the lit page.
-    local light = addon.ThemeIsLight ~= nil and addon.ThemeIsLight() == true
+    local light = addon.MenuTheme().light
     if light then
         local ui = UI()
         local inset, rim = ui.inset or ui.panel, ui.edge

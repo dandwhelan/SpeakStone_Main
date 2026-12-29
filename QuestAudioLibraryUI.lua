@@ -860,7 +860,7 @@ local SEARCH_HINTS = {
 local function BuildUI()
     local frame = addon.UIK.Window("SpeakStoneAudioLibraryUI", WINDOW_W, WINDOW_H, "SpeakStone Journal")
     tinsert(UISpecialFrames, "SpeakStoneAudioLibraryUI")
-    local function Colours() return addon.Theme().ui end
+    local function Colours() return addon.MenuTheme().ui end
 
     -- Sections: the Journal's rail (Journal.lua), a column inside the window's left edge, picks them. The buttons across
     -- the top are kept, hidden, as the fallback when the rail is not there (a harness, an old Journal.lua).
@@ -1206,8 +1206,8 @@ local function BuildUI()
         local rows, have, total, clips = addon.GuidePackRows(installed)
         packsView.bg:SetColorTexture(ui.inset[1], ui.inset[2], ui.inset[3], ui.inset[4])
         packsView.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 0.6)
-        local good = addon.Theme().light and "|cff1b6b2a" or "|cff4fd16f"
-        local bad = addon.Theme().light and "|cffa02b20" or "|cffff6b5e"
+        local good = addon.MenuTheme().light and "|cff1b6b2a" or "|cff4fd16f"
+        local bad = addon.MenuTheme().light and "|cffa02b20" or "|cffff6b5e"
         packsView.summary:SetText(string.format("%d of %d voice packs installed  \194\183  %s clips",
             have, total, Thousands(clips)))
         packsView.summary:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
@@ -1301,7 +1301,7 @@ local function BuildUI()
         local litKey = index .. (span and (":" .. span[1]) or "")
         if target.lastIndex ~= litKey then
             target.lastIndex = litKey
-            local light = target.light or addon.ThemeIsLight()
+            local light = target.light or addon.MenuTheme().light
             target.fs:SetText(Lit(target.plain, target.tokens, target.spoken, index,
                 addon.HighlightCode(light), span, addon.FadeCode and addon.FadeCode(light)))
             -- Long text: keep the place in view.
@@ -1392,6 +1392,7 @@ local function BuildUI()
         end)
         button:SetPoint("TOPLEFT", qv, "TOPLEFT", 20 + (i - 1) * 112, -132)
         local path = button.label:GetFont()
+        button.label.ssOwnType = true
         button.label:SetFont(path, 30, "OUTLINE")
         button.glyph = part[2]
         button.kind = part[1]
@@ -1958,7 +1959,7 @@ local function BuildUI()
     function frame:RefreshBook()
         if not view.book then return end
         local book, idx = view.book, view.index
-        local light = addon.ThemeIsLight ~= nil and addon.ThemeIsLight() == true
+        local light = addon.MenuTheme().light
         parchment:SetShown(not light)
         edge:SetShown(not light)
         local name = BookName(book.base)
@@ -2557,7 +2558,7 @@ local function BuildUI()
                     button.length:SetShown(has and true or false)
                     if has then
                         local playing = activePlayingQuestID == entry.id and activePlayingType == button.kind
-                        button:SetText((playing and "|cff00ff00" or addon.Theme().titleCode) .. button.glyph .. "|r")
+                        button:SetText((playing and "|cff00ff00" or addon.MenuTheme().titleCode) .. button.glyph .. "|r")
                         Ink(button.caption, ui.text)
                         local len = self:GetAudioDuration(entry.id, button.kind)
                         button.length:SetText(len and string.format("%.1fs", len) or "")

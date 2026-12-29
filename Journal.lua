@@ -32,7 +32,7 @@ end
 
 local function Paint()
     if not rail then return end
-    local ui = addon.Theme().ui
+    local ui = addon.MenuTheme().ui
     local inset, line = ui.inset or ui.panel, ui.divider or ui.edge
     rail.bg:SetColorTexture(inset[1], inset[2], inset[3], (inset[4] or 1) * 0.6)
     rail.line:SetColorTexture(line[1], line[2], line[3], line[4] or 1)

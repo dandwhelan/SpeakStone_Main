@@ -318,14 +318,14 @@ function addon.ShowWhatsNew()
 
     local lines = {}
     for _, entry in ipairs(WHATS_NEW) do
-        lines[#lines + 1] = addon.Theme().titleCode .. entry[1] .. "|r  " .. addon.Theme().dimCode .. entry[2] .. "|r"
+        lines[#lines + 1] = addon.MenuTheme().titleCode .. entry[1] .. "|r  " .. addon.MenuTheme().dimCode .. entry[2] .. "|r"
         for _, item in ipairs(entry[3]) do
             lines[#lines + 1] = "  - " .. item
         end
         lines[#lines + 1] = " "
     end
-    lines[#lines + 1] = addon.Theme().dimCode .. "WoW Forever quest data: Data from ForeverDB.net (https://foreverdb.net).|r"
-    lines[#lines + 1] = addon.Theme().dimCode .. "Unofficial; not affiliated with Blizzard Entertainment.|r"
+    lines[#lines + 1] = addon.MenuTheme().dimCode .. "WoW Forever quest data: Data from ForeverDB.net (https://foreverdb.net).|r"
+    lines[#lines + 1] = addon.MenuTheme().dimCode .. "Unofficial; not affiliated with Blizzard Entertainment.|r"
     local text = content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     text:SetPoint("TOPLEFT", 4, -4)
     text:SetWidth(430)
@@ -914,15 +914,34 @@ local function BuildLookPage(kit)
 
     local p = NewPage()
     local rTitle = MakePageTitle(p)
-    local hTheme = MakeHeader(p, "Theme")
+    -- Every theme as a small window (owner, 2026-12-29: "all sorts of different options").
+    local hTheme = MakeHeader(p, "Menu theme: from the game",
+        "How SpeakStone's own windows look: these settings, the Journal and the setup. Click one to wear it.")
+    local rGame = UIK.ThemeGrid(p, CONTENT_WIDTH - 4, "game")
+    local hOwn = MakeHeader(p, "Menu theme: something different")
+    local rOwn = UIK.ThemeGrid(p, CONTENT_WIDTH - 4, "own")
+    for _, grid in ipairs({ { rGame, "game" }, { rOwn, "own" } }) do
+        local words = { "dark light colour skin style background" }
+        for _, theme in ipairs(addon.MenuThemes) do
+            if theme.group == grid[2] then words[#words + 1] = theme.label .. " " .. theme.about end
+        end
+        Index(grid[1], "Menu theme", table.concat(words, " "))
+    end
+    local hBar = MakeHeader(p, "Speech bar and subtitles")
     local rTheme = CreateFrame("Frame", nil, p)
     rTheme:SetSize(CONTENT_WIDTH, 32)
-    local themeRow = UIK.ThemeButtons(rTheme, 420)
-    themeRow:SetPoint("TOPLEFT", rTheme, "TOPLEFT", 2, 0)
-    Index(rTheme, "Theme", "parchment stone midnight dark light colour")
+    local themeLabel = rTheme:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    themeLabel:SetPoint("LEFT", rTheme, "LEFT", 2, 0)
+    themeLabel:SetText("Their theme")
+    local themeDrop = UIK.BarThemeDropdown(rTheme, 230)
+    themeDrop:SetPoint("LEFT", rTheme, "LEFT", LABEL_X, 0)
+    local themeNote = rTheme:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    themeNote:SetPoint("LEFT", themeDrop, "RIGHT", 10, 0)
+    themeNote:SetText("For the Small, Large and Floating bar.")
+    Index(rTheme, "Speech bar and subtitles theme", "parchment stone midnight dark light colour")
     rTheme.height = 34
     local rThemeChecks = MakeCheckPair(p,
-        { option = "followDialogueUITheme", label = "Match Dialogue UI's theme", tooltip = "Follows Dialogue UI's Brown or Dark theme.",
+        { option = "followDialogueUITheme", label = "Match Dialogue UI's theme", tooltip = "The speech bar and subtitles follow Dialogue UI's Brown or Dark theme. The menu keeps its own.",
           onChange = function() if addon.ThemeFollowChanged then addon.ThemeFollowChanged() end end },
         { option = "fadeOtherParagraphs", label = "Dim text not being read", tooltip = "Paragraphs not being read are drawn fainter, so your eye stays on the spoken line." })
 
@@ -949,7 +968,7 @@ local function BuildLookPage(kit)
     rHighlight.height = 30
     local rTextNote = MakeNote(p, "Subtitle size and colours are on the On screen page, under Subtitles.")
 
-    FinishPage({ rTitle, hTheme, rTheme, rThemeChecks, 12, hText, rFont, rHighlight, 6, rTextNote })
+    FinishPage({ rTitle, hTheme, 2, rGame, hOwn, 2, rOwn, hBar, rTheme, rThemeChecks, 12, hText, rFont, rHighlight, 6, rTextNote })
 end
 
 -- The game's volume sliders the voices can follow: its name in the game's options, and its on/off switch.
@@ -1438,6 +1457,7 @@ function SpeakStone:CreateWindow()
 
     -- Where you are: "SpeakStone  >  Reading".
     local crumb = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    crumb.ssBar = "sub"
     crumb:SetPoint("LEFT", frame.TitleText, "RIGHT", 10, 0)
 
     local version = C_AddOns and C_AddOns.GetAddOnMetadata
@@ -1445,6 +1465,7 @@ function SpeakStone:CreateWindow()
     local versionText
     if version then
         versionText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        versionText.ssBar = "sub"
         versionText:SetPoint("RIGHT", frame.close, "LEFT", -8, 0)
         versionText:SetText("v" .. version)
     end
@@ -1475,6 +1496,8 @@ function SpeakStone:CreateWindow()
         b.label:ClearAllPoints()
         b.label:SetPoint("LEFT", b, "LEFT", 12, 0)
         b.label:SetJustifyH("LEFT")
+        b.quiet = true
+        b.Paint()
         b:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -74 - (i - 1) * 26)
         AttachTooltip(b, page.title, page.blurb)
         navButtons[i] = b
@@ -1485,7 +1508,7 @@ function SpeakStone:CreateWindow()
     sideLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 12 + SIDEBAR_WIDTH + 8, -42)
     sideLine:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12 + SIDEBAR_WIDTH + 8, 30)
     local function PaintSideLine()
-        local c = addon.Theme().ui.divider
+        local c = addon.MenuTheme().ui.divider
         sideLine:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
     end
     addon.ThemeRegister(PaintSideLine)
@@ -1841,7 +1864,7 @@ function SpeakStone:CreateWindow()
         card.text:SetJustifyH("LEFT")
         card.text:SetJustifyV("TOP")
         function card:Paint()
-            local ui = addon.Theme().ui
+            local ui = addon.MenuTheme().ui
             local fill = self.ssSelected and ui.select or ui.inset
             self.bg:SetColorTexture(fill[1], fill[2], fill[3], fill[4] or 1)
             local edge = self.ssSelected and ui.accent or ui.divider
@@ -2032,7 +2055,7 @@ function SpeakStone:CreateWindow()
             row.ssFlash = row:CreateTexture(nil, "BACKGROUND")
             row.ssFlash:SetAllPoints()
         end
-        local a = addon.Theme().ui.accent
+        local a = addon.MenuTheme().ui.accent
         row.ssFlash:SetColorTexture(a[1], a[2], a[3], 0.28)
         row.ssFlash:SetAlpha(1)
         row.ssFlash:Show()
@@ -2077,7 +2100,7 @@ function SpeakStone:CreateWindow()
                 row.where:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -3)
                 results.rows[i] = row
             end
-            local hover = addon.Theme().ui.hover
+            local hover = addon.MenuTheme().ui.hover
             row.hl:SetColorTexture(hover[1], hover[2], hover[3], hover[4] or 0.1)
             row.label:SetText(entry.label)
             row.where:SetText(PAGES[entry.page].title .. (entry.section and ("  >  " .. entry.section) or ""))
@@ -2220,7 +2243,11 @@ function SpeakStone:CreateWindow()
     end
 
     addon.RefreshSettingsStatus = RefreshDashboard
-    addon.ThemeRegister(function() if frame:IsShown() then RefreshDashboard() end end)
+    addon.ThemeRegister(function()
+        if not frame:IsShown() then return end
+        RefreshDashboard()
+        RelayoutActive()        -- a theme's typeface can make a note taller
+    end)
 
     -- Gamepad: LB / RB move between pages, the D-pad between controls.
     if addon.GamepadNav then

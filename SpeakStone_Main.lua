@@ -396,8 +396,11 @@ local defaultSettings = {
     -- Subtitles: the line in a small bar over the world, words typed out as the
     -- voice reaches them, the word being read in gold (Subtitles.lua). Off by
     -- default; when on, the speech frame stays away.
-    -- The look of SpeakStone's own windows: "parchment", "stone" or "midnight" (Theme.lua).
+    -- The look of the speech bar's plain looks and the subtitles: "stone", "parchment", ... (Theme.lua).
     uiTheme = "stone",
+    -- The look of the windows: the settings, the Journal, the setup (MenuThemes.lua; owner, 2026-12-29: "make the
+    -- parchment the default"). uiTheme above is the speech bar's and the subtitles'; "menu" there follows this one.
+    menuTheme = "parchment",
     showSubtitles = false,
     -- Zone lore: a banner once per zone on entering it (ZoneLore.lua). Off by default; the Lore tab works either way.
     zoneLoreBanner = false,

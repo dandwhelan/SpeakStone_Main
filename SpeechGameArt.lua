@@ -302,14 +302,11 @@ end
 -- The frames
 -- --------------------------------------------------------------------------
 
--- A warboard or story choice's frame: its corner and strip pictures share one size and one naming.
-local function Strips(name, edge)
-    if edge then
-        return { top = "_" .. name .. "-EdgeTop", bottom = "_" .. name .. "-EdgeBottom",
-            left = "!" .. name .. "-EdgeLeft", right = "!" .. name .. "-EdgeRight" }
-    end
-    return { top = "_" .. name .. "-TileTop", bottom = "_" .. name .. "-TileBottom",
-        left = "!" .. name .. "-TileLeft", right = "!" .. name .. "-TileRight" }
+-- A frame's strips: its corner and strip pictures share one size and one naming. (The game still lists older names for
+-- the warboards', "UI-Frame-Horde-Corner" and "-TileTop", but has no picture under them.)
+local function Strips(name)
+    return { top = "_" .. name .. "-EdgeTop", bottom = "_" .. name .. "-EdgeBottom",
+        left = "!" .. name .. "-EdgeLeft", right = "!" .. name .. "-EdgeRight" }
 end
 
 local function Corners(name)
@@ -332,8 +329,8 @@ end
 
 local function Warboard(name, ring)
     local ui = "UI-Frame-" .. name
-    return { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 7, 9, 7, 7 }, corner = ui .. "-Corner", size = 166,
-        edge = Strips(ui), thick = 30, page = Paper(ui), plate = TitlePlate(ui), ring = ring }
+    return { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 7, 9, 7, 7 }, corner = name .. "-NineSlice-Corner", size = 166,
+        edge = Strips(name .. "-NineSlice"), thick = 30, page = Paper(ui), plate = TitlePlate(ui), ring = ring }
 end
 
 local WOOD = Warboard("Neutral", "brass")
@@ -347,13 +344,12 @@ local function FactionSet()
 end
 
 local ISLES = { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 7, 9, 7, 7 }, corner = Corners("Dragonflight-NineSlice"),
-    size = 166, edge = { top = "_Dragonflight-NineSlice-EdgeTop", bottom = "_Dragonflight-NineSlice-EdgeBottom",
-        left = "!UI-Frame-Dragonflight-TileLeft", right = "!UI-Frame-Dragonflight-TileRight" }, thick = 30,
+    size = 166, edge = Strips("Dragonflight-NineSlice"), thick = 30,
     page = Paper("UI-Frame-Dragonflight"), plate = TitlePlate("UI-Frame-Dragonflight"), ring = "silver" }
 
 local GROVE = { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 7, 9, 7, 7 }, corner = Corners("NightFae-NineSlice"),
-    size = 166, edge = Strips("NightFae-NineSlice", true), thick = 30,
-    page = { crop = "NightFae-NineSlice-Center", w = 256, h = 256, mid = true, plain = { 0.09, 0.1, 0.18, 1 } },
+    size = 166, edge = Strips("NightFae-NineSlice"), thick = 30,
+    page = { crop = "UI-Frame-NightFae-BackgroundTile", w = 256, h = 256, mid = true, plain = { 0.09, 0.1, 0.18, 1 } },
     plate = TitlePlate("UI-Frame-NightFae", 40), ring = "silver" }
 
 local MIDNIGHT = { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 4, 6, 4, 4 }, whole = "UI-Frame-Midnight-Border",
@@ -366,8 +362,7 @@ local EARTHEN = { scale = 0.5, out = { 3, 1, 3, 3 }, inset = { 4, 6, 4, 4 }, who
 
 local DIAMOND = "UI-Frame-DiamondMetal"
 local METAL_DARK = { scale = 0.5, out = { 13, 9, 13, 13 }, inset = { 3, 5, 3, 3 }, corner = Corners(DIAMOND),
-    size = 128, edge = { top = "_" .. DIAMOND .. "-EdgeTop", bottom = "_" .. DIAMOND .. "-EdgeBottom",
-        left = "!" .. DIAMOND .. "-EdgeLeft", right = "!" .. DIAMOND .. "-EdgeRight" }, thick = 128,
+    size = 128, edge = Strips(DIAMOND), thick = 128,
     page = { tile = "Interface\\FrameGeneral\\UI-Background-Rock", size = 512, tint = { 0.75, 0.75, 0.75 } },
     plate = { art = { DIAMOND .. "-Header-CornerLeft", "_" .. DIAMOND .. "-Header-Tile",
         DIAMOND .. "-Header-CornerRight" }, w = 128, h = 156, scale = 0.27, left = 38, right = 40, y = 12 },
@@ -391,14 +386,8 @@ local QUEST_EDGES = {
     { "!" .. METAL .. "EdgeRight", "TOPRIGHT", "BOTTOMRIGHT", "BOTTOMRIGHT", "TOPRIGHT", w = 75 },
 }
 
-local function BuildWindow(frame)
+local function Metal(art)
     local corner = {}
-    local set = { inset = QUEST.inset, page = QUEST.page, scale = 1, out = { 0, 0, 0, 0 }, size = 1 }
-    function set.Face(_, face)
-        local name = face and "UI-Frame-PortraitMetal-CornerTopLeft" or METAL .. "CornerTopLeft"
-        if Atlas(name) then corner.TOPLEFT:SetAtlas(name) end
-    end
-    local art = BuildSet(set)(frame)
     -- The metal's pieces, each half the size of its picture.
     for _, c in ipairs(QUEST_CORNERS) do
         local t = art:CreateTexture(nil, "BORDER", nil, 1)
@@ -418,7 +407,39 @@ local function BuildWindow(frame)
         t:SetPoint(e[2], corner[e[2]], e[3])
         t:SetPoint(e[4], corner[e[4]], e[5])
     end
+    return corner
+end
+
+local function BuildWindow(frame)
+    local corner
+    local set = { inset = QUEST.inset, page = QUEST.page, scale = 1, out = { 0, 0, 0, 0 }, size = 1 }
+    function set.Face(_, face)
+        local name = face and "UI-Frame-PortraitMetal-CornerTopLeft" or METAL .. "CornerTopLeft"
+        if Atlas(name) then corner.TOPLEFT:SetAtlas(name) end
+    end
+    local art = BuildSet(set)(frame)
+    corner = Metal(art)
     return art
+end
+
+-- A frame round one of SpeakStone's own windows (MenuThemes.lua): the metal window's, half as big again so its title bar
+-- is as tall as theirs, or the border of one of the sets above, further out than on the bar. Returns what lays it out.
+local WINDOW_METAL = 1.5
+function addon.GameFrame(art, name)
+    local box = CreateFrame("Frame", nil, art)
+    box:SetFrameLevel(art:GetFrameLevel())
+    box:SetAllPoints()
+    if name == "metal" then
+        box:SetScale(WINDOW_METAL)
+        Metal(box)
+        return function() end
+    end
+    local sets = { steel = METAL_DARK, neutral = WOOD, dragon = ISLES, fae = GROVE, midnight = MIDNIGHT, earthen = EARTHEN,
+        horde = Warboard("Horde"), alliance = Warboard("Alliance") }
+    local set = setmetatable({}, { __index = sets[name] })
+    local out = name == "steel" and 18 or set.whole and 11 or type(set.corner) == "table" and 13 or 9
+    set.out = { out, out - 1, out, out }
+    return Border(box, set)
 end
 
 -- --------------------------------------------------------------------------

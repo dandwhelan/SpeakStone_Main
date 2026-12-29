@@ -136,9 +136,9 @@ local function PaintBanner()
     banner.title:SetTextColor(ui.title[1], ui.title[2], ui.title[3])
     banner.text:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
     if addon.ThemeShadow then
-        addon.ThemeShadow(banner.kicker)
-        addon.ThemeShadow(banner.title)
-        addon.ThemeShadow(banner.text)
+        addon.ThemeShadow(banner.kicker, addon.Theme())
+        addon.ThemeShadow(banner.title, addon.Theme())
+        addon.ThemeShadow(banner.text, addon.Theme())
     end
 end
 

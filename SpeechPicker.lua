@@ -125,6 +125,8 @@ function UIK.LookPicker(parent, width, window, left, onPick)
                 row.label:ClearAllPoints()
                 row.label:SetPoint("LEFT", row, "LEFT", 8, 0)
                 row.noPressShift = true
+                row.quiet = true
+                row.Paint()
                 row.key = look.key
                 row:HookScript("OnEnter", function() over = look.key; ShowChoice(); Follow() end)
                 row:HookScript("OnLeave", function()
@@ -180,7 +182,7 @@ function UIK.LookPicker(parent, width, window, left, onPick)
         panel.kinds:SetText("See it with another kind of line:")
 
         local function Paint()
-            local ui = addon.Theme().ui
+            local ui = addon.MenuTheme().ui
             panel.bg:SetColorTexture(ui.panel[1], ui.panel[2], ui.panel[3], 1)
             panel.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 1)
             stage.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 1)

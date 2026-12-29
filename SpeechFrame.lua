@@ -1708,10 +1708,10 @@ function addon.SpeechFramePaint()
         frame.narrFont:SetShadowColor(0, 0, 0, theme.light and 0 or 1)
         frame.narrFont:SetShadowOffset(theme.light and 0 or 1, theme.light and 0 or -1)
     end
-    addon.ThemeShadow(frame.name)
-    addon.ThemeShadow(frame.subtitle)
+    addon.ThemeShadow(frame.name, addon.Theme())
+    addon.ThemeShadow(frame.subtitle, addon.Theme())
     frame.subtitle:SetTextColor(unpack(theme.sub))
-    addon.ThemeShadow(frame.controls.time)
+    addon.ThemeShadow(frame.controls.time, addon.Theme())
     frame.controls.time:SetTextColor(unpack(theme.sub))
     frame.progress:SetStatusBarColor(theme.accent[1], theme.accent[2], theme.accent[3], 0.9)
     frame.track:SetColorTexture(unpack(theme.track))
@@ -3339,10 +3339,7 @@ function OpenMenu(owner)
                 function() PickSize(size.key) end)
         end
         local themes = root:CreateButton("Theme")
-        for _, key in ipairs(addon.ThemeOrder) do
-            themes:CreateRadio(addon.Themes[key].label, function() return addon.Theme().key == key end,
-                function() addon.SetTheme(key) end)
-        end
+        addon.ThemeRadios(themes)
         local textMenu = root:CreateButton("Text size" .. tvTag)
         for _, size in ipairs(TEXT_SIZES) do
             textMenu:CreateRadio(size.label,

@@ -272,7 +272,7 @@ local ROW_H, HEAD_H, DIV_H = 22, 20, 9
 
 local function PaintPopup()
     if not popup then return end
-    local ui = addon.Theme().ui
+    local ui = addon.MenuTheme().ui
     popup.bg:SetColorTexture(ui.box.bg[1], ui.box.bg[2], ui.box.bg[3], 0.98)
     popup.border:SetColor(ui.edge[1], ui.edge[2], ui.edge[3], 1)
 end
@@ -336,7 +336,7 @@ local function PopupRow(i)
 end
 
 local function FillPopup()
-    local ui = addon.Theme().ui
+    local ui = addon.MenuTheme().ui
     local items = type(popup.source) == "function" and popup.source() or popup.source or {}
     local opts = popup.opts or {}
     popup.title:SetText(opts.title or "")
@@ -347,6 +347,9 @@ local function FillPopup()
     popup.subtitle:SetTextColor(ui.dim[1], ui.dim[2], ui.dim[3])
     addon.ThemeShadow(popup.title)
     addon.ThemeShadow(popup.subtitle)
+    -- The theme's typeface goes on before anything is measured.
+    addon.MenuType(popup.title)
+    addon.MenuType(popup.subtitle)
 
     local width = math.max(opts.width or 200, (opts.title and popup.title:GetStringWidth() + 24) or 0)
     local top = 4
@@ -365,6 +368,7 @@ local function FillPopup()
         row:SetPoint("TOPLEFT", popup, "TOPLEFT", 3, -y)
         row:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -3, -y)
         row.check:Hide()
+        addon.MenuType(row.hint)
         row.hint:SetText(item.hint or "")
         row.line:SetShown(item.divider == true)
         row.line:SetColorTexture(ui.divider[1], ui.divider[2], ui.divider[3], ui.divider[4] or 1)
@@ -379,6 +383,7 @@ local function FillPopup()
         elseif item.header then
             row:SetHeight(HEAD_H)
             row.text:SetFontObject("GameFontNormalSmall")
+            addon.MenuType(row.text)
             row.text:SetText(item.header)
             row.text:SetPoint("LEFT", row, "LEFT", 10, -2)
             row.text:SetTextColor(ui.accent[1], ui.accent[2], ui.accent[3])
@@ -388,6 +393,7 @@ local function FillPopup()
             row:SetHeight(ROW_H)
             row:EnableMouse(true)
             row.text:SetFontObject("GameFontHighlight")
+            addon.MenuType(row.text)
             row.text:SetPoint("LEFT", row, "LEFT", 26, 0)
             row.text:SetText(item.label or "")
             local ink = item.disabled and ui.off or ui.text
@@ -635,7 +641,7 @@ function addon.Sentence(parent, width, fontObject)
     end
 
     function s:PaintPiece(p)
-        local ui = addon.Theme().ui
+        local ui = addon.MenuTheme().ui
         if p.tok and p.tok.word then
             local fill = p.over and ui.hover or ui.inset
             p.bg:SetColorTexture(fill[1], fill[2], fill[3], p.over and math.max(fill[4] or 0.2, 0.2) or (fill[4] or 0.6))
@@ -660,6 +666,7 @@ function addon.Sentence(parent, width, fontObject)
             p:Show()
             p.label:ClearAllPoints()
             p.label:SetPoint("LEFT", p, "LEFT", tok.word and PAD or 0, 1)
+            addon.MenuType(p.label)
             p.label:SetText(tok.text)
             p:EnableMouse(tok.word ~= nil)
             local w = math.ceil(p.label:GetStringWidth()) + (tok.word and PAD * 2 or 0)
@@ -682,9 +689,7 @@ function addon.Sentence(parent, width, fontObject)
     end
 
     if addon.ThemeRegister then
-        addon.ThemeRegister(function()
-            for _, p in ipairs(s.pieces) do s:PaintPiece(p) end
-        end)
+        addon.ThemeRegister(function() s:Refresh() end)     -- a theme's typeface has its own widths
     end
     s:SetScript("OnShow", function(self) self:Refresh() end)
     s:Refresh()

@@ -48,7 +48,7 @@ local function EnsureExportFrame()
     -- The edit box draws its own text, which the theme's recolouring does not
     -- reach: white on parchment could not be read.
     local function PaintBox()
-        local ui = addon.Theme().ui
+        local ui = addon.MenuTheme().ui
         well:SetColorTexture(ui.inset[1], ui.inset[2], ui.inset[3], ui.inset[4] or 1)
         editBox:SetTextColor(ui.text[1], ui.text[2], ui.text[3])
         addon.ThemeShadow(editBox)

@@ -1008,10 +1008,7 @@ function OpenMenu(owner)
             function() return db.subtitleHighlight ~= false end,
             function() db.subtitleHighlight = db.subtitleHighlight == false; if current then current.signature = nil end end)
         local themes = root:CreateButton("Theme")
-        for _, key in ipairs(addon.ThemeOrder) do
-            themes:CreateRadio(addon.Themes[key].label, function() return addon.Theme().key == key end,
-                function() addon.SetTheme(key) end)
-        end
+        addon.ThemeRadios(themes)
         root:CreateCheckbox("Lock position",
             function() return db.subtitleLocked end,
             function() db.subtitleLocked = not db.subtitleLocked; ApplyLock() end)
@@ -1304,7 +1301,7 @@ function DrawPreview(kind)
         demo.note:SetTextColor(unpack(theme.sub))
         demo.text:SetTextColor(unpack(theme.text))
         for _, fs in ipairs({ demo.title, demo.note, demo.text }) do
-            addon.ThemeShadow(fs)
+            addon.ThemeShadow(fs, addon.Theme())
         end
     end
     local started, loops = GetTime(), 3
