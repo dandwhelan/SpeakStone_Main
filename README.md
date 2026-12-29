@@ -1,6 +1,11 @@
-# SpeakStone
+# SpeakStone: WoW addon that reads quests aloud
 
-Quest, greeting and book voiceovers for World of Warcraft (retail), with voices similar to the in-game characters.
+**SpeakStone is a free World of Warcraft addon that reads quest text, NPC gossip and books aloud**, in voices similar to
+the in-game characters. Quest voiceover for retail, with voice packs from Classic to Midnight.
+
+**[Download on CurseForge](https://www.curseforge.com/wow/addons/speakstone-main)** ·
+[All voice packs](https://speakstone.beanw.co.uk/addons) ·
+[SpeakStone for WoW Forever](https://github.com/dandwhelan/SpeakStone_Forever_Main)
 
 Unofficial; not affiliated with Blizzard Entertainment.
 
@@ -96,6 +101,26 @@ for characters in SpeakStone. Free, a person listens to every take, and you can 
 The tutorial and the Guide's Voice packs tab list any pack you are missing.
 
 Playing **WoW Forever**? Use [SpeakStone Forever](https://github.com/dandwhelan/SpeakStone_Forever_Main) instead.
+
+## Common questions
+
+**Is there a WoW addon that reads quests aloud?**
+Yes: this one. SpeakStone is a free World of Warcraft addon that reads quest text, NPC gossip and books aloud, in voices
+similar to the in-game characters.
+
+**Which game versions does it work with?**
+Retail, with voice packs for every expansion from Classic to Midnight. WoW Forever has
+[its own add-on](https://github.com/dandwhelan/SpeakStone_Forever_Main).
+
+**Does it use my computer's text-to-speech voice?**
+No. The lines ship as audio files in the voice packs, so your system voice is not used and no other program has to run.
+
+**Does it talk over Blizzard's own voice acting?**
+That is your choice. Pick Blizzard first and their voice acting plays where it exists, with SpeakStone filling the rest.
+
+**Does it help with dyslexia or tired eyes?**
+It can. Besides reading aloud it highlights the words as they are spoken, and offers Atkinson Hyperlegible, Lexend,
+Andika and OpenDyslexic fonts.
 
 ## Releases
 

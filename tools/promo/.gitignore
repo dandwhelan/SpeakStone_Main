@@ -1,0 +1,6 @@
+assets/
+frames_*/
+out/
+scenes.js
+*.wav
+__pycache__/
