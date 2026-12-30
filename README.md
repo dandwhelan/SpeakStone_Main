@@ -1,3 +1,5 @@
+<img src="docs/icon.png" alt="SpeakStone icon: a gold exclamation mark and sound bars rising from an open book" width="128">
+
 # SpeakStone: WoW addon that reads quests aloud
 
 **SpeakStone is a free World of Warcraft addon that reads quest text, NPC gossip and books aloud**, in voices similar to
