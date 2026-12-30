@@ -3507,7 +3507,9 @@ end
 
 -- Returns true when a clip was found and started (or scheduled).
 -- `immediate` skips the autoplay delay: used when the next page follows on.
-local function PlayItemAudioDirect(itemLink, page, immediate)
+-- `readBase` is the clip name of the page just read: reading on stays in that book. Several books share a title
+-- ("Decoded Twilight Text"), and by title a one-page book went on with the second page of another.
+local function PlayItemAudioDirect(itemLink, page, immediate, readBase)
     page = page or 1
     local itemID
     if itemLink then
@@ -3541,6 +3543,9 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
             table.insert(baseNames, "item_" .. clean .. "_page" .. page)
             table.insert(baseNames, clean .. "_page" .. page)
         end
+    end
+    if readBase then
+        baseNames = { readBase .. "_page" .. page }
     end
 
     local soundFile, soundPath, duration
@@ -3623,7 +3628,8 @@ local function PlayItemAudioDirect(itemLink, page, immediate)
     if SpeakStone_MainDB.keepReadingBooks ~= false then
         soundData.onFinished = function()
             if bookReading and bookReading.link == itemLink and bookReading.page == page then
-                if not PlayItemAudioDirect(itemLink, page + 1, true) then
+                local book = type(soundFile) == "string" and soundFile:match("^(.-)_page%d+%.") or nil
+                if not PlayItemAudioDirect(itemLink, page + 1, true, book) then
                     bookReading = nil
                     if addon.PlayNextQueued and addon.speechQueue and #addon.speechQueue > 0 then
                         addon.PlayNextQueued()

@@ -169,6 +169,13 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "7.0.1", "2026-12-30", {
+        "Retail: about 780 new voiced lines. Among them 32 books, most from Dalaran's shelves, such as the Journal of Archmage Antonidas and The Fluffy Bunny.",
+        "WoW Forever: over 110 new voiced lines, most of them greetings.",
+        "About 200 retail and 175 WoW Forever greetings played the words of another line. They now play their own, or stay silent until they have a voice.",
+        "A book of one page no longer goes on with a page from another book of the same title.",
+        "WoW Forever: about 300 quest lines in the Journal show their words again.",
+        "SpeakStone has a new icon. Update your voice packs together with this add-on." } },
     { "7.0.0", "2026-12-29", {
         "Fifteen new looks for the speech bar, from a parchment scroll to the game's own wood, metal and stone. New players start on Keystone; yours stays until you pick another. In /ss > Speech bar.",
         "Zone stories, dungeon bosses and delves come on a card made for the look you picked.",

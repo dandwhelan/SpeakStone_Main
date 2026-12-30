@@ -1,5 +1,30 @@
 # Changelog
 
+## 7.0.1 (2026-12-30)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### New voices (in the voice packs)
+
+- Retail: about 780 new lines. Among them 32 books, most from Dalaran's shelves, such as the Journal of Archmage Antonidas, The Fluffy Bunny and The Worst Mage in Dalaran.
+- Retail: about 500 new greetings, and quest lines from Outland to Midnight, with Wind Trader Zhareem's daily quests in Shattrath.
+- WoW Forever: over 110 new lines, most of them greetings.
+- About 60 lines recorded again, most of them because they laughed or stumbled over their words.
+
+### Fixed
+
+- About 200 retail greetings and 175 WoW Forever greetings played the words of another line. They now play their own words, or stay silent until they have a voice.
+- Retail: over 80 greetings that had a voice but stayed silent now play.
+- A book of one page no longer goes on with a page from another book of the same title.
+- WoW Forever: the Journal showed only "Completion" or "Description" for about 300 quest lines. It shows their words again.
+- The Journal now has the words of over 300 retail and 700 WoW Forever quest lines that had a voice but no text.
+
+### Also in this version
+
+- A new icon: a quest mark and sound bars rising from an open book.
+
+Update the base add-on together with your voice packs.
+
 ## 7.0.0 (2026-12-29)
 
 **Interface Leveling Up Patch**
