@@ -1,132 +1,134 @@
-<img src="docs/icon.png" alt="SpeakStone icon: a gold exclamation mark and sound bars rising from an open book" width="128">
+# SpeakStone: WoW quest voiceover addon that reads quests aloud
 
-# SpeakStone: WoW addon that reads quests aloud
+![SpeakStone: a quest line on the speech bar, with the words lit as they are spoken](docs/images/github_hero_1920x1080.jpg)
 
-**SpeakStone is a free World of Warcraft addon that reads quest text, NPC gossip and books aloud**, in voices similar to
-the in-game characters. Quest voiceover for retail, with voice packs from Classic to Midnight.
+**SpeakStone is a free quest voiceover addon for World of Warcraft (retail).** It reads quest text, NPC gossip, books and zone lore aloud, in voices similar to the in-game characters, and lights up each word as it is spoken.
 
-**[Download on CurseForge](https://www.curseforge.com/wow/addons/speakstone-main)** ·
-[All voice packs](https://speakstone.beanw.co.uk/addons) ·
-[SpeakStone for WoW Forever](https://github.com/dandwhelan/SpeakStone_Forever_Main)
+**[Download on CurseForge](https://www.curseforge.com/wow/addons/speakstone-retail)** · [All voice packs](https://speakstone.beanw.co.uk/addons) · [SpeakStone for WoW Forever](https://github.com/dandwhelan/SpeakStone_Forever_Main) · [Changelog](CHANGELOG.md)
 
 Unofficial; not affiliated with Blizzard Entertainment.
 
-Website: https://speakstone.beanw.co.uk
+## What you will hear
 
-## What it does
+| Quest lines | NPC greetings | Book pages | Lore stories |
+|:-:|:-:|:-:|:-:|
+| 72,000+ | 19,000+ | 3,000+ | 7,700+ |
 
-SpeakStone reads World of Warcraft out loud. Open a quest, talk to an NPC or read a book, and you hear it in a voice
-similar to the in-game character who says it, not one generic narrator. The same NPC keeps the same voice in their
-quests, their greetings and their books.
-
-![Welcome tutorial](docs/screenshots/01_welcome_tutorial.png)
-
-- **Quests, greetings and books, voiced.** Quest text (description, progress, completion), NPC greetings and book pages.
-- **Choose how it reads.** Full narration, story only, Blizzard's own voice acting first, or manual (press Play).
-  Show a compact speech bar, subtitles or nothing at all, with a portrait or a moving 3D head of the speaker.
-- **Walk away and keep listening.** The speech bar carries on after you leave the NPC. Talk to someone else and their
-  line waits its turn instead of cutting the first one off.
-- **Read-along.** The words being spoken are highlighted as the voice reads them.
-- **Pause and Resume** pick up from where you stopped.
-- **Controller and TV support.** Xbox and PlayStation button prompts, big text for playing from the sofa, a rumble when
-  a quest is queued, and a tutorial you can finish without a mouse.
-- **Dialogue UI support.** Its play button plays SpeakStone, its text follows the voice, and quests queue or wait in combat.
-- **Dyslexia-friendly fonts** (Atkinson Hyperlegible, Lexend, Andika, OpenDyslexic and more) and Parchment, Stone and
-  Midnight themes.
-- **The SpeakStone Guide.** Browse and play every voiced quest, greeting and book in game.
-- **Help fill the gaps.** Lines with no voice yet are noted as you play, so they can be added.
-
-| | |
-|---|---|
-| ![Controller and TV](docs/screenshots/02_controller_and_tv.png) | ![Choose how it reads](docs/screenshots/03_choose_how_it_reads.png) |
-| Controller and TV support | Choose how it reads |
-| ![Dialogue UI](docs/screenshots/04_dialogue_ui.png) | ![Walk away, keep listening](docs/screenshots/06_walk_away_keep_listening.png) |
-| Dialogue UI support | Walk away, keep listening |
-| ![Read-along](docs/screenshots/07_read_along.png) | ![The Guide](docs/screenshots/08_guide.png) |
-| Read-along highlighting | The SpeakStone Guide |
-| ![Fonts](docs/screenshots/09_reading_fonts.png) | ![Help fill the gaps](docs/screenshots/05_help_fill_the_gaps.png) |
-| Dyslexia-friendly fonts and themes | Help fill the gaps |
+One character keeps one voice across quests, greetings and books. Stories of zones, towns, dungeons, raids and bosses are told the first time you find them.
 
 ## How it works
 
-1. **This add-on is the player.** It holds the code, the settings, the Guide and the quest and book text, but no audio.
-2. **The voice packs hold the audio.** Each pack is its own add-on (one per expansion, plus Chatter Part 1 and 2 for greetings and books) and registers its lines with this
-   add-on when the game loads. Install the packs for the content you play; a line whose pack is missing is simply silent.
-3. **When a quest, greeting or book opens**, SpeakStone looks the line up by quest ID and part (description, progress,
-   completion), by NPC and greeting, or by book and page, and plays it if a pack has it. Long lines are stored in parts
-   of about 10 to 15 seconds, cut in natural pauses, so Pause and Resume can carry on from where you stopped.
-4. **Lines with no voice yet are saved as you play** (quest text, greetings and book pages, and who said them). Export
-   them from the minimap button (right-click) and paste them on the [website](https://speakstone.beanw.co.uk), or let
-   the free SpeakStone Worker app send them for you. New lines are usually voiced by the next day and arrive in the
-   packs with their next update.
+![You talk to someone, SpeakStone finds the line, you hear it](docs/images/how_it_works_1920x1080.jpg)
 
-![Minimap button](docs/screenshots/10_minimap_button.png) ![/ss](docs/screenshots/11_slash_ss.png)
+1. **This addon is the player.** It holds the settings, the Journal and the text, but no audio.
+2. **The voice packs hold the audio.** Each pack is its own addon. Install the ones for what you play; a line whose pack is missing is silent.
+3. **When a quest, greeting, book or new place comes up,** SpeakStone looks for its line in your packs and plays it. Nothing else has to run, and your computer's system voice is not used.
 
-### Commands
+## Features
 
-| Command | What it does |
-|---|---|
-| `/ss` | Settings and the Guide |
-| `/ss tutorial` | Run the setup tutorial again |
-| `/ssauto on` or `off` | Autoplay on or off |
-| `/ssmissing` | Text captured for quests with no voice, ready to paste on the website |
-| `/ssharvest export` | Export everything captured (also: right-click the minimap button) |
-| `/qrlibrary` | The Guide |
+### A speech bar that suits you
 
-Minimap button: left-click opens Settings, right-click exports captured text, middle-click toggles chat messages.
+![Fifteen new looks for the speech bar](docs/images/fifteen_looks_2560x1440.jpg)
 
-## The website and the Worker
-
-[speakstone.beanw.co.uk](https://speakstone.beanw.co.uk): paste the text you captured so it gets a voice, hear samples,
-and get the Worker.
-
-The **SpeakStone Worker** (optional, Windows and Linux) keeps your SpeakStone add-ons up to date, sends the text you
-capture, and can lend your graphics card to make new lines while the PC is idle. It steps aside whenever another
-program needs the card. You can also **lend your voice**: record a couple of minutes on the website and it can be used
-for characters in SpeakStone. Free, a person listens to every take, and you can withdraw at any time.
+- Fifteen new looks. New players start on Keystone, and an existing bar stays as it is
+- Any size, one to six lines, with unroll, unfold, drop-in and pop-up openings
+- Words light up as they are spoken
+- Pause, Replay, Stop and Report stay out of sight until you point at the bar
+- Prefer words only? Subtitles, or subtitles that drift away into the stars
 
 | | |
 |---|---|
-| ![Website](docs/screenshots/12_website.png) | ![Worker setup](docs/screenshots/13_worker_setup.png) |
-| The SpeakStone website | SpeakStone Worker setup |
-| ![Worker board](docs/screenshots/14_worker_board.png) | ![Lend your voice](docs/screenshots/15_lend_your_voice.png) |
-| The Worker at work | Lend your voice |
+| ![Any size](docs/images/any_size_1920x1080.jpg) | ![Subtitles in the stars](docs/images/subtitles_in_the_stars_1920x1080.jpg) |
+| Any size, one to six lines | Subtitles that drift into the stars |
+
+### Stories for the places you find
+
+![A story card for a dungeon](docs/images/story_card_1920x1080.jpg)
+
+With the Lore pack, a story opens with a painting of the place and then shrinks to your speech bar. You can keep the painting, or see the whole story at once.
+
+### It fits how you play
+
+- **Walk away and keep listening.** The next line waits its turn, and chat replies can queue too
+- **Blizzard's own voice acting first,** or mute it and start at once
+- **Sound your way.** Voices follow Master, Effects, Music, Ambience or Dialog volume, and can lower the music and ambience while they play
+- **Quiet when it matters:** in combat, in dungeons, raids and battlegrounds, or on flight paths
+- **Controllers and TV.** Xbox and PlayStation prompts and a TV / Sofa size. On PlayStation the light bar follows the voice, and PlayStation 5 triggers tick as lines start and stop
+- **Easy-reading fonts:** Atkinson Hyperlegible, Lexend, Andika and OpenDyslexic
+- **Works with Dialogue UI**
+- **The Journal:** find and replay every voiced quest, greeting, book and story
+- **Fifteen menu themes** and settings you can search
+
+| | |
+|---|---|
+| ![The setup](docs/images/setup_1920x1080.jpg) | ![Settings](docs/images/settings_1920x1080.jpg) |
+| A six-step setup | Settings by what you hear and see |
+| ![Menu themes](docs/images/fifteen_themes_2560x1440.jpg) | ![Controller light bar](docs/images/controller_1920x1080.jpg) |
+| Fifteen menu themes | The light bar follows the voice |
 
 ## Install
 
-1. **SpeakStone** (this add-on: code, no audio).
-2. The voice packs for the content you play, each its own add-on:
-   Classic Part 1 and 2, The Burning Crusade, Wrath of the Lich King, Cataclysm Part 1 and 2, Mists of Pandaria,
-   Warlords of Draenor, Legion, Battle for Azeroth, Shadowlands, Dragonflight, The War Within, Midnight, and
-   **Chatter Part 1 and 2** (NPC greetings and books: without them nearly every greeting and book is silent).
+1. **SpeakStone** (this addon: no audio)
+2. The voice packs for what you play, each its own addon:
 
-The tutorial and the Guide's Voice packs tab list any pack you are missing.
+| Pack | What it holds |
+|---|---|
+| [Classic Part 1](https://github.com/dandwhelan/SpeakStone_Pack_Classic_Part1), [Part 2](https://github.com/dandwhelan/SpeakStone_Pack_Classic_Part2), [The Burning Crusade](https://github.com/dandwhelan/SpeakStone_Pack_TheBurningCrusade), [Wrath of the Lich King](https://github.com/dandwhelan/SpeakStone_Pack_WrathoftheLichKing), [Cataclysm Part 1](https://github.com/dandwhelan/SpeakStone_Pack_Cataclysm_Part1), [Part 2](https://github.com/dandwhelan/SpeakStone_Pack_Cataclysm_Part2), [Mists of Pandaria](https://github.com/dandwhelan/SpeakStone_Pack_MistsofPandaria), [Warlords of Draenor](https://github.com/dandwhelan/SpeakStone_Pack_WarlordsofDraenor), [Legion](https://github.com/dandwhelan/SpeakStone_Pack_Legion), [Battle for Azeroth](https://github.com/dandwhelan/SpeakStone_Pack_BattleforAzeroth), [Shadowlands](https://github.com/dandwhelan/SpeakStone_Pack_Shadowlands), [Dragonflight](https://github.com/dandwhelan/SpeakStone_Pack_Dragonflight), [The War Within](https://github.com/dandwhelan/SpeakStone_Pack_TheWarWithin), [Midnight](https://github.com/dandwhelan/SpeakStone_Pack_Midnight) | Quests |
+| [Chatter Part 1](https://github.com/dandwhelan/SpeakStone_Pack_Chatter_Part1), [Part 2](https://github.com/dandwhelan/SpeakStone_Pack_Chatter_Part2), [Part 3](https://github.com/dandwhelan/SpeakStone_Pack_Chatter_Part3) | NPC greetings and books |
+| [SpeakStone Lore Voices](https://github.com/dandwhelan/SpeakStone_Pack_Lore) | Zone, dungeon and boss stories |
 
-Playing **WoW Forever**? Use [SpeakStone Forever](https://github.com/dandwhelan/SpeakStone_Forever_Main) instead.
+3. Log in and follow the setup.
+
+Playing WoW Forever? Use [SpeakStone Forever](https://github.com/dandwhelan/SpeakStone_Forever_Main) instead.
+
+Keep the addon and the packs on the same release. The Journal's Packs page lists the packs you have, and shows when each one last played.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/ss` | Settings |
+| `/ss welcome` | The setup, step by step |
+| `/ss journal` | Every voiced line, to find and replay |
+| `/ss lore` | The lore stories |
+| `/ss pause`, `/ss replay`, `/ss stop` | Control the voice |
+| `/ss find <words>` | Search the settings |
+| `/ss report` | Report the line that is playing |
+| `/ss export` | Copy the text of lines with no voice yet |
+| `/ss help` | All commands |
+
+Minimap button: left-click for settings, right-click for the player menu, middle-click to pause or resume, Shift-click to replay.
+
+## Help fill the gaps
+
+Lines with no voice yet are saved as you play. Copy them with `/ss export` and paste them on [speakstone.beanw.co.uk](https://speakstone.beanw.co.uk), or let the free **SpeakStone Worker** app (Windows and Linux) send them for you. It also keeps your SpeakStone addons up to date. You can **lend your voice** on the website too: a person listens to every take, and you can withdraw at any time.
 
 ## Common questions
 
 **Is there a WoW addon that reads quests aloud?**
-Yes: this one. SpeakStone is a free World of Warcraft addon that reads quest text, NPC gossip and books aloud, in voices
-similar to the in-game characters.
+Yes, this one. SpeakStone reads quest text, NPC gossip, books and lore aloud, for free.
 
 **Which game versions does it work with?**
-Retail, with voice packs for every expansion from Classic to Midnight. WoW Forever has
-[its own add-on](https://github.com/dandwhelan/SpeakStone_Forever_Main).
+Retail. WoW Forever has [its own addon](https://github.com/dandwhelan/SpeakStone_Forever_Main).
 
-**Does it use my computer's text-to-speech voice?**
-No. The lines ship as audio files in the voice packs, so your system voice is not used and no other program has to run.
-
-**Does it talk over Blizzard's own voice acting?**
-That is your choice. Pick Blizzard first and their voice acting plays where it exists, with SpeakStone filling the rest.
+**Does it use my computer's text to speech voice?**
+No. The lines are audio files in the voice packs, so no other program has to run.
 
 **Does it help with dyslexia or tired eyes?**
-It can. Besides reading aloud it highlights the words as they are spoken, and offers Atkinson Hyperlegible, Lexend,
-Andika and OpenDyslexic fonts.
+It can. It reads aloud, highlights each word as it is spoken, and has big text and easy-reading fonts.
+
+**Are all quests voiced?**
+Not every one yet. New lines arrive with the voice pack updates.
+
+**Does it work in other languages?**
+The voices are in English. NPC greetings and books are also recognised when the game is in German, French, Spanish, Italian, Portuguese, Russian, Korean or Chinese.
 
 ## Releases
 
-A pushed `vX.Y.Z` tag packages the add-on for CurseForge and Wago (`.github/workflows/release.yml`). Code pushed here is
-copied to SpeakStone Forever as a pull request (`sync-forever.yml`). Changes: [CHANGELOG.md](CHANGELOG.md).
+A pushed `vX.Y.Z` tag packages the addon for CurseForge and Wago (`.github/workflows/release.yml`). Code pushed here is copied to SpeakStone Forever as a pull request (`sync-forever.yml`).
+
+---
+
+Pictures show SpeakStone's own windows over the game's loading screen paintings. World of Warcraft and its characters, text and art belong to Blizzard Entertainment.
 
 Unofficial; not affiliated with Blizzard Entertainment.
