@@ -25,7 +25,7 @@ ignore = {
 -- Globals this add-on owns: saved variables, data tables from the generated files, the pack and keybinding entry
 -- points, and the slash-command and keybinding names WoW reads.
 globals = {
-    "SpeakStone_MainDB", "SpeakStone_ForeverMainDB", "SpeakStone_WorkerReceipt",
+    "SpeakStone_MainDB", "SpeakStone_ForeverMainDB", "SpeakStone_LoreCharDB", "SpeakStone_WorkerReceipt",
     "SpeakStoneHarvesterDB", -- the retired standalone Harvester's saved variables, imported if it is still installed
     "SpeakStone_RegisterSoundPack", "SpeakStone_RegisterSentenceTimings", "SpeakStone_RegisterClipChunks",
     "SpeakStone_RegisterLore",
@@ -52,7 +52,7 @@ read_globals = {
     -- WoW API and Blizzard UI. A new one used in the code goes here; a name not listed is flagged, which is how a
     -- typo in a global gets caught.
     table = { fields = { "wipe", "unpack" } },
-    "AcceptQuest", "BackdropTemplateMixin", "C_AddOns", "C_GamePad", "C_GossipInfo", "C_Item", "C_Map",
+    "AcceptQuest", "BackdropTemplateMixin", "CANCEL", "C_AddOns", "C_GamePad", "C_GossipInfo", "C_Item", "C_Map",
     "C_EncodingUtil", "Enum", "C_NamePlate", "C_QuestLog", "C_TalkingHead", "C_Texture", "C_Timer", "CinematicFrame", "ColorPickerFrame",
     "CreateColor", "CreateFont", "CreateFrame", "EventUtil", "GameFontHighlight", "GameFontHighlightLarge",
     "GameTooltip", "GameTooltip_Hide", "GetBindingKey", "GetBuildInfo", "GetCVar", "GetGreetingText",

@@ -76,6 +76,24 @@ StaticPopupDialogs["SPEAKSTONE_CONFIRM_CLEAR_HARVEST"] = {
     preferredIndex = 3,
 }
 
+-- "Clear found lore" and /ss forget lore: the list in use, this character's own or the shared one (Lore.lua).
+local function ClearFoundLore()
+    local own = addon.LoreProgressForget and addon.LoreProgressForget()
+    if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
+    print("SpeakStone: forgot every place " .. (own and "this character has" or "you have") .. " found. Their stories are told again as you arrive.")
+end
+
+StaticPopupDialogs["SPEAKSTONE_CONFIRM_CLEAR_LORE"] = {
+    text = "Clear the lore %s found?\n\nEvery story is locked again in the Journal, and told the next time you find its place. This cannot be undone.",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = ClearFoundLore,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
 StaticPopupDialogs["SPEAKSTONE_CONFIRM_RESET"] = {
     text = "Put every SpeakStone setting back to how it was when new?\n\nYour favourites, history and captured text are kept. The interface reloads.",
     button1 = YES,
@@ -169,6 +187,10 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "7.0.2", "2026-12-31", {
+        "Lore unlocks: the stories you find can be shared by all your characters, as before, or separate for each one. In /ss > Zone lore.",
+        "Going separate, SpeakStone asks whether this character keeps the stories found so far or starts fresh. Your shared list is never deleted.",
+        "Clear found lore, on the same page, starts you again from no stories found." } },
     { "7.0.1", "2026-12-30", {
         "Retail: about 780 new voiced lines. Among them 32 books, most from Dalaran's shelves, such as the Journal of Archmage Antonidas and The Fluffy Bunny.",
         "WoW Forever: over 110 new voiced lines, most of them greetings.",
@@ -1305,6 +1327,59 @@ local function BuildLorePage(kit)
     local rLoreRepeat = MakeCheckPair(p, { option = "loreRepeat", label = "Tell a place's story every time you arrive",
         tooltip = "Zones, areas and dungeons are told again each time you come back to them, not just the first time; never the same place twice within 15 minutes, and not after a /reload. Bosses are told once. Off: each story plays once, and the Journal plays any of them again.",
         keywords = "repeat again every visit" }, nil)
+    local function SetLorePerCharacter(v)
+        SpeakStone_MainDB.lorePerCharacter = v
+        if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
+        addon.RefreshSettingChecks()
+        kit.RelayoutActive()
+    end
+    -- Asked when a character with no list of its own goes to Separate. Cancel or Escape: stays Shared.
+    StaticPopupDialogs["SPEAKSTONE_LORE_SEPARATE"] = {
+        text = "Separate lore for each character\n\nEvery character gets its own list and starts with no stories found. Your other characters will start fresh too.\n\nKeep the stories found so far on this character, or start it fresh as well?\n\nNothing is deleted: the shared list comes back if you switch back to Shared.",
+        button1 = "Keep stories",
+        button2 = CANCEL,
+        button3 = "Start fresh",
+        OnAccept = function()
+            addon.LoreProgressKeepShared()
+            SetLorePerCharacter(true)
+        end,
+        OnAlt = function() SetLorePerCharacter(true) end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+    local rLoreChar = MakeSegmentRow(p, "Lore unlocks", {
+        { value = false, label = "Shared by all characters", w = 170,
+          tooltip = "A story one character finds is found for all of them." },
+        { value = true, label = "Separate for each character", w = 186,
+          tooltip = "Every character starts with no story found, and is told each one the first time it gets there. The Journal shows what this character has found. You can keep the stories found so far. The shared list is never deleted: switch back and it returns." },
+    }, function() return SpeakStone_MainDB.lorePerCharacter == true end, function(v)
+        if v and SpeakStone_MainDB.lorePerCharacter ~= true and addon.LoreProgressStartsEmpty and addon.LoreProgressStartsEmpty() then
+            StaticPopup_Show("SPEAKSTONE_LORE_SEPARATE")
+        else
+            SetLorePerCharacter(v)
+        end
+    end, "Whose found stories count: the whole account's, or each character's own.", nil,
+        "per character alt alts account shared heard found unlock")
+    local rLoreClear = MakeButtonRow(p, {
+        { label = "Clear found lore", w = 140, keywords = "reset forget start again fresh lore stories",
+          tooltip = "Start again with no story found: this character's list with Separate, the shared list with Shared. Also /ss forget lore.",
+          onClick = function()
+              StaticPopup_Show("SPEAKSTONE_CONFIRM_CLEAR_LORE",
+                  SpeakStone_MainDB.lorePerCharacter == true and "this character has" or "all your characters have")
+          end },
+    })
+    -- Only with Separate: for an alt that would rather not start from nothing.
+    local rLoreKeep = MakeButtonRow(p, {
+        { label = "Add the shared stories to this character", w = 280, keywords = "keep save copy lore stories unlock alt",
+          tooltip = "Everything any of your characters has found counts as found on this one too. Its own stories stay.",
+          onClick = function()
+              addon.LoreProgressKeepShared()
+              if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
+              print("SpeakStone: this character now has every story your characters have found.")
+          end },
+    })
     local rLoreNarrate = CreateFrame("Frame", nil, p)
     rLoreNarrate:SetSize(CONTENT_WIDTH, 28)
     local loreChecks = {
@@ -1346,7 +1421,8 @@ local function BuildLorePage(kit)
               end
           end },
     })
-    FinishPage({ rTitle, loreHead, loreNote, loreLink, hLore, rLoreNarrate, rLoreRepeat, rLoreGap,
+    FinishPage({ rTitle, loreHead, loreNote, loreLink, hLore, rLoreNarrate, rLoreRepeat, rLoreChar, rLoreClear,
+        { frame = rLoreKeep, when = function() return SpeakStone_MainDB.lorePerCharacter == true end, reveal = true }, rLoreGap,
         6, hPictures, rLoreCard, rLoreBanner, rLoreMotion, rLorePlate, 12, hBook, rLoreBtns })
 end
 
@@ -2745,12 +2821,7 @@ SlashCmdList.SPEAKSTONE = function(msg)
         return
     elseif msg == "forget lore" then
         -- Owner 2026-12-07: "how do I reset the new zone stuff to show me it again".
-        if SpeakStone_MainDB then
-            SpeakStone_MainDB.loreFound = {}
-            SpeakStone_MainDB.zoneLoreHeard = {}
-        end
-        if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
-        print("SpeakStone: forgot every place you have found. Their stories are told again as you arrive.")
+        ClearFoundLore()
         return
     elseif msg == "forget" then
         if SpeakStone_MainDB and SpeakStone_MainDB.heardQuests then

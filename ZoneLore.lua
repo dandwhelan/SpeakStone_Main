@@ -27,6 +27,7 @@ local function Index()
 end
 
 local function Heard()
+    if addon.LoreProgress then return addon.LoreProgress("zoneLoreHeard") end     -- Lore.lua: account or character
     if not SpeakStone_MainDB then return {} end
     SpeakStone_MainDB.zoneLoreHeard = SpeakStone_MainDB.zoneLoreHeard or {}
     return SpeakStone_MainDB.zoneLoreHeard
@@ -57,7 +58,12 @@ function addon.ZoneLoreHeard(entry)
 end
 
 function addon.ZoneLoreMarkHeard(entry)
-    if entry then Heard()[entry.map] = true end
+    if not entry then return end
+    if addon.LoreProgressMark then
+        addon.LoreProgressMark("zoneLoreHeard", entry.map)
+    else
+        Heard()[entry.map] = true
+    end
 end
 
 local function ClipBase(entry)

@@ -432,6 +432,8 @@ local defaultSettings = {
     loreNarrateBosses = true,
     -- Tell a zone, area or dungeon's story again each time you come back to it (Lore.lua RepeatDue). Off: once.
     loreRepeat = false,
+    -- Each character finds and hears the stories for itself (Lore.lua LoreProgress). Off: shared by the account.
+    lorePerCharacter = false,
     -- Minutes after an area story before another area is told (zones, dungeons and bosses have no gap).
     loreAreaGap = 3,
     -- Living painting (owner 2026-12-08): a story's big picture drifts slowly while it plays (SpeechFrame.lua).

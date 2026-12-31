@@ -83,8 +83,7 @@ end
 -- Playing a story counts as finding it.
 local function MarkFound(e)
     if not SpeakStone_MainDB or Found(e) then return end
-    SpeakStone_MainDB.loreFound = SpeakStone_MainDB.loreFound or {}
-    SpeakStone_MainDB.loreFound[e.clip] = true
+    addon.LoreProgressMark("loreFound", e.clip)
     dirty, counts = true, nil
     if addon.JournalRailRefresh then addon.JournalRailRefresh() end
 end

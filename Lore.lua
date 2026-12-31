@@ -6,7 +6,8 @@ local addonName, addon = ...
 --     SpeakStone_RegisterLore(packName, data) like a sound pack registers its clips. Its clips are found like every
 --     other (addon.FindSound). No Lore pack: only the zones in ZoneLoreData.lua, and nothing is narrated.
 --   * Discovery: a zone, area or dungeon is found the first time you enter it, a boss the first time you target it
---     or pull it. Found places are remembered for the account (SpeakStone_MainDB.loreFound, keyed by clip name).
+--     or pull it. Found places are remembered for the account (SpeakStone_MainDB.loreFound, keyed by clip name), or for each
+--     character with lorePerCharacter on (addon.LoreProgress).
 --   * Narration (on by default, one switch each for zones, areas, dungeons and bosses): a place is told once, when
 --     it is first found; an area not within a few minutes of the last area story (loreAreaGap). It waits for silence: never over a quest line, a book or another story, and never in combat (a
 --     boss pulled before it was targeted is told once the fight is over). Play every time (loreRepeat, off by
@@ -86,14 +87,62 @@ local function LocalNames()
 end
 L.LocalNames = LocalNames
 
-local function Found()
-    if not SpeakStone_MainDB then return {} end
-    SpeakStone_MainDB.loreFound = SpeakStone_MainDB.loreFound or {}
-    return SpeakStone_MainDB.loreFound
+-- Which stories are found ("loreFound") or announced ("zoneLoreHeard"). The account's list, or with lorePerCharacter
+-- on (player report 8ca28d64, 2026-12-30; off by default) this character's own, in SpeakStone_LoreCharDB: a character
+-- starts with nothing found, so an alt hears every story. The account's list is always written too, so switching the
+-- option off again loses nothing.
+function addon.LoreProgress(list)
+    local db = SpeakStone_MainDB
+    if not db then return {} end
+    if db.lorePerCharacter == true then
+        SpeakStone_LoreCharDB = SpeakStone_LoreCharDB or {}
+        db = SpeakStone_LoreCharDB
+    end
+    db[list] = db[list] or {}
+    return db[list]
+end
+
+function addon.LoreProgressMark(list, key)
+    if not SpeakStone_MainDB then return end
+    addon.LoreProgress(list)[key] = true
+    SpeakStone_MainDB[list] = SpeakStone_MainDB[list] or {}
+    SpeakStone_MainDB[list][key] = true
+end
+
+-- /ss forget lore: the list in use only. True when that was this character's own.
+function addon.LoreProgressForget()
+    local db = SpeakStone_MainDB
+    if not db then return false end
+    local own = db.lorePerCharacter == true
+    if own then
+        SpeakStone_LoreCharDB = SpeakStone_LoreCharDB or {}
+        db = SpeakStone_LoreCharDB
+    end
+    db.loreFound, db.zoneLoreHeard = {}, {}
+    return own
+end
+
+-- Turning lorePerCharacter on would leave this character with nothing found while the shared list has stories: the
+-- settings page asks first (owner, 2026-12-31).
+function addon.LoreProgressStartsEmpty()
+    local shared = SpeakStone_MainDB and SpeakStone_MainDB.loreFound
+    local own = SpeakStone_LoreCharDB and SpeakStone_LoreCharDB.loreFound
+    return next(shared or {}) ~= nil and next(own or {}) == nil
+end
+
+-- Adds the shared list to this character's own; nothing is taken out of either.
+function addon.LoreProgressKeepShared()
+    if not SpeakStone_MainDB then return end
+    SpeakStone_LoreCharDB = SpeakStone_LoreCharDB or {}
+    for _, list in ipairs({ "loreFound", "zoneLoreHeard" }) do
+        local own = SpeakStone_LoreCharDB[list] or {}
+        SpeakStone_LoreCharDB[list] = own
+        for key, value in pairs(SpeakStone_MainDB[list] or {}) do own[key] = value end
+    end
 end
 
 function addon.LoreIsFound(entry)
-    return entry ~= nil and Found()[entry.clip] == true
+    return entry ~= nil and addon.LoreProgress("loreFound")[entry.clip] == true
 end
 
 -- --------------------------------------------------------------------------
@@ -417,7 +466,7 @@ local toldAt = {}
 function addon.LorePlay(entry, notFound)      -- notFound: a test play, not counted as finding it
     local file, path, duration = addon.LoreClip(entry)
     if not path or not addon.ReplaySound then return false end
-    if not notFound then Found()[entry.clip] = true end
+    if not notFound then addon.LoreProgressMark("loreFound", entry.clip) end
     toldAt[entry.clip] = GetTime and GetTime() or 0
     local ring, ringCoords, wide, wideAspect, wideCentre = addon.LoreArtFor(entry)
     local plate = addon.LorePlateFor(entry)
@@ -537,7 +586,7 @@ function addon.LoreDiscover(entry, stillHere, arrived)
     local new = not addon.LoreIsFound(entry)
     if not new and not RepeatDue(entry, arrived) then return false end
     if new then
-        Found()[entry.clip] = true
+        addon.LoreProgressMark("loreFound", entry.clip)
         if addon.LoreBookInvalidate then addon.LoreBookInvalidate() end
     end
     local banner = BannerFor(entry)

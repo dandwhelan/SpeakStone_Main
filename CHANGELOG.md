@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.0.2 (2026-12-31)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### New
+
+- Lore unlocks: choose whether the stories you find are shared by all your characters or separate for each one. In /ss > Zone lore. Shared stays the default, so nothing changes until you pick.
+- With Separate, every character starts with no story found and hears each one the first time it gets there. When you switch, SpeakStone asks whether this character keeps the stories found so far or starts fresh.
+- On your other characters, "Add the shared stories to this character" gives them the stories too. Your shared list is never deleted, and comes back if you switch back.
+- Clear found lore: to start again from nothing, click it in /ss > Zone lore (or type /ss forget lore). It clears this character's stories with Separate, or the shared list with Shared.
+
+This version changes the base add-on only. Your voice packs stay as they are.
+
 ## 7.0.1 (2026-12-30)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
