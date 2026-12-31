@@ -34,7 +34,8 @@ DATA_FILES = {
     "GiverDisplays.lua", "LoreArt.lua",
 }
 COPY_DIRS = ["Art", "Libs"]
-COPY_FILES = ["Bindings.xml", "cs_icon.tga"]
+# Not cs_icon.tga: Forever has its own, on an emerald ground (2026-12-31).
+COPY_FILES = ["Bindings.xml"]
 # Code files only Forever has, which a sync must never remove. None yet.
 FOREVER_ONLY = set()
 
