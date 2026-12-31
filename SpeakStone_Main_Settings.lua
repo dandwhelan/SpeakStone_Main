@@ -187,6 +187,11 @@ end
 
 -- What's new (newest first, up to 20 items). Player wording only.
 local WHATS_NEW = {
+    { "7.0.3", "2026-12-31", {
+        "Every voice pack has its own icon in the add-on list: a colour for each expansion, and a badge for quests, books, greetings or lore. WoW Forever's are emerald green.",
+        "Retail: 100 new voiced lines, most of them greetings.",
+        "WoW Forever: 11 new voiced lines, most of them greetings.",
+        "Update your voice packs together with this add-on." } },
     { "7.0.2", "2026-12-31", {
         "Lore unlocks: the stories you find can be shared by all your characters, as before, or separate for each one. In /ss > Zone lore.",
         "Going separate, SpeakStone asks whether this character keeps the stories found so far or starts fresh. Your shared list is never deleted.",

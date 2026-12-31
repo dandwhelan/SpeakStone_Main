@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.3 (2026-12-31)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### New
+
+- Every voice pack has its own icon in the add-on list: a colour for each expansion, and a small badge for quests, books, greetings or lore. WoW Forever's add-ons are emerald green, so you can tell the two games apart.
+- Retail: 100 new voiced lines, most of them greetings, with quest lines from Mists of Pandaria to Midnight.
+- WoW Forever: 11 new voiced lines, most of them greetings.
+
+Update the base add-on together with your voice packs.
+
 ## 7.0.2 (2026-12-31)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

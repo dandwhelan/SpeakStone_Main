@@ -1658,7 +1658,6 @@ SpeakStone_GossipTexts = {
 [2123]={ -- Dark Cleric Duesten
   ["What can this insignificant servant do for you, adventurer? Training perhaps?"]=1,
   ["Yes, hero?"]=2,
-  ["Yes, $c?"]=2,
 },
 [2124]={ -- Isabella
   ["Greetings. I'm an undead mage trainer, and you're a mage."]=1,
@@ -4380,6 +4379,7 @@ SpeakStone_GossipTexts = {
   ["What can this insignificant servant do for you, adventurer? Training perhaps?"]=1,
 },
 [4607]={ -- Father Lankester
+  ["Yes, hero?"]=1,
   ["Yes, $c?"]=1,
   ["What can this insignificant servant do for you, adventurer? Training perhaps?"]=2,
   ["If you desire, in addition to training, I have it within my power to erase the knowledge of your talents from your mind. Be warned that every time you undergo this procedure the more difficult it is to perform, and therefore the more expensive it becomes."]=3,
@@ -7014,7 +7014,6 @@ SpeakStone_GossipTexts = {
 [8380]={ -- Captain Vanessa Beltis
   ["Ahoy, adventurer! Not a pretty picture, is it? The Horizon Scout at the bottom of the sea, my crew in shambles, and our cargo and passengers strewn about like so much debris that you'd think this was one of Stormwind's canals after a festival. And that's not where the trouble ends..."]=1,
   ["You'll have to give me a moment, hero, the naga are attacking us right now. I'll speak to you as soon as the attack is done!"]=2,
-  ["You'll have to give me a moment, $c, the naga are attacking us right now. I'll speak to you as soon as the attack is done!"]=2,
 },
 [8399]={ -- Nyrill
   ["Greetings, sir. I am Master Xylem's apprentice Nyrill. If you have any concerns, please feel free to bring them up with the master. I will be here to serve you when you're ready to return down to the base of the mountain."]=1,
@@ -8010,7 +8009,6 @@ SpeakStone_GossipTexts = {
 [10918]={ -- Lorax
   ["Test not my patience, mortal."]=1,
   ["Bite your tongue, traveler, lest I rip it from your skull case and use it as a horn warmer."]=2,
-  ["Bite your tongue, $r, lest I rip it from your skull case and use it as a horn warmer."]=2,
   ["What it is that I do, of course. I brood. I lament. I hate. I plot. When that cycle is complete, I brood again. What is it you want from me? I have much on my mind."]=3,
   ["You? Lorax laughs. That is doubtful. I stand in these ruins and dream. Dream of the day that I catch that miserable thief, Goraluk Anvilcrack. We had a deal, him and I. A deal that he broke. Betrayed."]=4,
   ["I would teach him how to demon forge in exchange for his soul. The soul of a Blackrock orc is worth very little but in these trying times, a soul, any soul, is better than none at all."]=5,
@@ -20861,12 +20859,14 @@ SpeakStone_GossipTexts = {
   ["Oh the big hero has arrived. I'm saved! Yea, right..."]=2,
   ["You wanna talk? Pay up."]=3,
   ["Get lost."]=4,
+  ["Whaddya want?"]=5,
 },
 [42386]={ -- Homeless Stormwind Citizen
   ["I ain't tellin' you nothin'!"]=1,
   ["Oh the big hero has arrived. I'm saved! Yea, right..."]=2,
   ["You wanna talk? Pay up."]=3,
   ["Get lost."]=4,
+  ["Whaddya want?"]=5,
 },
 [42391]={ -- West Plains Drifter
   ["I ain't tellin' you nothin'!"]=1,
@@ -23502,8 +23502,14 @@ SpeakStone_GossipTexts = {
 [55488]={ -- Corastrasza
   ["<Corastrasza steps between you and the nearby corpse, her face wrinkled with concern.> I'm sorry, adventurer. This is a private matter for the red flight to resolve. Please see if you can help the others outside."]=1,
 },
+[55556]={ -- Shu
+  ["Shu looks at you expectantly."]=1,
+},
 [55564]={ -- Reclaimer A'zak
   ["I envy you in a way, little $r. You are so fortunate as to bear witness to the first steps of the rebirth of the mighty Empire of Azjol-Nerub."]=1,
+},
+[55583]={ -- Ji Firepaw
+  ["The amount of time Aysa spends practicing seems excessive... but you can't deny the results. Her form is beautiful."]=1,
 },
 [55596]={ -- Careless Carnie
   ["Nnn... nn nnnn... n-nl nnnr nnn... nn n nnnt... <I'll... be fine... it'll wear off... in a bit...>"]=1,
@@ -23514,6 +23520,9 @@ SpeakStone_GossipTexts = {
 },
 [55648]={ -- Riko
   ["Yeah?"]=1,
+},
+[55672]={ -- Master Shang Xi
+  ["Things that are done, it is needless to speak about... things that are past, it is needless to blame."]=1,
 },
 [55677]={ -- Kurzel
   ["The Scourge spread so rapidly, I often find myself wondering why they haven't already won this war."]=1,
@@ -23538,6 +23547,12 @@ SpeakStone_GossipTexts = {
 },
 [55835]={ -- Kaldir Ironbane
   ["Enough hiding. It's time to take the fight to the iron dwarves."]=1,
+},
+[55944]={ -- Delora Lionheart
+  ["You are our first turn of good fortune in several days. We're glad to have the help."]=1,
+},
+[56013]={ -- Spirit of Master Shang Xi
+  ["There's a broken world that could use your help, my student. Have you decided who you would like to accompany in your journey?"]=1,
 },
 [56027]={ -- Stormherald Eljrrin
   ["My people will stand idle no longer. The halls of Ulduar shall be cleansed!"]=1,
@@ -23588,6 +23603,9 @@ SpeakStone_GossipTexts = {
 },
 [56406]={ -- Rivett Clutchpop
   ["You went an' made it so these savages like us? You gotta be some kinda freak orc genius! Who'da thought..."]=1,
+},
+[56416]={ -- Aysa Cloudsinger
+  ["This is reckless, even for Ji. I need to stop him. Are you coming?"]=1,
 },
 [56477]={ -- Sergeant Gorrok
   ["This will take some getting used to. I struggle to resist the urge to rip the heads from these creatures."]=1,
@@ -24602,6 +24620,7 @@ SpeakStone_GossipTexts = {
 [66236]={ -- Brewmother Kiki
   ["Where did you obtain such exquisite armor? Can I...touch it?"]=1,
   ["Care to lay down and rest for a time? Surely that sounds better than fighting."]=2,
+  ["Oh my...that is an impressive weapon."]=3,
 },
 [66238]={ -- Herim Woo
   ["We have no quarrel with your people. Would you like to sample our wares?"]=1,
@@ -24659,6 +24678,21 @@ SpeakStone_GossipTexts = {
 [66522]={ -- Lydia Accoste
   ["You will only find defeat here."]=1,
 },
+[66550]={ -- Nicki Tinytech
+  ["If these miniatures are built anything like their originals, you don't stand a chance!"]=1,
+},
+[66551]={ -- Ras'an
+  ["I want to travel the world someday. Have you ever seen Stormwind?"]=1,
+},
+[66552]={ -- Narrok
+  ["We must work together to preserve what native life remains in Nagrand."]=1,
+},
+[66553]={ -- Morulu The Elder
+  ["The winds of Outland speak of calm and peace."]=1,
+},
+[66557]={ -- Bloodknight Antari
+  ["Blood Elves are the masters of the universe. There is no questioning it."]=1,
+},
 [66646]={ -- General Nazgrim
   ["They have not even begun to see the fury of the Horde!"]=1,
 },
@@ -24670,6 +24704,7 @@ SpeakStone_GossipTexts = {
 },
 [66665]={ -- Taran Zhu
   ["I fear that this is just the beginning."]=1,
+  ["Are you so blind that you would continue this war?"]=2,
 },
 [66744]={ -- Master Hight
   ["Are you ready for your final test, adventurer?"]=1,
@@ -24677,11 +24712,29 @@ SpeakStone_GossipTexts = {
 [66776]={ -- Malik the Unscathed
   ["The Klaxxi have spoken. The Empress must fall."]=1,
 },
+[66815]={ -- Bordin Steadyfist
+  ["If there's anyone that's an expert on rocks and stones, it's a dwarf!"]=1,
+},
+[66819]={ -- Brok
+  ["If we understand how Ragnaros has affected the lesser denizens of Hyjal, we may better understand how to repair it."]=1,
+},
+[66822]={ -- Goz Banefury
+  ["Your world...all worlds...will burn!"]=1,
+},
+[66824]={ -- Obalis
+  ["Generations of your people have passed as I've prepared for this day."]=1,
+},
+[66841]={ -- Kai-Lin Honeydew
+  ["All manner of strange creatures are just ... falling from the sky!"]=1,
+},
 [66848]={ -- Ellie Honeypaw
   ["Well, at least there will always be more honeybrew!"]=1,
 },
 [66854]={ -- Initiate Chuang
   ["Welcome to the Peak of Serenity adventurer. How can I help you?"]=1,
+},
+[66870]={ -- Gi-Oh
+  ["We should get moving. That Honeybrew isn't going to find itself!"]=1,
 },
 [66998]={ -- Jinho the Wind Breaker
   ["Hello friend."]=1,
@@ -25065,6 +25118,9 @@ SpeakStone_GossipTexts = {
 },
 [74888]={ -- Koristrasza
   ["You've done it! The plague preventing my access has been disrupted and we can now begin our final push to disrupt Death Speaker Blackthorn's ritual. Lead on if you are ready to begin."]=1,
+},
+[75127]={ -- Vindicator Maraad
+  ["The Iron Horde is a plague upon this land!"]=1,
 },
 [75146]={ -- Rangari D'kaan
   ["We are unaccustomed to having so many with us. Our rangari are trained to be self sufficient, and are used to surviving for long periods of time in the wilds. You may find some of us prefer it that way."]=1,
@@ -25998,6 +26054,10 @@ SpeakStone_GossipTexts = {
 [83679]={ -- Sentinel Dawnshadow
   ["As handmaiden to Tyrande, my sentinels stand ready to fight by your side and defend your garrison."]=1,
 },
+[83837]={ -- Cymre Brightblade
+  ["Oh, you must mean my father, Belloc. What he and the Reliquary do can hardly be called 'archaeology'. Grave robbing is more like it. True archaeology is the search for fact, not treasure. I want to learn about the past, study where we came from, and rediscover lost knowledge."]=1,
+  ["Amazing what you can dig up if you don't mind fighting through monsters, traps, bandits, and any other number of things trying to kill you."]=2,
+},
 [83858]={ -- Khadgar's Servant
   ["The amorphous blob of arcane energy appears to be giving people a tour of your garrison."]=1,
 },
@@ -26409,6 +26469,9 @@ SpeakStone_GossipTexts = {
 [87118]={ -- Fayla Fairfeather
   ["Your order has already been placed."]=1,
 },
+[87122]={ -- Gargra
+  ["Do you wish to offer challenge? My wolves must train to become strong."]=1,
+},
 [87209]={ -- Trader Joseph
   ["Your order has already been placed."]=1,
 },
@@ -26738,6 +26801,9 @@ SpeakStone_GossipTexts = {
   ["Milady adventurer. We are most grateful that you have come to lead us to victory against the Burning Legion."]=1,
   ["$g Milord:Milady; adventurer. We are most grateful that you have come to lead us to victory against the Burning Legion."]=1,
   ["Somehow, the Burning Legion is nullifying my demon wards. If we don't get those defenses back in working order, we'll be overrun and I will have failed all of us."]=2,
+},
+[90381]={ -- Tune-O-Tron 5000
+  ["The music box crackles and sparks."]=1,
 },
 [90383]={ -- Runas the Shamed
   ["Ahh, my friend. My good, dependable friend adventurer. You wouldn't happen to have any mana crystals on you, would you? Listen, my friend. If you ever need anything - I stress, ANYTHING - you just come talk to your loyal friend Runas. I will make your problems go away. You can count on me. Of course, if I needed something, I assume you would assist me, correct? For example, if I needed a mana crystal or something similar, you would give me one?"]=1,
@@ -30253,6 +30319,9 @@ SpeakStone_GossipTexts = {
 [136445]={ -- Captain Rez'okun
   ["Much was accomplished here today. We can regroup outside."]=1,
 },
+[136447]={ -- "Silvermoon" Harry
+  ["They said I'd be working with blood coughs. I was like, 'Blood elves?!' And they repeated 'blood coughs.' Blood TROLLS. Not ELVES. Ugh. Not refined in the least."]=1,
+},
 [136448]={ -- Alanya
   ["This is the only way Harry will even talk to me! I have to keep this stupid mask on all the time..."]=1,
 },
@@ -30273,6 +30342,15 @@ SpeakStone_GossipTexts = {
   ["You a professional? Looking for some training, are ya? We got it all. This is Boralus, you know. None better."]=2,
   ["A potion master. Got it. Yep, you want Elric Whalgrene. You can find him in on the very north edge of Tradewinds Market on the upper level overlooking the blacksmith's pit. Don't let the lack of a top hat and cane fool you, that guy's a wizard. A powerful and strange one. I mean, drinking a potion to turn into a cloud? Weird. Have to admit I do love a dose of his Lightfoot concoction every now and then. Puts a spring in your step."]=3,
   ["The bank. Aye. You'll find the bankers in the northwest corner of the city in the Tradewinds Market district. They're on the east side of the lower level. That reminds me. I need to go double-check my account after this shift is over. They don't offer overdraft protection."]=4,
+},
+[136641]={ -- Brann Bronzebeard
+  ["This swamp has to have somethin' worth diggin' up somewhere!"]=1,
+},
+[136661]={ -- Glibb
+  ["Glibb looks at you curiously. Brann doesn't have the heart to tell him he's not a monkey."]=1,
+},
+[136675]={ -- Brann Bronzebeard
+  ["Don't do anythin' I wouldn't do, adventurer."]=1,
 },
 [136907]={ -- Magni Bronzebeard
   ["I can hear the cries o' the world beneath my feet. Azeroth trembles in pain! We must find a way tae ease her sufferin'..."]=1,
@@ -30638,10 +30716,14 @@ SpeakStone_GossipTexts = {
 [141488]={ -- Zidormi
   ["Tirisfal has seen great powers rise and fall. But I wonder... will your kind ever truly glean lessons from its history? But I digress. Is your business in the past complete, champion?"]=1,
   ["Tiresfall has seen great powers rise and fall, but I wonder, will your kind ever truly glean lessons from its history, but I digress? Is your business in the past complete champion?"]=2,
+  ["Tirisfal... a place of beauty and darkness. A land fraught with regret... and graves. Your kind has fought to claim it time and time again. Do you wish to see it as it was prior to the latest war?"]=3,
 },
 [141489]={ -- Zidormi
   ["From these shores, you may gaze upon Teldrassil. Once a cradle of life, it is now a ruin of ash and fire. Even the World Trees must bow to the cycle of life. Everything born will die. No one understands this better than the Bronze Dragonflight. Would you like to see the tree as it once was?"]=1,
   ["Teldrassil... a magnificent sight, was it not? Often the most beautiful things are the most fleeting. Especially when mortals insist on shooting them with fire. Is your business in the past complete, champion?"]=2,
+},
+[141529]={ -- Lozu
+  ["The wildlife here is amazing. Krag'wa is nearby, I wonder if de presence of a Loa makes them stronger. Want to battle and test your pets against mine?"]=1,
 },
 [141584]={ -- Zurvan
   ["You already hold the most seals that you can. Use the seals you have before bothering me for more."]=1,
@@ -31252,11 +31334,23 @@ SpeakStone_GossipTexts = {
   ["What is it, adventurer?"]=1,
   ["If you wish to continue the fight in Draenor, take the portal to Ashran upstairs."]=2,
 },
+[149877]={ -- Tinkmaster Overspark
+  ["The secrets of Mechagon are about to be revealed to us."]=1,
+},
 [150087]={ -- Genn Greymane
   ["We're in the trap. All we can do is try to get out."]=1,
 },
 [150101]={ -- Lady Jaina Proudmoore
   ["There are so few of us left... but we must remain steadfast. If we fail, all that we've worked for is doomed."]=1,
+},
+[150117]={ -- Sapphronetta Flivvers
+  ["If you want me to come with you, you gotta invite my partner in life, love, and the lab...Grizzek Fizzwrench. Scoot upstairs and tell him the good news!"]=1,
+  ["Ooh, Mechagon, I heard it had been discovered! All the new technology! The possibilities make my toes wiggle! You bet I'll go! There's just one problem..."]=2,
+  ["I modified my Lightning Blast 3000 to a lower frequency allowing it to fuse tea leaves with Azerite particles. The taste of the tea, pairs perfectly with the energetic and lively nature of the Azerite ore. The results are most exciting... and surprisingly smooth!"]=3,
+  ["I've just discovered the two-hundred and forty third most useful thing to do with Azerite. Grab a cup of tea and test it out!"]=4,
+},
+[150121]={ -- Grizzek Fizzwrench
+  ["I bet you was expecting someone taller, less green, maybe a gnome?"]=1,
 },
 [150122]={ -- Honor Hold Mage
   ["Greetings, adventurer."]=1,
@@ -31340,6 +31434,10 @@ SpeakStone_GossipTexts = {
 },
 [151040]={ -- Lieutenant Tarenfold
   ["Where are they getting all these parrots? Bah. What do you need, adventurer?"]=1,
+},
+[151102]={ -- Cog Captain Winklespring
+  ["I don't know, you spend any time in Gnomeregan?"]=1,
+  ["The Tinkmaster sent word that you needed skilled pilots, so my crew and I came as fast as we could."]=2,
 },
 [151287]={ -- Telonis
   ["I thank Elune that we are alive and have allies strong enough to allow us the time and resources to recover."]=1,
@@ -31860,6 +31958,9 @@ SpeakStone_GossipTexts = {
   ["Archaeology? What is that? <He listens as you explain the archaeological process and reasoning.> Fascinating, but I do not believe we have anything like that here. You mortals may lose secrets to time, but things work differently here. However, if things change, I will be certain to let you know."]=2,
   ["Archaeology? What is that? He listens as you explain the archaeological process and reasoning. Fascinating, but I do not believe we have anything like that here. You mortals may lose secrets to time, but things work differently here. However, if things change, I will be certain to let you know."]=2,
 },
+[165382]={ -- Gormsmith Cavina
+  ["It's a good thing you're here. I'm running low on gorm to smith, if you catch my drift. Supplies, you say? Well, I won't turn them down. I could probably make something that would give you some temporary friends if you hand them over. What do you say?"]=1,
+},
 [165403]={ -- Opulence Ba'hare
   ["Welcome. What do you seek from the brokers? We are ever at your service."]=1,
 },
@@ -32114,6 +32215,9 @@ SpeakStone_GossipTexts = {
 [171808]={ -- Ta'tru
   ["Welcome. Are you buying or selling today?"]=1,
 },
+[171946]={ -- Lady Moonberry
+  ["Let's get sparkly!"]=1,
+},
 [172378]={ -- Ebon Blade Acolyte
   ["Greetings, adventurer, Lord Bolvar asked us to aid you."]=1,
 },
@@ -32131,6 +32235,9 @@ SpeakStone_GossipTexts = {
 },
 [172605]={ -- Foreman Flatfinger
   ["How can I help you?"]=1,
+},
+[172925]={ -- Animaflow Teleporter
+  ["The ancient device hums with power."]=1,
 },
 [173003]={ -- Nalcorn Talsen
   ["Mortal."]=1,
@@ -32202,11 +32309,20 @@ SpeakStone_GossipTexts = {
 [174183]={ -- Solivane
   ["What do you require?"]=1,
 },
+[174209]={ -- Lady Muunn
+  ["What form will you take?"]=1,
+},
 [174476]={ -- Lost Soul
   ["I prayed that the Goddess would hear us..."]=1,
   ["Is there any end to this torment?"]=2,
   ["I never gave up hope."]=3,
   ["Is it over?"]=4,
+},
+[174515]={ -- Astarii Starseeker
+  ["When I closed my eyes, I thought the next face I would see would be Elune's. Thank you for not giving up on us."]=1,
+},
+[174516]={ -- Jandria
+  ["Elune has not forgotten us. You, saving us, is proof of that. I wonder if there is still a part for us to play, a duty to fulfill. We must be patient."]=1,
 },
 [174564]={ -- Caretaker Kah-Rahm
   ["This area provides you access to services relating to your material possessions. We are relatively new to such concepts, so the Brokers have kindly offered to facilitate these services for you."]=1,
@@ -32237,6 +32353,9 @@ SpeakStone_GossipTexts = {
 },
 [174848]={ -- Testing Equipment
   ["The liquids and mixtures all bubble and spasm as you approach. Next to the equipment lies a large pair of tongs that look as though they would be adequate for dropping in samples of ooze. There is safety gear present, but it appears to be dusty and well-ignored. You don't think touching anything would be wise."]=1,
+},
+[175127]={ -- Wayfinder
+  ["When infused with an Attuned Shard, this device can open hidden pathways within the tower."]=1,
 },
 [175133]={ -- Pathscribe Roh-Avonavi
   ["The ways are re-opening. Has the Purpose sent you to us for this I wonder?"]=1,
@@ -32283,6 +32402,15 @@ SpeakStone_GossipTexts = {
 [177379]={ -- Baroness Vashj
   ["I have been in Revendreth for less than five minutes and the Accuser has tried to get me to 'atone' three times already. It would amuse me if the Primus had not warned me how dangerous she is in this place. It almost makes me feel sorry for Kael'thas."]=1,
 },
+[177434]={ -- Ysera
+  ["I hope we are not too late for Tyrande."]=1,
+},
+[177435]={ -- Khaliiq
+  ["I do as my baroness commands."]=1,
+},
+[177436]={ -- Baroness Vashj
+  ["Maw Walker. You've deigned to return, I see."]=1,
+},
 [177459]={ -- Protector Kah-Rev
   ["I will not let the vault fall to the Mawsworn."]=1,
 },
@@ -32301,14 +32429,40 @@ SpeakStone_GossipTexts = {
 [177927]={ -- Tal-Galan
   ["It is good to have you here, Maw Walker."]=1,
 },
+[177962]={ -- Lady Moonberry
+  ["Ready for some fun, adventurer?"]=1,
+},
+[177963]={ -- Cudgelface
+  ["We best keep a low profile, by helping out."]=1,
+},
+[177967]={ -- Lady Moonberry
+  ["I'm gonna try again, but, uh, just be ready for anything. Okay?"]=1,
+  ["Ready for some fun, adventurer?"]=2,
+},
 [178170]={ -- Night Guardian Vekraala
   ["I was dispatched by the Stonewright to ensure rest and relaxation is still maintained by those who fear the daggers and talons of the nathrezim. Consequently, I am also here to dispatch any additional nathrezim discovered in Sinfall with the utmost violence and expression of force. Just to clarify, are you here to announce yourself as a nathrezim?"]=1,
+},
+[178221]={ -- Busy Stoneborn
+  ["What?"]=1,
+},
+[178223]={ -- Terrified Stoneborn
+  ["What?"]=1,
+},
+[178254]={ -- Stoneborn Detainment Chief
+  ["I'm busy. Can't you see I'm dealing with a dreadlord captive? Find something useful to do."]=1,
+  ["I-- By the Stonewright's chisel! She'd have turned me into rubble for letting him escape. Thank you!"]=2,
+},
+[178255]={ -- Agitated Stoneborn
+  ["What?"]=1,
 },
 [178257]={ -- Archivist Roh-Suir
   ["Well met, Maw Walker. Is there something I can assist you with?"]=1,
 },
 [178260]={ -- The Stonewright
   ["Sinfall. This place holds barely a fraction of the power it once held. One more reason to despise the dreadlords and their arrogant actions against the Light. I had fully expected Sire Denathrius to order me to smash this place into ruin along with you and the Prince still in it. He never did. The relationship between Denathrius and Renathal is one not easily set aside by mere betrayal or attempted patricide, apparently."]=1,
+},
+[178412]={ -- The Stonewright
+  ["Speak quickly."]=1,
 },
 [178413]={ -- Prince Renathal
   ["For a time. When we combined the power of the medallions into the crown I wove in safeguards to ensure no one person could wear the crown alone by themselves for too long. And should the other Harvesters will it, medallions or no, they could reclaim their power from the crown with ancient words they are entrusted with. What we have forged together will only remain strong as long as we continue to work together."]=1,
@@ -32317,8 +32471,18 @@ SpeakStone_GossipTexts = {
 [178470]={ -- Ve'nari
   ["It is preferable when an investment pays off."]=1,
 },
+[178566]={ -- Lady Moonberry
+  ["Ready for some fun, adventurer?"]=1,
+},
 [178647]={ -- Secutor Mevix
   ["Never thought I'd be leading the charge against the Jailer in a destroyed plane stuck in the Maw."]=1,
+},
+[178664]={ -- Thiernax
+  ["To fight a great evil which had slain many. A coalition of champions had formed to kill the dark god who'd landed on our world. To succeed we needed the power the last Speaker had tried to invoke from Mother Moon. Thiernax chuckles sadly. We fought over that. It had already killed his mother. He did not wish for it to kill his husband too. But Elune's power was one of our greatest weapons against the monsters. So I did the ritual. Survived it. He stood by me. Our eyes dark as the new moons, we fought the monsters. I did not foresee the cost."]=1,
+  ["Queen's blessing upon you."]=2,
+},
+[178669]={ -- Winter Queen
+  ["The Queen regards you steadily."]=1,
 },
 [178676]={ -- Tal-Galan
   ["We are close to seeing the secrets of Korthia."]=1,
@@ -33006,6 +33170,7 @@ SpeakStone_GossipTexts = {
 },
 [187300]={ -- Gryrmpech
   ["When I retired, I decided to pick up gardening."]=1,
+  ["You have found yourself in the Gardens of Unity, hatchling. They are dedicated to the five dragonflights. Well, four of them, at least. This gazebo here is part of the green dragonflight's domain. To the south, there is an hourglass that serves as a beacon to the bronze dragonflight, and a grand red tree that belongs to the red dragonflight. To the east lies the blue dragonflight's gazebo, filled with arcane tomes and magical artifacts. I am just an old, retired drakonid who has found peace and quiet maintaining this gardens. It was very relaxing, until recently."]=2,
 },
 [187308]={ -- Garz
   ["Look at what they've done. Furbolg should not harm their own kin... Why do this?"]=1,
@@ -34528,11 +34693,15 @@ SpeakStone_GossipTexts = {
 },
 [194812]={ -- Elzara
   ["I demand to speak to the manager, this instant!"]=1,
+  ["The elementals were mean to me. They should be fired!"]=2,
 },
 [194843]={ -- Bridgette Holdug
   ["Oy! This is my spot! Find your own rock!"]=1,
   ["Find a cave you like and work fifteen paces down. Why fifteen? That's where I tend to hit diamonds!"]=2,
   ["What? Morchie? I have no idea what you're talking about, but could you take this little party elsewhere? I'm minding my mining here."]=3,
+},
+[194850]={ -- Clarence
+  ["Clarence makes a frustrated blurble!"]=1,
 },
 [194899]={ -- Guard-Captain Alowen
   ["The Primalists seem to have paused their attack. Do you bring news of their movements?"]=1,
@@ -34705,6 +34874,12 @@ SpeakStone_GossipTexts = {
 [196302]={ -- Tareqsen
   ["Clan Toghus is known for their food. This stew has been passed down in my family for generations! My grandmother, Yusa, used to make this recipe for the Khural. Though she cannot make the trip anymore, everybody asks for it! I am happy to prepare it this year."]=1,
 },
+[196416]={ -- Investigator Erima
+  ["To think that the rebel hideaway was right under our noses..."]=1,
+},
+[196432]={ -- Investigator Erima
+  ["It's alarming that the rebels were so easily swayed by the Primalists into harming their own kin."]=1,
+},
 [196437]={ -- Provisioner Zara
   ["It is my responsibility to ensure that we have everything we need for this Khural. My son has the honor of leading the hunting efforts to ensure that our plates are always full. However, he seems distracted as of late. A wandering heart seeks a hearth."]=1,
   ["Oh, how delightful! Such treats must be shared with the entire clan. That Dawa is kind to follow tradition, but we Shikaar have different values. We pride ourselves on mastery in our own crafts. To love my son is to love the hunt itself. A gesture of the hunt would be more appropriate. Dawa is no hunter, however. There is no shame in it. His duty is to answer to a higher call. There is a large gruff musken by the Nokhud enclave. Seek it out and bring the horns to the Windsage. They will make mighty ornaments for Narman and the rest of us will feast from the remains."]=2,
@@ -34727,6 +34902,9 @@ SpeakStone_GossipTexts = {
 },
 [196545]={ -- Polky Cogzapper
   ["Greetings! Polky Cogzapper at your humble service. Need magic? Engineering? I can do it both! Well, I do engineering as more of a part time thing. See, my true love is in studying the arcane arts! However, I'll never abandon my original calling as an engineer."]=1,
+},
+[196566]={ -- Investigator Erima
+  ["The rebels who harm innocents cannot be redeemed."]=1,
 },
 [196628]={ -- Ekhi
   ["I can instruct you in leatherworking. Interested?"]=1,
@@ -37653,7 +37831,7 @@ SpeakStone_GossipTexts = {
 [228158]={ -- Ripsnoodle
   ["There is no niche or kitsch that Entrepreneur Inc. can't solve in a pinch! Today we are caddies. Tomorrow? Who knows, but I am excited by the future!"]=1,
 },
-[228216]={ -- Nami
+[228216]={ -- Numi
   ["Nami is preoccupied, adjusting the viewfinder of the gigantic telescope."]=1,
   ["It's not the same without fresh spices, come back in a few days and I'll make you another!"]=2,
 },
@@ -39824,6 +40002,9 @@ SpeakStone_GossipTexts = {
 [245102]={ -- Dalnir
   ["Tending the roots takes time and dedication, which are the two building blocks of a healthy tradition."]=1,
 },
+[245103]={ -- Chonon
+  ["Being here, seeing the tree, I now understand. The tree is more than the sum of its roots. This is true for us as individuals, as well as for our people. We are part of this world, and the goddess would have wanted us to see her glory. The isolation of our people should be as yesterday's breeze."]=1,
+},
 [245104]={ -- Alton Parsons
   ["I was on a routine patrol in Elwynn Forest near a large tree. There was a flash of green light, and then I was here. The nature in this place is brutal and unforgiving."]=1,
 },
@@ -41583,6 +41764,9 @@ SpeakStone_GossipTexts = {
   ["Where would you like to fly?"]=1,
   ["..."]=1,
 },
+[254971]={ -- Zerella
+  ["Hail, hero. Come to make a name for yourself?"]=1,
+},
 [255011]={ -- Tactical Telemancer Seralia
   ["Let the army contend with the Devouring Host. I have orders to teleport you and any of your allies directly to the Darkwell. Let me know when you are ready."]=1,
 },
@@ -41769,6 +41953,10 @@ SpeakStone_GossipTexts = {
 },
 [256046]={ -- First Arcanist Thalyssra
   ["The mana here has been tampered with. i can feel it in the air. It reminds me of the worst times before Shal'aran."]=1,
+},
+[256071]={ -- Solelo
+  ["I'll be back with new books every day, so check back!"]=1,
+  ["Novels, tomes, and study notes! No matter what you like to read, there's a perfect book out there to bring home."]=2,
 },
 [256074]={ -- First Mate Nama
   ["..."]=1,
@@ -42821,6 +43009,7 @@ SpeakStone_GossipTexts = {
   ["This... may be difficult, adventurer. Are you ready?"]=1,
   ["Oenah is wide-eyed, drenched with sweat, and in obvious distress."]=2,
   ["<Orweyna is wide-eyed, drenched with sweat and in obvious distress.>"]=2,
+  ["Orweyna seems distracted and lost in thought."]=3,
 },
 [262880]={ -- Er'inye
   ["I lost my sight to this pit, but gained so much more. Come, let me show you."]=1,
@@ -43067,6 +43256,7 @@ SpeakStone_GossipTexts = {
   ["A question we have all been asking since it went quiet. No one knows specifically what happened. All we know is the state it was found in. I wasn't here when the Terrace fell... when Dar'Khan arrived... but I saw the aftermath. I had never seen the Omnium so empty--not a glimmer of power, nor a Magicule in sight. A barren, silent frame. It was unsettling to say the least."]=4,
   ["In all honesty, I'm not sure he intended to. His betrayal against the Convocation and our people was sickening, but I can't see him wanting to inflict damage to the Omnium. A repository containing forbidden knowledge he had been denied for so long was not something he'd seek to destroy. If anything, I expected him to try and steal the entire Omnium. Perhaps that's why he settled for a piece of it instead."]=5,
   ["Umbric smiles and glances at Rommath. Rommath may... barely tolerate my research, but the Omnium has always been well protected with safeguards and regulations. It has never been an open-source compendium of all things magic, thankfully. I shudder to think what Dar'Khan might have accomplished if he had been granted access. The rules in place have existed since the days of Dath'Remar. His first encounters with the Void or the devastation he witnessed with fel during the War of the Ancients are precisely why such magics were outlawed. With that said, perhaps there's discussions to be had."]=6,
+  ["Much has happened to Quel'Thalas since the Sunstrider Omnium first went dormant. Part of me wonders what path we might've followed had we been able to access the countless generations of Magister's knowledge. What might have been different... Alas, it is no time to reminisce. The Omnium has returned and we will not take it for granted. After all, understanding and mastering the magic of this world is the very reason Dath'Remar created this relic."]=7,
 },
 [264070]={ -- Grand Magister Rommath
   ["Much has happened to Quel'Thalas since the Sunstrider Omnium first went dormant. Part of me wonders what path we might've followed had we been able to access the countless generations of Magister's knowledge. What might have been different... Alas, it is no time to reminisce. The Omnium has returned and we will not take it for granted. After all, understanding and mastering the magic of this world is the very reason Dath'Remar created this relic."]=1,
@@ -43537,7 +43727,6 @@ SpeakStone_GossipTexts = {
 [268048]={ -- Darkspear Emissary
   ["hero, we could use more help out at Darkspear Islands against the Theramore Expeditionary Force. Are you willing to join in?"]=1,
   ["I am sorry, hero, but you are not experienced enough yet to enter Darkspear Islands."]=2,
-  ["I am sorry, $c, but you are not experienced enough yet to enter Darkspear Islands."]=2,
 },
 [268107]={ -- Roga
   ["Welcome. Oh, do you live here? My apologies. I suppose you should be welcoming me. We've been visiting your little island for ages, you see. It's beautiful. I'm surprised it took you a lot so long to put down roots here. It's hard to hang up the sword and kick off the boots if that's all you've ever known, I suppose."]=1,
@@ -44207,8 +44396,8 @@ SpeakStone_GossipTranscribed = {
   ["Shut inside this little house, I dream of joining the battles that rage outside the city walls. Still, duty compels me to share my knowledge with others who fight in my stead... for now."]=1,
   ["You are beyond my limited abilities. Seek out the night elf Ainethil in the Craftsmen's Terrace of Darnassus. She can teach you more. I only wish that I could go with you."]=2,
   ["My teachings would be too advanced for you at this stage. If you wish to learn more of potions, speak with Tel'Athir here instead."]=3,
-  ["Listen carefully, adventurer, for I have much knowledge to impart."]=4,
   ["Listen carefully adventurer, for I have much knowledge to impart."]=4,
+  ["Listen carefully, adventurer, for I have much knowledge to impart."]=4,
 },
 [5500]={
   ["You must choose a more experienced teacher. For you have surpassed my abilities. I advise you to speak with Lalicia Knightbreeze here. She has much knowledge to offer."]=3,
