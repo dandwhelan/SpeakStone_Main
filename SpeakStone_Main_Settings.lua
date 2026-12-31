@@ -185,8 +185,13 @@ function addon.VoicePackStatus(packs, clips, quests)
     return pill, tip, line, false
 end
 
--- What's new (newest first, up to 20 items). Player wording only.
+-- What's new (newest first, up to 20 items). Player wording only. WoW Forever has no delves: a line that names them is
+-- left out there (owner, 2026-12-31), so keep delves on a line of their own.
 local WHATS_NEW = {
+    { "7.0.4", "2026-12-31", {
+        "Raids have their own switch for lore stories, apart from Dungeons. In /ss > Zone lore.",
+        "Retail: Delves have their own switch too.",
+        "Nothing changes until you pick. If you had Dungeons off, raids stay off as well." } },
     { "7.0.3", "2026-12-31", {
         "Every voice pack has its own icon in the add-on list: a colour for each expansion, and a badge for quests, books, greetings or lore. WoW Forever's are emerald green.",
         "Retail: 100 new voiced lines, most of them greetings.",
@@ -382,7 +387,7 @@ function addon.ShowWhatsNew()
         lines[#lines + 1] = addon.MenuTheme().titleCode .. entry[1] .. "|r  " .. addon.MenuTheme().dimCode .. entry[2] .. "|r"
         if entry[4] then lines[#lines + 1] = entry[4] end
         for _, item in ipairs(entry[3]) do
-            lines[#lines + 1] = "  - " .. item
+            if not (addon.IS_FOREVER and item:find("[Dd]elve")) then lines[#lines + 1] = "  - " .. item end
         end
         lines[#lines + 1] = " "
     end
@@ -1326,11 +1331,11 @@ local function BuildLorePage(kit)
     local rTitle = MakePageTitle(p)
     local loreHead, loreNote, loreLink = LoreMissingRows(p)
     local hLore = MakeHeader(p, "Stories read as you arrive",
-        "Voiced stories of zones, areas, dungeons and bosses (Lore pack), told the first time you find each place.")
+        "Voiced stories of zones, areas, dungeons, raids and bosses (Lore pack), told the first time you find each place.")
     local rLoreBanner = MakeCheckPair(p, { option = "zoneLoreBanner", label = "A banner for a zone with no story to read",
         tooltip = "For a zone whose story is not read aloud (no clip installed, or Zones switched off above): shows its name and the opening of its story as you enter it, with Listen when there is a clip. A zone with a story to read is read, on the speech bar." }, nil)
     local rLoreRepeat = MakeCheckPair(p, { option = "loreRepeat", label = "Tell a place's story every time you arrive",
-        tooltip = "Zones, areas and dungeons are told again each time you come back to them, not just the first time; never the same place twice within 15 minutes, and not after a /reload. Bosses are told once. Off: each story plays once, and the Journal plays any of them again.",
+        tooltip = "Every place is told again each time you come back to it, not just the first time; never the same place twice within 15 minutes, and not after a /reload. Bosses are told once. Off: each story plays once, and the Journal plays any of them again.",
         keywords = "repeat again every visit" }, nil)
     local function SetLorePerCharacter(v)
         SpeakStone_MainDB.lorePerCharacter = v
@@ -1386,21 +1391,27 @@ local function BuildLorePage(kit)
           end },
     })
     local rLoreNarrate = CreateFrame("Frame", nil, p)
-    rLoreNarrate:SetSize(CONTENT_WIDTH, 28)
     local loreChecks = {
         { "loreNarrateZones", "Zones", "With the Lore pack: a zone's story the first time you enter it." },
         { "loreNarrateAreas", "Areas", "With the Lore pack: a town, camp or landmark's story the first time you walk into it." },
-        { "loreNarrateDungeons", "Dungeons", "With the Lore pack: a dungeon or raid's story the first time you enter it." },
-        { "loreNarrateBosses", "Bosses", "With the Lore pack: a boss's story the first time you target it out of combat (or after the fight, if you pull it first)." },
+        { "loreNarrateDungeons", "Dungeons", "With the Lore pack: a dungeon's story the first time you enter it." },
+        { "loreNarrateRaids", "Raids", "With the Lore pack: a raid's story the first time you enter it." },
+        { "loreNarrateBosses", "Bosses", "With the Lore pack: a boss's story the first time you target it out of combat (or after the fight, if you pull it first), wherever you meet it." },
     }
+    -- WoW Forever has no delves.
+    if not addon.IS_FOREVER then
+        table.insert(loreChecks, 5, { "loreNarrateDelves", "Delves", "With the Lore pack: a delve's story the first time you enter it." })
+    end
     local readLabel = rLoreNarrate:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    readLabel:SetPoint("LEFT", rLoreNarrate, "LEFT", 2, 0)
+    readLabel:SetPoint("TOPLEFT", rLoreNarrate, "TOPLEFT", 2, -7)
     readLabel:SetText("Stories of")
+    -- Three to a line: the places you walk through and dungeons, then raids, delves and bosses.
     for i, spec in ipairs(loreChecks) do
         local c = MakeCheck(rLoreNarrate, spec[1], spec[2], spec[3], nil, 90, "story read aloud")
-        c:SetPoint("LEFT", 100 + (i - 1) * 114, 0)
+        c:SetPoint("TOPLEFT", 100 + ((i - 1) % 3) * 114, -4 - math.floor((i - 1) / 3) * 26)
     end
-    rLoreNarrate.height = 30
+    rLoreNarrate:SetSize(CONTENT_WIDTH, 54)
+    rLoreNarrate.height = 56
     local rLoreGap = MakeSliderRow(p, {
         option = "loreAreaGap", min = 0, max = 10, step = 1, default = 3, low = "None", high = "10 min",
         title = "Gap between area stories",

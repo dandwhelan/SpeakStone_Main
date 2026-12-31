@@ -102,7 +102,7 @@ end
 local LORE_PACK_NEWS_TEXT = "New optional extra: the SpeakStone Lore pack\n\n"
     .. "A storyteller tells the story of each zone, area, dungeon and boss the first time you arrive, and the Journal's "
     .. "Lore book plays any story again.\n\n"
-    .. "Choose which stories play in Settings > Zone lore: switch Zones, Areas, Dungeons and Bosses on or off, "
+    .. "Choose which stories play in Settings > Zone lore: switch Zones, Areas, Dungeons, Raids and Bosses on or off, "
     .. "and set the gap between area stories.\n\n"
     .. "Install \"%s\" from CurseForge if you'd like it; SpeakStone works just the same without it."
 

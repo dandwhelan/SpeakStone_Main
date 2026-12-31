@@ -927,7 +927,8 @@ end
 -- What's new, for a player from before: one line for each step to come, and nothing on it to click
 -- --------------------------------------------------------------------------
 local NEWS = {
-    { "INV_Scroll_03", "Fifteen new speech bars", "Each has matching story, boss and delve cards. Or words that drift into space." },
+    { "INV_Scroll_03", "Fifteen new speech bars", (addon.IS_FOREVER and "Each has matching story and boss cards." or "Each has matching story, boss and delve cards.")
+        .. " Or words that drift into space." },
     { "INV_Misc_Gear_01", "Make it yours", "Any size, as many lines as you like, and it can unroll, drop in or pop up." },
     { "Ability_Warrior_BattleShout", "Your volume, your choice", "Pick which of the game's sliders the voices follow." },
     { "INV_Gizmo_02", "On a PlayStation controller", "The light bar follows the voice, and the triggers tick as lines start.", pad = true },

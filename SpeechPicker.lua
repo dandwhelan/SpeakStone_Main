@@ -23,7 +23,8 @@ local WORDS = {
       tooltip = "Yellow words that drift up and away into the stars, like the start of a space film." },
 }
 local SAMPLES = { { "quest", "Quest" }, { "gossip", "Gossip" }, { "directions", "Directions" }, { "lore", "Lore" },
-    { "boss", "Boss" }, { "delve", "Delve" } }
+    { "boss", "Boss" } }
+if not addon.IS_FOREVER then SAMPLES[#SAMPLES + 1] = { "delve", "Delve" } end      -- WoW Forever has no delves
 local LIST_W, HEAD, PAD = 158, 20, 12
 local IN_GAME = 6            -- seconds the bar stays out of the picture (stage.InGame)
 

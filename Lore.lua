@@ -8,7 +8,7 @@ local addonName, addon = ...
 --   * Discovery: a zone, area or dungeon is found the first time you enter it, a boss the first time you target it
 --     or pull it. Found places are remembered for the account (SpeakStone_MainDB.loreFound, keyed by clip name), or for each
 --     character with lorePerCharacter on (addon.LoreProgress).
---   * Narration (on by default, one switch each for zones, areas, dungeons and bosses): a place is told once, when
+--   * Narration (on by default, one switch each for zones, areas, dungeons, raids, delves and bosses): a place is told once, when
 --     it is first found; an area not within a few minutes of the last area story (loreAreaGap). It waits for silence: never over a quest line, a book or another story, and never in combat (a
 --     boss pulled before it was targeted is told once the fight is over). Play every time (loreRepeat, off by
 --     default): a zone, area or dungeon is told again each time you come back to it.
@@ -503,15 +503,24 @@ local function InCombat()
     return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player"))
 end
 
--- One switch per kind (owner 2026-12-05: "the option to turn on and off zones and areas"), all on by default.
+-- One switch per kind (owner 2026-12-05: "the option to turn on and off zones and areas"), all on by default. Raids and
+-- delves are entries of kind "dungeon" with a switch of their own (owner 2026-12-31). The pack marks a delve; the game
+-- says which instance is a raid as you enter it (LoreCheckPlace sets entry.raid). Bosses have one switch everywhere.
 local SWITCH = { zone = "loreNarrateZones", area = "loreNarrateAreas", dungeon = "loreNarrateDungeons",
-                 boss = "loreNarrateBosses" }
+                 raid = "loreNarrateRaids", delve = "loreNarrateDelves", boss = "loreNarrateBosses" }
 local lastAreaAt
+
+local function SwitchFor(entry)
+    if entry.kind == "dungeon" then
+        return entry.delve and SWITCH.delve or entry.raid and SWITCH.raid or SWITCH.dungeon
+    end
+    return SWITCH[entry.kind]
+end
 
 local function NarrateOn(entry)
     local db = SpeakStone_MainDB
     if not db or db.loreNarrate == false then return false end
-    if db[SWITCH[entry.kind] or ""] == false then return false end
+    if db[SwitchFor(entry) or ""] == false then return false end
     return true
 end
 
@@ -614,14 +623,16 @@ end
 -- that map ID is the instance, as for a dungeon, and their bosses fire ENCOUNTER_START with DungeonEncounter IDs.
 local DELVE_DIFFICULTY = 208
 
--- The instance you are in, its name, and whether it is a delve; nil outside a dungeon, raid or delve. Another
--- scenario counts only when the pack names its map.
+-- The instance you are in, its name, whether it is a delve and whether it is a raid; nil outside a dungeon, raid or
+-- delve. Another scenario counts only when the pack names its map.
 local function InstanceID()
     if not (IsInInstance and IsInInstance()) or not GetInstanceInfo then return nil end
     -- name, instanceType, difficultyID, difficultyName, maxPlayers, dynamicDifficulty, isDynamic, instanceID
     local ok, name, instanceType, difficultyID, _, _, _, _, instanceID = pcall(GetInstanceInfo)
     if not ok then return nil end
-    if instanceType == "party" or instanceType == "raid" then return instanceID, name, false end
+    if instanceType == "party" or instanceType == "raid" then
+        return instanceID, name, false, instanceType == "raid"
+    end
     if instanceType == "scenario" and instanceID then
         if difficultyID == DELVE_DIFFICULTY then return instanceID, name, true end
         if L.dungeonByInstance[instanceID] then return instanceID, name, false end
@@ -696,10 +707,11 @@ function addon.LoreCheckPlace()
     local function Done()
         if next(nowHere) then lastHere, seeding = nowHere, false end
     end
-    local instanceID, instanceName, delve = InstanceID()
+    local instanceID, instanceName, delve, raid = InstanceID()
     if instanceID then
         local dungeon = addon.LoreDungeonFor(instanceID, instanceName)
         if dungeon then
+            dungeon.raid = raid or nil      -- for the Raids switch (SwitchFor)
             addon.LoreDiscover(dungeon, function() return InstanceID() == instanceID end, Arrived(dungeon))
             return Done()
         end

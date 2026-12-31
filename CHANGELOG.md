@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.4 (2026-12-31)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### New
+
+- Raids and Delves each have their own on/off switch for lore stories. Before, both followed Dungeons. In /ss > Zone lore you can now choose Zones, Areas, Dungeons, Raids, Delves and Bosses one by one.
+- A place you have switched off still counts as found, and you can play its story from the Journal at any time.
+- Nothing changes until you pick. If you had Dungeons off, raids and delves stay off too.
+
+This version changes the base add-on only. Your voice packs stay as they are.
+
 ## 7.0.3 (2026-12-31)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
