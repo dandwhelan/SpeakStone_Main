@@ -69,5 +69,5 @@ read_globals = {
     "UnitGUID", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitLevel", "UnitName", "UnitOnTaxi", "UnitRace", "UnitSex",
     "C_AddOnProfiler", "GetActiveQuestID", "GetAvailableQuestInfo", "GetFramerate", "GetNumActiveQuests", "GetNumAvailableQuests", "GetPhysicalScreenSize",
     "WorldFrame", "YES", "debugprofilestop", "debugstack", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strlower",
-    "strsplit", "strtrim", "time", "tinsert", "wipe",
+    "date", "strsplit", "strtrim", "time", "tinsert", "wipe",
 }
