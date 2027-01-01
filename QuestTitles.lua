@@ -39857,6 +39857,7 @@ SpeakStone_QuestTitles = {
 [95147]="The Lost Scout",
 [95148]="Southern Watch Gnoll Report",
 [95156]="Stuff 'Em and Stick 'Em",
+[95160]="A Ritual Candle",
 [95161]="Remember That I Love You",
 [95162]="Paletusk Harvesting",
 [95163]="Drive Them Back",
@@ -39948,6 +39949,7 @@ SpeakStone_QuestTitles = {
 [95330]="Love Thy Neighbor",
 [95333]="Smoldering Hide of the Beast",
 [95336]="Frenzied Fossicking",
+[95337]="Find my Brother",
 [95349]="The Earthen Ring",
 [95350]="Welcome to Azeroth",
 [95355]="The Messenger",
@@ -39955,6 +39957,9 @@ SpeakStone_QuestTitles = {
 ]==],
 [==[
 
+[95366]="Prove Your Work: Alchemy",
+[95367]="Prove Your Work: Blacksmithing",
+[95370]="Prove Your Work: Leatherworking",
 [95373]="A Nebulous Endeavour",
 [95374]="Hexxed Cloth",
 [95378]="The Hydra's Head",
@@ -40495,6 +40500,7 @@ SpeakStone_QuestTitles = {
 [96899]="Bandarion Keep",
 [96912]="Field of Honor: Week 1",
 [96913]="Field of Honor: Week 2",
+[96914]="Field of Honor: Week 3",
 [96916]="Field of Honor: Week 5",
 [96919]="Field of Honor: Week 8",
 [96920]="Field of Honor: Week 9",

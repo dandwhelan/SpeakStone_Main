@@ -276,8 +276,7 @@ do
 end
 
 -- Each card on top of its look, and its frame's pieces on top of the look's frame.
-for _, key in ipairs(addon.SpeechLookOrder) do
-    local look = S[key]
+function addon.SpeechLookCards(look)
     for kind, more in pairs(look.stories) do
         local card = {}
         local from = more
@@ -289,6 +288,18 @@ for _, key in ipairs(addon.SpeechLookOrder) do
         if card.art then card.art = With(look.art, { cols = card.art.cols, rows = card.art.rows }) end
         look.stories[kind] = With(look, card)
     end
+end
+for _, key in ipairs(addon.SpeechLookOrder) do addon.SpeechLookCards(S[key]) end
+
+-- How the Teletext look brings in its words. Here and not in SpeechTeletext.lua: the settings page asks for them, and a game
+-- updated while it runs does not load a new file until it is restarted.
+addon.TeletextLoads = {
+    { value = "page", label = "Page first", w = 90, tooltip = "The page comes in row by row as the voice starts. Then the words change colour as they are read." },
+    { value = "voice", label = "With the voice", w = 112, tooltip = "Each line comes in when the voice reaches it." },
+}
+
+function addon.TeletextWithVoice()
+    return (SpeakStone_ForeverMainDB or SpeakStone_MainDB or {}).speechTeletextLoad == "voice"
 end
 
 -- The card a line gets on a drawn look: the look itself, or a story's (kind: SpeechFrame.lua's LoreMode).

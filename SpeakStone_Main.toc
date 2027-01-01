@@ -6,7 +6,7 @@
 ## Author: Nerf, SpeakStone@beanw.co.uk
 ## X-Wago-ID: 4N2kQZ6L
 ## X-Curse-Project-ID: 1708764
-## Version: 7.0.4
+## Version: 7.0.5
 ## SavedVariables: SpeakStone_MainDB
 ## SavedVariablesPerCharacter: SpeakStone_LoreCharDB
 
@@ -54,6 +54,7 @@ UIKit.lua
 QuickSettings.lua
 SpeechLooks.lua
 SpeechGameArt.lua
+SpeechTeletext.lua
 SpeechFrame.lua
 SpeechCards.lua
 SpeechPicker.lua

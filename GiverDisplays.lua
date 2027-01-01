@@ -3108,7 +3108,6 @@ SpeakStone_GiverDisplay = {
   ["Huntsman Markhor"]=28263,
   ["Huntsman Russell"]=29292,
   ["Huo"]=39915,
-  ["Huojin Monk"]=45866,
   ["Hurak Wildhorn"]=30568,
   ["Hurlston Stonesthrow"]=31336,
   ["Hurried Courier"]=138092,

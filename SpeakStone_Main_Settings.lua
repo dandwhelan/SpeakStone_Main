@@ -188,6 +188,13 @@ end
 -- What's new (newest first, up to 20 items). Player wording only. WoW Forever has no delves: a line that names them is
 -- left out there (owner, 2026-12-31), so keep delves on a line of their own.
 local WHATS_NEW = {
+    { "7.0.5", "2027-01-01", {
+        "Speech bar: a new look, Teletext. The words come in row by row, like a page on an old television. Pick it in /ss > Speech bar.",
+        "With Teletext you choose how the text comes: the page first, or each line with the voice.",
+        "Retail: 323 new voiced lines. WoW Forever: 99 new voiced lines.",
+        "Scenes and objects that nobody speaks are now read by the narrator, about 540 lines.",
+        "Retail: over 50 characters now sound the same as in WoW Forever, and the Stoneborn have new voices.",
+        "If the game was open while you updated, close it fully and start it again. Update your voice packs together with this add-on." } },
     { "7.0.4", "2026-12-31", {
         "Raids have their own switch for lore stories, apart from Dungeons. In /ss > Zone lore.",
         "Retail: Delves have their own switch too.",
@@ -902,6 +909,13 @@ local function BuildScreenPage(kit)
         for _, key in ipairs(addon.SpeechLookOrder) do words[#words + 1] = addon.SpeechLooks[key].label end
         Index(rBarLook, "Look of the speech bar", table.concat(words, " "))
     end
+    local rTeletext = MakeSegmentRow(p, "The text comes", addon.TeletextLoads,
+        function() return addon.TeletextWithVoice() and "voice" or "page" end,
+        function(v)
+            SpeakStone_MainDB.speechTeletextLoad = v
+            NotifySetting("speechTeletextLoad")
+            addon.SpeechFrameGlimpse(true, nil, 6)
+        end, "How the Teletext look brings in its words.", nil, "teletext load line row page animation television")
     -- On every look (owner, 2026-12-29: "all options need a way to make smaller").
     local textSizes = {}
     for _, size in ipairs(addon.SpeechTextSizes) do
@@ -1041,6 +1055,7 @@ local function BuildScreenPage(kit)
         rTitle, hStyle, rCards, rPreview, 10,
         { frame = hBar,        when = isBar, reveal = true },
         { frame = rBarLook,    when = isBar, reveal = true },
+        { frame = rTeletext,   when = function() return isBar() and SpeakStone_MainDB.speechBar == "teletext" end, reveal = true },
         { frame = hFloat,      when = isFloat, reveal = true },
         { frame = hSub,        when = isSub, reveal = true },
         { frame = rColours,    when = hasColours, reveal = true },

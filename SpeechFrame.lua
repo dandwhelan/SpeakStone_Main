@@ -431,8 +431,11 @@ end
 -- player picked another), the rest in faded ink. "Fade other paragraphs" off keeps the unread words dark too.
 -- at: the spoken word's token, or nil before the first word.
 local function ScrollSegTexts(at)
-    local plain, lit = frame.plain, addon.HighlightCode(not Look().dark)
-    local fade, look = addon.FadeCode(true) ~= nil, Look()
+    local look = Look()
+    local plain, lit = frame.plain, addon.HighlightCode(not look.dark)
+    if look.lit and (DB().highlightColour or "auto") == "auto" then lit = look.lit end
+    -- Lines that come with the voice have no words still to be read but the line's own.
+    local fade = addon.FadeCode(true) ~= nil and not (frame.pageStep and addon.TeletextWithVoice())
     local from, to = at and at.s or 1, at and at.e or 0
     local texts = {}
     for i, seg in ipairs(frame.segs) do
@@ -499,12 +502,13 @@ local function LitSegTexts(index, span)
                 curPara = seg.para
                 local frac = (cur.s - seg.da) / math.max(1, seg.db - seg.da + 1)
                 frame.spokenY = (seg.top or 0) + math.max(0, frac) * (seg.h or 0)
-                -- With one or two lines in view an estimate can roll the word out of sight.
-                if SCROLL.Few() then frame.spokenY = WordLineTop(seg, cur) end
+                -- With one or two lines in view an estimate can roll the word out of sight, or turn a page too soon.
+                if SCROLL.Few() or frame.pageStep then frame.spokenY = WordLineTop(seg, cur) end
                 break
             end
         end
     end
+    if DB().subtitleHighlight == false then return PlainSegTexts() end      -- only its place was asked for (Refresh)
     if ScrollLook() then
         return ScrollSegTexts(cur)
     end
@@ -1041,7 +1045,10 @@ function SCROLL.Layers()
     if frame.scrollArt then frame.scrollArt:SetFrameLevel(level - 1) end
     if frame.lookArt then frame.lookArt:SetFrameLevel(level - 1) end
     if page.ssSlice then page.ssSlice:SetFrameLevel(level - 2) end
-    for _, art in pairs(frame.ownArts or {}) do art:SetFrameLevel(level - 2) end
+    for _, art in pairs(frame.ownArts or {}) do
+        art:SetFrameLevel(level - 2)
+        if art.Layers then art:Layers(level) end
+    end
 end
 
 -- look: whose frame to show, or false for none.
@@ -1121,7 +1128,7 @@ local function ApplyLayout()
     frame.subtitle:SetWordWrap(paper and Look().subLines ~= nil)
     if frame.subtitle.SetMaxLines then frame.subtitle:SetMaxLines(paper and Look().subLines or 1) end
     -- The scroll's times stand at the ends of its progress line, always in view, so the header's goes.
-    frame.progress:SetHeight(paper and 3 or 2)
+    frame.progress:SetHeight(paper and (Look().barHeight or 3) or 2)
     frame.timeNow:SetShown(paper)
     frame.timeAll:SetShown(paper)
     frame.controls.time:SetShown(not paper)
@@ -1626,7 +1633,7 @@ local function Build()
     scroll:SetScript("OnMouseWheel", function(self, delta)
         -- A manual scroll pauses the auto-scroll for a few seconds.
         frame.manualScrollUntil = GetTime() + 4
-        local target = (frame.scrollTarget or self:GetVerticalScroll()) - delta * frame.lineHeight * 2
+        local target = (frame.scrollTarget or self:GetVerticalScroll()) - delta * (frame.pageStep or frame.lineHeight * 2)
         frame.scrollTarget = math.max(0, math.min(target, self:GetVerticalScrollRange()))
     end)
     -- Every frame, glide toward scrollTarget instead of jumping there: the text rolls up smoothly as it is read.
@@ -1642,7 +1649,7 @@ local function Build()
         local target = frame.scrollTarget
         if not target then return end
         local diff = target - now
-        if math.abs(diff) < 0.3 then
+        if math.abs(diff) < 0.3 or frame.pageStep then      -- a page is turned, not rolled
             if diff ~= 0 then self:SetVerticalScroll(target) end
             return
         end
@@ -1775,7 +1782,7 @@ function addon.SpeechFrameApplyFont()
         local serifItalic = serif and ScrollFont("italic")
         local italic = serifItalic or (addon.NarratorItalicFontPath and addon.NarratorItalicFontPath())
         if italic then
-            frame.narrFont:SetFont(italic, 12 + add - (serifItalic and 0 or 1), flags)
+            frame.narrFont:SetFont(italic, 12 + add + (not serifItalic and -1 or Look().oneSize and 1 or 0), flags)
         else
             local smaller = addon.ApplyReadingFont and addon.ApplyReadingFont(frame.narrFont, 12 + add - 2, flags)
             if not smaller then
@@ -1848,6 +1855,13 @@ function addon.SpeechFramePaint()
     frame.subtitle:SetTextColor(unpack(theme.sub))
     addon.ThemeShadow(frame.controls.time, addon.Theme())
     frame.controls.time:SetTextColor(unpack(theme.sub))
+    -- The progress line: plain, or a look's own picture of one (barArt), which the game cuts where the voice is.
+    local barArt = paper and Look().barArt
+    if barArt ~= frame.barArt then
+        frame.barArt = barArt
+        frame.progress:SetStatusBarTexture(barArt or "Interface\\TargetingFrame\\UI-StatusBar")
+        frame.track:SetVertexColor(1, 1, 1, 1)
+    end
     frame.progress:SetStatusBarColor(theme.accent[1], theme.accent[2], theme.accent[3], 0.9)
     frame.track:SetColorTexture(unpack(theme.track))
     -- The still picture's thin ring and its soft halo, in the theme's accent.
@@ -1883,7 +1897,12 @@ function addon.SpeechFramePaint()
         frame.timeNow:SetTextColor(unpack(ink.quiet))
         frame.timeAll:SetTextColor(unpack(ink.quiet))
         frame.progress:SetStatusBarColor(unpack(ink.live))
-        frame.track:SetColorTexture(unpack(ink.track))
+        if barArt then
+            frame.track:SetTexture(barArt)
+            frame.track:SetVertexColor(unpack(ink.track))
+        else
+            frame.track:SetColorTexture(unpack(ink.track))
+        end
         frame.ring:SetColorTexture(unpack(ink.ring))
         local halo = ink.halo or { ink.ring[1], ink.ring[2], ink.ring[3], 0.35 }
         frame.ringHalo:SetColorTexture(halo[1], halo[2], halo[3], halo[4])
@@ -2448,7 +2467,7 @@ local function NameAndQuest(look, width, hasTitle)
         name:SetWidth(width)
         if look.subTop then
             sub:SetPoint("TOPLEFT", frame, "TOPLEFT", look.left, -look.subTop - frame.drop)
-            sub:SetWidth(WIDTH - look.left - look.right)
+            sub:SetWidth(WIDTH - look.left - look.right - (look.pages and 48 or 0))      -- the page count stands there
         elseif look.subBottom then
             sub:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", look.nameLeft, look.subBottom)
             sub:SetWidth(width)
@@ -2636,6 +2655,9 @@ local function Fill(sd)
         -- Whole lines on the small bar, so the last scroll step also lands on a line.
         if WholeLines() then pad = frame.lineHeight * math.floor(lines / 2) end
     end
+    -- A look of pages (SpeechTeletext.lua): the text is filled up to whole ones.
+    frame.pageStep = own and own.pages and scrollHeight or nil
+    if frame.pageStep then pad = math.ceil(textHeight / scrollHeight - 0.01) * scrollHeight - textHeight end
     frame.scrollChild:SetSize(width, textHeight + pad)
     -- Never shorter than the portrait needs.
     local saved = frame.headerInline and HEADER_ROW or 0
@@ -2653,6 +2675,9 @@ local function Fill(sd)
     frame.scroll:SetVerticalScroll(0)
     frame.scrollTarget = 0
     frame.filledFor = sd
+    if frame.pageStep then
+        frame.ownArt:Filled(sd, frame.headHeight, frame.lineHeight, lines, math.ceil(textHeight / frame.lineHeight - 0.05))
+    end
     addon.SpeechFrameRefreshStar()
 end
 
@@ -2685,7 +2710,7 @@ local function Refresh()
     if frame.plain and addon.ReadTokens then
         -- Paused, the scroll keeps its place: its unread words are faded, and darkening them all would look finished.
         local reading = not paused and sd.isPlaying or paused and ScrollLook()
-        local playing = duration and reading and (DB().subtitleHighlight ~= false)
+        local playing = duration and reading and (DB().subtitleHighlight ~= false or frame.pageStep)
             and not frame.plain:find("|", 1, true)
         if playing then
             if frame.readPlain ~= frame.plain or frame.readDuration ~= duration then
@@ -2726,7 +2751,9 @@ local function Refresh()
             -- Whole lines only, so no line is shown cut in half at the top or bottom -- except in compact
             -- mode, where the text rolls up continuously with the voice instead of stepping a line at a time
             -- (owner, 2026-11-19: "make it scroll through smoothly").
-            if SCROLL.Few() then
+            if frame.pageStep then
+                target = math.floor(y / frame.pageStep + 0.001) * frame.pageStep      -- the page the spoken line is on
+            elseif SCROLL.Few() then
                 local step = frame.lineHeight or 1
                 target = math.floor(y / step + 0.01) * step      -- the spoken line at the top
             elseif not Compact() or ScrollLook() then
@@ -2737,6 +2764,11 @@ local function Refresh()
         end
     else
         frame.progress:SetValue(0)
+    end
+    if frame.pageStep then
+        local y = duration and (frame.spokenY or math.min(1, elapsed / duration) * frame.textHeight)
+        frame.ownArt:Follow(y and math.floor(y / frame.lineHeight + 0.01), math.floor((frame.scrollTarget or 0) / frame.pageStep + 0.5),
+            GetTime() < (frame.manualScrollUntil or 0), paused)
     end
     local total = addon.queueTotal or 0
     local queuePos = (total > 1 and not sd.preview) and (addon.queuePos or 1) or 0
@@ -3625,6 +3657,13 @@ function OpenMenu(owner)
             linesMenu:CreateRadio(n == 1 and "1 line" or n .. " lines", function() return Lines() == n end,
                 function() Set("speechLines", n) end)
         end
+        if Bar() == "teletext" then
+            local loads = root:CreateButton("The text comes")
+            for _, way in ipairs(addon.TeletextLoads) do
+                loads:CreateRadio(way.label, function() return addon.TeletextWithVoice() == (way.value == "voice") end,
+                    function() Set("speechTeletextLoad", way.value) end)
+            end
+        end
         if LoreCard(current) then addon.LoreCardMenu(root) end
         if Bar() == "large" then
             linesMenu:CreateDivider()
@@ -3770,7 +3809,7 @@ function addon.SpeechSettingChanged(key)
         Relook()
     elseif key == "speechFloatShade" and frame then
         addon.SpeechFramePaint()
-    elseif (key == "speechFitText" or key == "storyCard") and frame then
+    elseif (key == "speechFitText" or key == "storyCard" or key == "speechTeletextLoad") and frame then
         if key == "storyCard" and current then current.loreSmall, current.loreOpenAt = nil, nil end      -- from the start
         frame.filledFor = nil
     elseif key == "showReportButton" then

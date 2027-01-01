@@ -456,6 +456,9 @@ local defaultSettings = {
     -- drawn looks are in SpeechLooks.lua (2026-12-29). Keystone is the default since 2026-12-29 (owner: "this is my fav
     -- view. it should be the default from now on until pick there own style"); a bar already saved is kept.
     speechBar = "keystone",
+    -- The Teletext look (SpeechTeletext.lua): "page", the page comes in row by row and then follows the voice, or "voice",
+    -- each line comes when the voice reaches it (owner, 2027-01-01: both, page first).
+    speechTeletextLoad = "page",
     -- The bar's buttons and time: "hover" (hidden until you point at the bar or click it) or "always".
     speechButtons = "hover",
     speechButtonAlpha = 0.25,   -- how solid those buttons are, 0.1 to 1; the one under the mouse is always solid

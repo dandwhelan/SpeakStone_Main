@@ -1,5 +1,24 @@
 # Changelog
 
+## 7.0.5 (2027-01-01)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### New
+
+- Speech bar: a new look, Teletext. The words come in row by row, like a page on an old television, with four coloured keys for Replay, Pause, Skip and Journal. Long texts turn pages. Pick it in /ss > Speech bar.
+- With the Teletext look you can choose how the text comes: Page first (the page loads, then follows the voice) or With the voice (each line comes when it is read).
+
+### Voices
+
+- Retail: 323 new voiced lines, most of them greetings.
+- WoW Forever: 99 new voiced lines, most of them quest lines.
+- Scenes and objects that are only described, not spoken by anyone, are now read by the narrator: about 540 lines that a character used to read.
+- Retail: over 50 characters who sounded different in Retail and WoW Forever now have the same voice in both.
+- Retail: the Stoneborn in Revendreth have new voices that suit them better.
+
+If the game was open while you updated, close it fully and start it again, or the new look will be missing. Update your voice packs together with the base add-on.
+
 ## 7.0.4 (2026-12-31)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
