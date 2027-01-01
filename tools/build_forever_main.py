@@ -32,6 +32,9 @@ DATA_FILES = {
     # (tools/build_giver_displays.py, tools/lore/build_lore_art.py). Copying retail's put retail's 8,000 givers and
     # retail art IDs into Forever (sync PR #18, 2026-12-11).
     "GiverDisplays.lua", "LoreArt.lua",
+    # Gossip clips matched by their words alone: each list names clips in its own game's voice packs. Copying retail's
+    # offered Forever 66 clips that none of its packs hold (sync PR #23, 2026-12-31).
+    "GossipTextClips.lua",
 }
 COPY_DIRS = ["Art", "Libs"]
 # Not cs_icon.tga: Forever has its own, on an emerald ground (2026-12-31).
