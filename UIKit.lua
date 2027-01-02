@@ -126,8 +126,13 @@ local function Warm(widget, paint)
 end
 
 -- button.quiet: an entry in a list: only its words until it is pointed at or chosen.
+-- A theme with hues (MenuThemes.lua) gives every button the next of them: its words are in it, and it fills with it under
+-- the mouse and when chosen.
+local made = 0
 function UIK.Button(parent, text, width, height, onClick)
     local button = CreateFrame("Button", nil, parent)
+    made = made + 1
+    local turn = made
     button:SetSize(width, height or 22)
     button.bg = button:CreateTexture(nil, "BACKGROUND")
     button.bg:SetAllPoints()
@@ -139,12 +144,16 @@ function UIK.Button(parent, text, width, height, onClick)
     local function Paint()
         local ui = UI()
         local style = ui.button
-        local ink = style.text
+        local hue = style.hues and style.hues[turn % #style.hues + 1]
+        local ink = hue or style.text
         local fill
         if not button:IsEnabled() then
             fill, ink = style.off, style.textOff
         elseif button.selected then
-            fill, ink = style.selected, style.textSel
+            fill, ink = hue or style.selected, style.textSel
+        elseif hue and not button.quiet then
+            local heat = button.heat or 0
+            fill, ink = Between(style.bg, hue, heat), heat > 0.4 and style.textSel or hue
         else
             fill = Between(style.bg, style.hover, button.heat or 0)
         end
@@ -152,11 +161,12 @@ function UIK.Button(parent, text, width, height, onClick)
         if quiet then
             local hover = ui.hover
             Fill(button.bg, hover, true, (hover[4] or 0.1) * (button.heat or 0))
-            ink = ui.text
+            ink = hue or ui.text
         else
             Fill(button.bg, fill, ui.flat)
         end
-        local edge = button.selected and ui.accent or style.edge
+        local edge = button.selected and (ui.ring or ui.accent) or style.edge
+        button.border:SetThickness(ui.ring and button.selected and 2 or 1)
         button.border:SetColor(edge[1], edge[2], edge[3], quiet and 0 or 1)
         button.label:SetTextColor(ink[1], ink[2], ink[3])
         addon.MenuType(button.label)
@@ -389,7 +399,7 @@ function UIK.Window(name, width, height, title)
     window.TitleText:SetText(title or "")
     window.titleLine = UIK.Divider(window)
     window.titleLine:SetPoint("TOPLEFT", window, "TOPLEFT", 14, -32)
-    window.titleLine:SetPoint("TOPRIGHT", window, "TOPRIGHT", -14, -32)
+    window.titleLine:SetPoint("TOPRIGHT", window, "TOPRIGHT", -14, -32)     -- where a skin's flow runs too (MenuThemes.lua)
 
     window.close = UIK.Button(window, "X", 22, 22, function() window:Hide() end)
     window.close:SetPoint("TOPRIGHT", window, "TOPRIGHT", -8, -6)
@@ -398,7 +408,7 @@ function UIK.Window(name, width, height, title)
         local ui = UI()
         addon.MenuSkin(window)
         local ink = ui.bar or ui.title
-        window.titleLine:SetShown(not ui.bar)
+        window.titleLine:SetShown(not ui.bar and not addon.MenuTheme().skin.flow)
         window.TitleText:SetTextColor(ink[1], ink[2], ink[3])
         addon.ThemeShadow(window.TitleText)
         if addon.ThemeRecolour then
@@ -408,6 +418,8 @@ function UIK.Window(name, width, height, title)
     window.Paint = Paint
     Track(window, Paint)
     window:HookScript("OnShow", Paint)
+    -- The missing-packs window gives way to any other of ours (PackReminder.lua).
+    window:HookScript("OnShow", function() if addon.PackReminderYield then addon.PackReminderYield(window) end end)
     addon.WindowEffects(window)
     UIK.windows = UIK.windows or {}
     UIK.windows[#UIK.windows + 1] = window
@@ -683,11 +695,11 @@ local function MiniWindow(parent, theme, width, height)
         t:SetSize(w, h)
         t:SetColorTexture(c[1], c[2], c[3], a or c[4] or 1)
     end
-    local ink = ui.bar or ui.title
+    local ink, hues = ui.bar or ui.title, ui.button.hues
     Bar(22, 8, 150, 16, ink)
     for i = 0, 4 do
         if i == 1 then Bar(18, 62 + i * 46, W * 0.26, 34, ui.button.selected) end
-        Bar(32, 72 + i * 46, W * (0.12 + 0.03 * (i % 3)), 13, i == 1 and ui.button.textSel or ui.text)
+        Bar(32, 72 + i * 46, W * (0.12 + 0.03 * (i % 3)), 13, i == 1 and ui.button.textSel or hues and hues[i + 1] or ui.text)
     end
     local x = W * 0.26 + 52
     Bar(x, 64, W * 0.3, 20, ui.title)

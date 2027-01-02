@@ -435,7 +435,7 @@ local function ScrollSegTexts(at)
     local plain, lit = frame.plain, addon.HighlightCode(not look.dark)
     if look.lit and (DB().highlightColour or "auto") == "auto" then lit = look.lit end
     -- Lines that come with the voice have no words still to be read but the line's own.
-    local fade = addon.FadeCode(true) ~= nil and not (frame.pageStep and addon.TeletextWithVoice())
+    local fade = addon.FadeCode(true) ~= nil and not (look.byVoice and addon.TeletextWithVoice())
     local from, to = at and at.s or 1, at and at.e or 0
     local texts = {}
     for i, seg in ipairs(frame.segs) do
@@ -1062,7 +1062,12 @@ local function ShowLookArt(look)
     frame.ownArt = nil
     for of, made in pairs(frame.ownArts) do made:SetShown(of == spec) end
     if spec and spec.build then
-        if not frame.ownArts[spec] then frame.ownArts[spec] = spec.build(frame.page) end
+        if not frame.ownArts[spec] then
+            -- Made while the bar is up, it stands a level too high until it is put in its place: its black page was over
+            -- its own head and blue band (Teletext; owner, 2027-01-02: "key things dont load properly").
+            frame.ownArts[spec] = spec.build(frame.page)
+            SCROLL.Layers()
+        end
         frame.ownArt = frame.ownArts[spec]
         frame.ownArt:Arrange(look)
         spec = nil
@@ -2608,6 +2613,7 @@ local function Fill(sd)
     frame.name:SetWidth(0)
     frame.name:SetText(name)
     if title and (Floating() or ScrollLook() and Look().titleBar) then title = "\226\128\162  " .. title end   -- "•  title"
+    if title and own and own.subText then title = own.subText(sd, title) end
     frame.subtitle:SetText(title or "")
     FitHeader()
     local text = Readable(sd.text)
@@ -2676,7 +2682,8 @@ local function Fill(sd)
     frame.scrollTarget = 0
     frame.filledFor = sd
     if frame.pageStep then
-        frame.ownArt:Filled(sd, frame.headHeight, frame.lineHeight, lines, math.ceil(textHeight / frame.lineHeight - 0.05))
+        frame.ownArt:Filled(sd, frame.headHeight, frame.lineHeight, lines, math.ceil(textHeight / frame.lineHeight - 0.05),
+            (select(2, frame.textFont:GetFont())))
     end
     addon.SpeechFrameRefreshStar()
 end

@@ -1165,7 +1165,9 @@ local function OnHarvestEvent(_, event, ...)
             return
         end
         local okTxt, body = pcall(ItemTextGetText)
-        if okTxt and not IsSecret(body) and type(body) == "string" and body ~= "" then
+        -- A page in a script this character has not learned is pictures of letters, not text (2027-01-02).
+        if okTxt and not IsSecret(body) and type(body) == "string" and body ~= ""
+            and not (addon.InUnlearnedScript and addon.InUnlearnedScript(body)) then
             RecordItemText(itemID, itemName, ItemTextGetPage() or 1, body)
         end
         return
@@ -1271,6 +1273,8 @@ function addon.HarvestRemindIfLarge()
     if h.lastReminder and (now - h.lastReminder) < REMIND_INTERVAL then
         return
     end
+    -- Not over the missing-packs window (PackReminder.lua): the next login asks.
+    if addon.PackReminderShown and addon.PackReminderShown() then return end
     -- Not over a fight: a dialog popping up mid-pull is how a reminder gets
     -- dismissed unread. Try again once combat ends instead.
     if InCombatLockdown() then

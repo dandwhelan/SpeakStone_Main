@@ -219,8 +219,8 @@ local function ShowNewsOnce()
     return true
 end
 
--- Shown once ever: the flag is saved the first time the prompt appears. Returns true when it showed a popup (or when
--- there are no packs at all: the news names packs, so it waits until some are installed).
+-- Shown once ever: the flag is saved the first time the prompt appears. Returns whether it showed a popup, and whether
+-- there are no packs at all (the news names packs, so it waits until some are installed).
 local function PromptForAudioPacksCore()
     -- Case 1: No audio packs installed at all
     if not addon.HasAnyAudioPack() then
@@ -229,8 +229,9 @@ local function PromptForAudioPacksCore()
             print("|cff33ff99SpeakStone:|r " .. AUDIO_PACK_PROMPT_TEXT:gsub("\n\n", " "))
             print("|cff33ff99SpeakStone:|r " .. CURSEFORGE_URL)
             StaticPopup_Show("SPEAKSTONE_AUDIO_PACK_PROMPT")
+            return true, true
         end
-        return true
+        return false, true
     end
 
     -- Case 2: Forever player is missing Audio Pack 3
@@ -253,12 +254,13 @@ local function PromptForAudioPacksCore()
     return ShowLorePackNewsOnce()
 end
 
--- At most one SpeakStone popup per login; the news waits for a login with none.
+-- At most one SpeakStone popup per login; the news waits for a login with none, and the window that names the missing
+-- packs (PackReminder.lua) for one without either.
 function addon.PromptForAudioPacksIfMissing()
     if not SpeakStone_MainDB then
         return
     end
-    if not PromptForAudioPacksCore() then
-        ShowNewsOnce()
-    end
+    local shown, noPacks = PromptForAudioPacksCore()
+    if shown or (not noPacks and ShowNewsOnce()) then return end
+    if addon.MaybeShowPackReminder then addon.MaybeShowPackReminder() end
 end

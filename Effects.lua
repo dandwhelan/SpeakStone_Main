@@ -52,7 +52,7 @@ local SUITS = {
     keystone = { "land", "grow" }, window = { "slide", "slide" }, metal = { "land", "fade" },
     wood = { "drop", "drop" }, faction = { "unfold", "unfold" }, grove = { "grow", "fade" },
     earthen = { "land", "fade" }, isles = { "slide", "slide" }, midnight = { "fade", "fade" },
-    teletext = { "fade", "fade" },
+    teletext = { "fade", "fade" }, basic = { "fade", "fade" },
 }
 
 local function DB()

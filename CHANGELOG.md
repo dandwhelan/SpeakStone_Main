@@ -1,5 +1,28 @@
 # Changelog
 
+## 7.0.6 (2027-01-02)
+
+Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.
+
+### New
+
+- BASIC, a look from the days of old home computers: black screen, pastel keys and a running line of dashes. It comes as a menu theme (/ss > Menu theme) and as a speech bar that types the words out ahead of the voice.
+- All speech bar looks have a page of their own in the settings menu: /ss > Speech bar looks. Point at a look to see it on the real bar, click to choose it.
+- If a SpeakStone voice pack is missing, a window tells you which one and where to get it. Choose OK to be reminded later, or "Don't show me again" to hear nothing until a new pack comes out.
+
+### Fixed
+
+- Teletext: the top of the page could go missing when the bar first appeared while a line was playing. The keys at the bottom are smaller.
+- Greetings that have a small picture in their text are now matched to their voiced line.
+- Book pages in a script your character has not learned yet stay silent.
+
+### Voices
+
+- Retail: 93 new voiced lines, most of them greetings, in the Mists of Pandaria and Chatter Part 3 packs.
+- WoW Forever: one line re-recorded with the words the game shows now, in Audio Pack 3.
+
+The other voice packs have not changed. If the game was open while you updated, close it fully and start it again, or the new look will be missing.
+
 ## 7.0.5 (2027-01-01)
 
 Voices similar to the in-game characters. Unofficial; not affiliated with Blizzard Entertainment.

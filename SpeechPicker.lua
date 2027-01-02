@@ -5,7 +5,8 @@ local _, addon = ...
 -- showing it when mouse over"). The picture is the bar itself, borrowed from its place (SpeechFrame.lua SpeechFrameDock),
 -- so it moves, lights the words and looks exactly as it will. Pointing at a look shows it; a click picks it.
 -- The first-time setup (Tutorial.lua) shows the same list on its Speech bar page, and the bar on its own (UIK.BarStage)
--- where its size, lines and buttons are picked.
+-- where its size, lines and buttons are picked. Since 2027-01-02 the list is also a page of its own in the settings' side menu,
+-- "Speech bar looks" (owner: "it looks great, I'd like that on the side menu").
 
 local UIK = addon.UIK
 
@@ -48,6 +49,23 @@ local function Describe(key)
 end
 addon.SpeechLookName = function() return Describe(Picked()).label end
 UIK.PickedLook = Picked
+
+-- A look clicked in a list with the words alone in it: what is shown on screen goes with it, whatever was chosen before.
+function UIK.PickLook(key, sub)
+    local Modes = addon.SettingModes
+    if sub then
+        SpeakStone_MainDB.subtitleStyle = sub
+        addon.SpeechSettingChanged("subtitleStyle")
+        Modes.SetWalkAway("subtitles")
+    elseif key == "float" then
+        Modes.SetWalkAway("floating")         -- it keeps the bar the player had, to go back to
+    else
+        SpeakStone_MainDB.speechBar = key
+        addon.SpeechSettingChanged("speechBar")
+        Modes.SetWalkAway("bar")
+    end
+    if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+end
 
 -- Every look under its heading, in the order they are listed.
 local function Groups(all)
@@ -174,12 +192,13 @@ function UIK.BarStage(parent, trueSize)
 end
 
 -- Every look in a list down the left of `panel`, the one pointed at (or picked) shown on its right.
--- opts: onPick(key, sub); row = a row's height; stageH = the picture's height; all = list the words alone too, which are
--- not looks of the bar (WORDS); note(key) = words after the look's name.
+-- opts: onPick(key, sub); row, head, gap = the height of a row, of a heading, and the room between groups; stageH = the
+-- picture's height; all = list the words alone too, which are not looks of the bar (WORDS); note(key) = words after the
+-- look's name. list.height is the room it needs.
 function UIK.LookList(panel, opts)
     local list = { rows = {}, samples = {} }
     local over                  -- the look pointed at
-    local ROW = opts.row or 23
+    local ROW, TITLE, GAP = opts.row or 23, opts.head or HEAD, opts.gap or 5
     local y = opts.top or -8
 
     local right = PAD + LIST_W + 14
@@ -218,7 +237,7 @@ function UIK.LookList(panel, opts)
         local head = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
         head:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD + 2, y - 4)
         head:SetText(group[1])
-        y = y - HEAD
+        y = y - TITLE
         for _, look in ipairs(group[2]) do
             local row = UIK.Button(panel, look.label, LIST_W, ROW - 2, function()
                 opts.onPick(look.key, look.sub)
@@ -243,7 +262,7 @@ function UIK.LookList(panel, opts)
             list.rows[#list.rows + 1] = row
             y = y - ROW
         end
-        y = y - 5
+        y = y - GAP
     end
 
     local kinds = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
@@ -262,6 +281,8 @@ function UIK.LookList(panel, opts)
         list.samples[i] = button
     end
     panel:HookScript("OnHide", function() over = nil end)
+    -- How much room it takes: the list, or the picture with its buttons.
+    list.height = math.max(-y - GAP, 60 + opts.stageH + 26 + math.ceil(#SAMPLES / each) * 26 - (opts.top or -8))
     return list
 end
 

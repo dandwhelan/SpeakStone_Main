@@ -14,6 +14,8 @@ local addonName, addon = ...
 --   art                   one picture in three parts: a top and a bottom that keep their shape, a middle that stretches;
 --                         or build: a function that makes the whole frame (SpeechGameArt.lua)
 --   tag                   a label behind the name, as wide as the name
+--   subText               how the quest's name is written under the speaker's: a function of the line and that name
+--   pages, byVoice        a long text turns pages instead of scrolling; its lines may come with the voice (Teletext)
 --   lines                 how many lines show at most, unless the player picked; fewer for a line that needs fewer
 --   stories               what its cards for lore stories change (at the end of this file)
 --

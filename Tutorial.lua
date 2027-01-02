@@ -615,25 +615,13 @@ local function BuildSpeechBar()
     panel:SetPoint("TOPLEFT", page, "TOPLEFT", -12, -50)
     panel:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 12, 0)
     local list = addon.UIK.LookList(panel, {
-        top = 0, row = 19, stageH = 316, all = true,
+        top = 0, row = 17, head = 18, gap = 4, stageH = 316, all = true,      -- the last look stays clear of Back
         note = function(key)
             if key == had then return "What you have now" end
             return key == "keystone" and "Recommended" or ""
         end,
         onPick = function(key, sub)
-            local db = DB()
-            if sub then
-                db.subtitleStyle = sub
-                addon.SettingModes.SetWalkAway("subtitles")
-            else
-                db.speechBar = key
-                -- Picking a look is asking for the bar, whatever the sentence said.
-                db.showSpeechFrame, db.showSubtitles = true, false
-            end
-            for _, option in ipairs({ "speechBar", "subtitleStyle", "showSpeechFrame", "showSubtitles" }) do
-                if addon.SpeechSettingChanged then addon.SpeechSettingChanged(option) end
-            end
-            if addon.RefreshSettingChecks then addon.RefreshSettingChecks() end
+            addon.UIK.PickLook(key, sub)
             page.Refresh()
         end,
     })
@@ -932,7 +920,7 @@ local NEWS = {
     { "INV_Misc_Gear_01", "Make it yours", "Any size, as many lines as you like, and it can unroll, drop in or pop up." },
     { "Ability_Warrior_BattleShout", "Your volume, your choice", "Pick which of the game's sliders the voices follow." },
     { "INV_Gizmo_02", "On a PlayStation controller", "The light bar follows the voice, and the triggers tick as lines start.", pad = true },
-    { "INV_Misc_Book_09", "Fifteen menu themes", "For windows like this one: Horde, Alliance, Terminal, Arcade and more." },
+    { "INV_Misc_Book_09", "Sixteen menu themes", "For windows like this one: Horde, Alliance, Terminal, Arcade and more." },
 }
 
 local function BuildWhatsNew()

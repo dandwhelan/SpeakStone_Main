@@ -2514,9 +2514,20 @@ local function DetokenizePlayerName(text)
     return (ok and res) or text
 end
 
+-- Words of the First Ones that this character has not learned yet: the client draws them letter by letter from an atlas
+-- ("|A:ProgLan-w-32:0:1.16|a"), among the learned ones as plain text. Such a page has no voice until it can be read.
+function addon.InUnlearnedScript(text)
+    return type(text) == "string" and not IsSecret(text) and text:find("|A:?ProgLan") ~= nil
+end
+
 local function NormalizeGossipText(text)
     if type(text) ~= "string" then return nil end
     text = DetokenizePlayerName(text)
+    -- The code of a picture beside the words ("|TInterface\\Icons\\x.blp:64|t") is not part of the line: the stored
+    -- text has none (owner, 2027-01-02). The letters of the First Ones' script are no pictures and stay, so a line
+    -- still written in them matches nothing.
+    text = text:gsub("|T[^|]*|t", "")
+    if not addon.InUnlearnedScript(text) then text = text:gsub("|A[^|]*|a", "") end
     -- Double quotes count as single: in-game text and the emulator data
     -- quote titles differently ("Expert Cookbook" / 'Expert Cookbook'), and
     -- tools/build_gossip_texts.py folds them the same way (2026-10-08).
@@ -3504,7 +3515,7 @@ local function BookSlug(text)
     local slug
     pcall(function()
         local words = {}
-        for w in text:gsub(NBSP, " "):lower():gsub("[^%w%s]", ""):gmatch("%S+") do
+        for w in text:gsub("|L%d+%-", ""):gsub("|l", ""):gsub(NBSP, " "):lower():gsub("[^%w%s]", ""):gmatch("%S+") do
             words[#words + 1] = w
             if #words >= BOOK_SLUG_WORDS then break end
         end
@@ -3518,6 +3529,24 @@ local function RememberBookSlug(itemLink)
     local text = ItemTextGetText()
     local slug = text and text ~= "" and BookSlug(text)
     bookSlugs[itemLink] = slug or nil
+end
+
+-- May this page be read out? Not while any of it is still in the First Ones' script. The books written in it (the Collected,
+-- Tranquil, Excitable and Mercurial Concordances, known by their clip names, which are English in every client) show their
+-- words one by one as the character learns them: a page of those is read only while it is on screen in plain words, since a
+-- page further on, or any page once the book is closed, may still be a secret.
+function addon.PageCanBeRead(names, page)
+    local ok, shown = pcall(function()
+        return (ItemTextGetPage() or 1) == page and ItemTextGetText() or nil
+    end)
+    if not ok then shown = nil end
+    if addon.InUnlearnedScript(shown) then return false end
+    for _, name in ipairs(names) do
+        if name:find("^item_collected_concordances_") or name:find("^%a+_concordance_") then
+            return type(shown) == "string" and not IsSecret(shown) and shown ~= ""
+        end
+    end
+    return true
 end
 
 -- Returns true when a clip was found and started (or scheduled).
@@ -3561,6 +3590,9 @@ local function PlayItemAudioDirect(itemLink, page, immediate, readBase)
     end
     if readBase then
         baseNames = { readBase .. "_page" .. page }
+    end
+    if not addon.PageCanBeRead(baseNames, page) then
+        baseNames = {}
     end
 
     local soundFile, soundPath, duration

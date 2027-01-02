@@ -124,7 +124,7 @@ end
 -- tools/build_sentence_timings.py split_words mirrors this.
 function addon.SubtitleWords(text, narrated)
     text = tostring(text or "")
-    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
     text = text:gsub("|H.-|h(.-)|h", "%1")
     local inner = text:match("^%s*<(.*)>%s*$")
     if inner and not inner:find("[<>]") then

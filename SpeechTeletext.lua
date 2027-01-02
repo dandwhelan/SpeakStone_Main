@@ -26,10 +26,13 @@ local SIDE = 14
 local HEAD = 30                          -- where the page under the head begins
 local BAND, BAND_H = 32, 52              -- the blue band with the kind of page and the speaker
 local SUB = 90                           -- the quest's name
-local FOOT = 54                          -- from the text's end to the bar's: the times, then the keys
-local KEYS_Y = 18                        -- the keys' middle, from the bottom
+local FOOT = 48                          -- from the text's end to the bar's: the times, then the keys
+local KEYS_Y = 14                        -- the keys' middle, from the bottom
+local KEY = 14                           -- their letters, smaller than the text's (owner, 2027-01-02)
+local KEY_CELL = KEY * CELL / SIZE
 
--- At the usual speed (speechAnimSpeed). The voice has begun by then, so it is quicker than it was on a television.
+-- At the usual speed (speechAnimSpeed). The voice has begun by then, so it is quicker than it was on a television: as slow
+-- as that, in lumps and with letters missing at first, was tried and taken back (owner, 2027-01-02: "too slow").
 local SEARCH = 0.5                       -- the page number rolls
 local ROW = 0.06                         -- from one row to the next
 
@@ -114,15 +117,17 @@ local KEYS = {
 
 local function Key(foot, i, spec)
     local key = CreateFrame("Button", nil, foot)
-    key:SetSize(#spec.label * CELL + 4, SIZE)
-    key:SetPoint("LEFT", foot, "BOTTOMLEFT", SIDE + (i - 1) * 11 * CELL - 2, KEYS_Y)
+    key:SetSize(#spec.label * KEY_CELL + 4, KEY + 2)
+    -- Spread over the row: the first at its left end, the last at its right.
+    local last = 40 * CELL - #KEYS[#KEYS].label * KEY_CELL
+    key:SetPoint("LEFT", foot, "BOTTOMLEFT", SIDE + (i - 1) * last / (#KEYS - 1) - 2, KEYS_Y)
     local lit = key:CreateTexture(nil, "BACKGROUND")
     lit:SetAllPoints()
     lit:SetColorTexture(spec.colour[1], spec.colour[2], spec.colour[3], 1)
     lit:Hide()
     key.text = key:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     key.text:SetPoint("LEFT", key, "LEFT", 2, 0)
-    Write(key.text, FACE, SIZE, spec.colour)
+    Write(key.text, FACE, KEY, spec.colour)
     key.text:SetText(spec.label)
     -- Pointed at, the colours change places, as teletext marked a word.
     key:SetScript("OnEnter", function(self)
@@ -315,7 +320,7 @@ local function Build(page)
         if keys[2].label ~= label then
             keys[2].label = label
             keys[2].text:SetText(label)
-            keys[2]:SetWidth(#label * CELL + 4)
+            keys[2]:SetWidth(#label * KEY_CELL + 4)
         end
         Paint()
     end
@@ -332,10 +337,10 @@ local PLATE_W = 216                      -- as SpeechFrame.lua draws a story's f
 local look = {
     label = "Teletext", tooltip = "A page from an old British television: block letters in seven colours, loading a row at a time.",
     w = 2 * SIDE + 40 * CELL, left = SIDE, right = SIDE, lines = 4,
-    pages = true, lit = "|cffffff00", oneSize = true,
+    pages = true, byVoice = true, lit = "|cffffff00", oneSize = true,
     face = NOBODY,
     nameTop = BAND + BAND_H / 2 - 18, nameLeft = 180, nameRight = SIDE, subTop = SUB, clear = SUB,
-    timeRow = 40, timeLeft = SIDE, timeRight = SIDE, timeGap = 46, textBottom = FOOT,
+    timeRow = 34, timeLeft = SIDE, timeRight = SIDE, timeGap = 46, textBottom = FOOT,
     nameSize = 2 * SIZE, subSize = SIZE, subFont = "text", timeSize = 16, textUp = SIZE - 15,
     barArt = ART .. "Blocks.tga", barHeight = 8,
     art = { build = Build },

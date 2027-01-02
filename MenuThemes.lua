@@ -6,12 +6,13 @@ local addonName, addon = ...
 --
 -- A theme is a palette (as in Theme.lua) and a skin: the picture behind the window and the frame round it. Ten are made
 -- of the game's own art, shipped nowhere here and present in both games (retail 12.1.7, Forever 1.60.1); a client
--- without a piece shows the plain colour under it. Five are drawn by tools/build_menu_art.py into Art/Menu, with
--- typefaces of their own.
+-- without a piece shows the plain colour under it. Six are ours: five drawn by tools/build_menu_art.py into Art/Menu, and
+-- BASIC by tools/build_basic_art.py into Art/Basic, with typefaces of their own.
 --
 -- The menu's theme is menuTheme. The speech bar and subtitles keep their own, uiTheme (Theme.lua), which may be "menu".
 
 local MENU = "Interface\\AddOns\\" .. addonName .. "\\Art\\Menu\\"
+local BASIC = "Interface\\AddOns\\" .. addonName .. "\\Art\\Basic\\"
 
 -- --------------------------------------------------------------------------
 -- The palettes
@@ -33,7 +34,7 @@ end
 local BLACK, WHITE = { 0, 0, 0 }, { 1, 1, 1 }
 
 -- c: back, edge, title, text, dim, accent, button, buttonText, lit (a chosen button), litText; optional box, inset,
--- select, voice, edgeSoft, light.
+-- select, voice, edgeSoft, light; hues: a colour for each button in turn, and ring: the frame round a chosen one.
 local function Palette(key, c)
     local p = {}
     for name, value in pairs(c) do p[name] = type(value) == "string" and RGB(value) or value end
@@ -62,8 +63,10 @@ local function Palette(key, c)
         button = {
             bg = p.button, hover = Mix(p.button, WHITE, 0.14), selected = p.lit, off = Mix(p.button, p.back, 0.7),
             edge = p.buttonEdge or p.edge, text = p.buttonText, textSel = p.litText, textOff = c.light and Mix(p.text, p.back, 0.35) or Mix(p.buttonText, p.back, 0.6),
+            hues = p.hues,
         },
         box = { bg = p.box or Mix(p.back, c.light and WHITE or BLACK, 0.45), edge = p.edge, tick = p.accent },
+        ring = p.ring,
         flat = c.flat,          -- buttons without the soft light from above
         bar = p.bar,            -- the words on the title bar, where it is not the page they stand on
         barDim = p.barDim,
@@ -84,6 +87,7 @@ end
 -- strip    a darker band behind the title
 -- frame    a frame of the game's (SpeechGameArt.lua GameFrame), out = how far it stands out
 -- rules    or: plain lines round the window, each { out, thick, colour, notch }
+-- flow     a line of running dashes under the title, in these colours, with a round node in the middle
 -- grow     how far the picture itself stands out past the window, or stays inside its frame
 -- type     { text = , title = , scale = , titleScale = }: typefaces
 
@@ -185,6 +189,16 @@ local THEMES = {
       skin = { tile = { file = "Gazette", size = 256 }, rules = { { 0, 2, RGB("1c1a17") }, { -4, 1, RGB("1c1a17") }, { 10, 10, RGB("d8cfb8") },
               { 11, 1, RGB("1c1a17", 0.8) } },
           type = { text = "IMFePIrm28P", scale = 1.08, title = "UnifrakturMaguntia-Book", titleScale = 1.12 } } },
+    -- After Richard Russell's Inverter, a program in BBC BASIC (owner, 2027-01-02: "make an interface based on this bbc
+    -- basic too"): a black screen, words and keys in pastels, a red frame round the key that is on, lines of dashes that
+    -- run to a node. Drawn anew, nothing of that program's. Players see "BASIC": the rest of the name is the BBC's.
+    { key = "basic", label = "BASIC", group = "own", about = "A home computer's screen: black, with pastel keys and a line of running dashes.",
+      palette = { flat = true, back = "000000", edge = "9a9a9a", title = "ffffff", text = "e8e8e8", dim = "a4a4a4", accent = "c0ffff",
+          button = "101010", buttonText = "c0ffff", buttonEdge = "9a9a9a", lit = "ffffc0", litText = "000000",
+          box = "000000", inset = RGB("ffffff", 0.06), select = RGB("c0c0ff", 0.28), voice = "ffffc0", ring = "ff4040",
+          hues = { RGB("c0ffff"), RGB("ffffc0"), RGB("ffc0ff"), RGB("c0c0ff"), RGB("c0ffc0"), RGB("ffb8b8") } },
+      skin = { flow = { RGB("ffff00"), RGB("5a5aff"), RGB("ff4040"), RGB("00e000") }, rules = { { 2, 2, RGB("c0c0c0"), 4 } },
+          type = { text = "SpeakStoneBasicNarrow", scale = 1.02, title = "SpeakStoneBasic", titleScale = 0.95 } } },
 }
 
 addon.MenuThemes = {}           -- in the order they are offered
@@ -217,7 +231,8 @@ local TITLE_FROM = 15           -- letters this big are a heading
 
 local function Face(name)
     if not name or NOT_LATIN[GetLocale()] or not addon.FontUsable then return nil end
-    local folder = name == "Metamorphous-Regular" and "Art\\Looks\\" or "Art\\Menu\\"
+    local folder = name == "Metamorphous-Regular" and "Art\\Looks\\" or name:find("^SpeakStoneBasic") and "Art\\Basic\\"
+        or "Art\\Menu\\"
     local entry = { key = "_menu_" .. name, path = "Interface\\AddOns\\" .. addonName .. "\\" .. folder .. name .. ".ttf" }
     return addon.FontUsable(entry) and entry.path or nil
 end
@@ -357,6 +372,48 @@ local function Atlas(name)
     return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) or nil
 end
 
+-- Dashes along a texture `width` wide, moved on by `gone` (in units).
+local DASH = 16
+function addon.RunDashes(t, width, gone)
+    local from = -gone / DASH % 1
+    t:SetTexCoord(from, from + width / DASH, 0, 1)
+end
+
+-- The line under the title: a stretch of dashes for each colour, all running to the right, and the node over the middle.
+local function BuildFlow(art, colours)
+    local parts = {}
+    for i, colour in ipairs(colours) do
+        local t = art:CreateTexture(nil, "BORDER")
+        t:SetTexture(BASIC .. "Dashes.tga", "REPEAT", "REPEAT")
+        t:SetVertexColor(colour[1], colour[2], colour[3], 1)
+        t:SetHeight(4)
+        parts[i] = t
+    end
+    local node = art:CreateTexture(nil, "ARTWORK")
+    node:SetTexture(BASIC .. "Node.tga")
+    node:SetSize(9, 9)
+    node:SetPoint("CENTER", art, "TOP", 0, -32)
+    local each, gone = 0, 0
+    local function Draw()
+        for _, t in ipairs(parts) do addon.RunDashes(t, each, gone) end
+    end
+    local mover = CreateFrame("Frame", nil, art)
+    mover:SetScript("OnUpdate", function(_, elapsed)
+        if each <= 0 or not addon.MotionOn() then return end
+        gone = (gone + elapsed * DASH) % DASH
+        Draw()
+    end)
+    return function(width)
+        each = (width - 28) / #parts
+        for i, t in ipairs(parts) do
+            t:ClearAllPoints()
+            t:SetPoint("LEFT", art, "TOPLEFT", 14 + (i - 1) * each, -32)
+            t:SetWidth(each)
+        end
+        Draw()
+    end
+end
+
 local function BuildSkin(host, theme)
     local skin = theme.skin
     local art = CreateFrame("Frame", nil, host)
@@ -438,6 +495,7 @@ local function BuildSkin(host, theme)
         over:SetAlpha(skin.over.alpha or 1)
     end
     if skin.frame and addon.GameFrame then border = addon.GameFrame(art, skin.frame) end
+    local flow = skin.flow and BuildFlow(art, skin.flow)
 
     local laidW, laidH
     local function Lay()
@@ -451,6 +509,7 @@ local function BuildSkin(host, theme)
         if tile then tile:SetTexCoord(0, w / skin.tile.size, 0, h / skin.tile.size) end
         if over then over:SetTexCoord(0, 1, 0, h / skin.over.size) end
         if border then border(w, h) end
+        if flow then flow(w) end
     end
     art:SetScript("OnSizeChanged", Lay)
     art.Lay = Lay

@@ -108,7 +108,8 @@ StaticPopupDialogs["SPEAKSTONE_CONFIRM_RESET"] = {
     preferredIndex = 3,
 }
 
--- Every pack a complete install has, per family. optional: the Lore pack, not needed for quests, books or greetings
+-- Every pack a complete install has, per family. A name added here brings the missing-packs window back for players who
+-- pressed "Don't show me again" (PackReminder.lua), so add a pack only once it is out. optional: the Lore pack, not needed for quests, books or greetings
 -- (owner 2026-12-10: "lore isnt essential") but reported as missing, marked optional (owner 2026-12-21: "flag it as
 -- missing add-on pack").
 local EXPECTED_PACK_FAMILIES = {
@@ -188,6 +189,14 @@ end
 -- What's new (newest first, up to 20 items). Player wording only. WoW Forever has no delves: a line that names them is
 -- left out there (owner, 2026-12-31), so keep delves on a line of their own.
 local WHATS_NEW = {
+    { "7.0.6", "2027-01-02", {
+        "A new look, BASIC, like an old home computer. It comes as a menu theme and as a speech bar that types the words out.",
+        "All speech bar looks now have a page of their own: /ss > Speech bar looks. Point at a look to see it, click to choose it.",
+        "If a SpeakStone voice pack is missing, a window tells you which one. You can turn it off until a new pack comes out.",
+        "Teletext: the top of the page no longer goes missing, and the keys at the bottom are smaller.",
+        "Greetings that have a small picture in their text are now voiced too.",
+        "Retail: 93 new voiced lines, in the Mists of Pandaria and Chatter Part 3 packs. WoW Forever: one line re-recorded, in Audio Pack 3.",
+        "If the game was open while you updated, close it fully and start it again." } },
     { "7.0.5", "2027-01-01", {
         "Speech bar: a new look, Teletext. The words come in row by row, like a page on an old television. Pick it in /ss > Speech bar.",
         "With Teletext you choose how the text comes: the page first, or each line with the voice.",
@@ -436,6 +445,7 @@ local PAGES = {
     { key = "lore",     title = "Zone lore",       blurb = "Stories of the places, dungeons and bosses you find (needs the Lore pack)." },
     { key = "screen",   title = "Speech bar",      blurb = "The words on screen when you walk away: a bar, floating, subtitles or nothing.",
       group = "What you see" },
+    { key = "barlook",  title = "Speech bar looks", blurb = "Every look, on the real bar. Point at one to see it, click it to have it." },
     { key = "text",     title = "Text & highlight", blurb = "The reading font, the word being read, and the game's own windows." },
     { key = "look",     title = "Menu theme",      blurb = "How SpeakStone's own windows look: these settings, the Journal and the setup." },
     { key = "pad",      title = "Controller & TV", blurb = "Playing from the sofa with a controller.", group = "Everything else" },
@@ -1092,6 +1102,30 @@ local function BuildScreenPage(kit)
         { frame = rBarPlace,   when = isBarOrFloat, reveal = true },
         { frame = rAudioNote,  when = isNone },
     })
+end
+
+-- Speech bar looks page: every look in a list with the real bar beside it, as the "Look" drop-down opens (SpeechPicker.lua).
+-- Owner, 2027-01-02: "can we have a tab to show the speech bar look interface ... I'd like that on the side menu".
+local function BuildBarLookPage(kit)
+    local UIK = kit.UIK
+    local p = kit.NewPage()
+    local rTitle = kit.MakePageTitle(p)
+    local rLooks = CreateFrame("Frame", nil, p)
+    local panel = CreateFrame("Frame", nil, rLooks)
+    panel:SetPoint("TOPLEFT", rLooks, "TOPLEFT", -12, 0)          -- the list keeps a margin of its own
+    panel:SetPoint("BOTTOMRIGHT", rLooks, "BOTTOMRIGHT", 12, 0)
+    local list = UIK.LookList(panel, {
+        top = 0, row = 17, head = 18, gap = 4, stageH = 316, all = true,      -- the whole list, with no scrolling
+        onPick = UIK.PickLook,
+    })
+    rLooks.height = list.height
+    rLooks:SetSize(CONTENT_WIDTH, rLooks.height)
+    kit.refreshers[#kit.refreshers + 1] = list.Refresh
+    kit.frame.barLooks = list
+    local words = { "look style small large floating subtitles space crawl parchment scroll warcraft art sample preview" }
+    for _, key in ipairs(addon.SpeechLookOrder) do words[#words + 1] = addon.SpeechLooks[key].label end
+    kit.Index(rTitle, "Every look of the speech bar", table.concat(words, " "))
+    kit.FinishPage({ rTitle, rLooks })
 end
 
 -- Text & highlight page.
@@ -2324,6 +2358,12 @@ function SpeakStone:CreateWindow()
     BuildScreenPage(kit)
 
     -- ======================================================================
+    -- Speech bar looks
+    -- ======================================================================
+    buildingPage = PageIndex("barlook")
+    BuildBarLookPage(kit)
+
+    -- ======================================================================
     -- Text & highlight
     -- ======================================================================
     buildingPage = PageIndex("text")
@@ -2867,6 +2907,10 @@ SlashCmdList.SPEAKSTONE = function(msg)
     elseif msg:match("^perf") then
         -- Owner, 2026-12-29: "performance testing and going into dungeons / delves / bosses" (PerfLog.lua).
         if addon.PerfCommand then addon.PerfCommand(msg:match("^perf%s+(%a+)")) end
+        return
+    elseif msg == "packs preview" then
+        -- The missing-packs window, for someone who has them all (PackReminder.lua).
+        if addon.PreviewPackReminder then addon.PreviewPackReminder() end
         return
     elseif msg == "frame" then
         if addon.SpeechFramePreview then addon.SpeechFramePreview() end
